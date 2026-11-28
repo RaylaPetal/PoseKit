@@ -77,8 +77,8 @@ partner) that recomputes the offset on replay. Couple presets carry the partner'
   (`ModDirectoryHash`); offsets are written with 3 decimals to keep lines short.
 - No retries or acks on either path. Over tells, only the capture reply, the Bone Align announcement and the override
   state on a new pairing are sent without a click.
-- `PoseKit.Relay/` is the retired Cloudflare relay (paused with `RELAY_PAUSED`, to be deleted); nothing in the plugin
-  talks to it.
+- 3.1.x used a Cloudflare relay (`posekit-relay`); it was deleted with 3.2.0.0 and its code removed. Don't bring back
+  a server: Durable Object time is billed against an account shared with Oathbound.
 - Relays (couple presets, library roles) are answered exactly once; `CoupleRelayOutbox` plays this side only after
   `Accepted`. Picks normally go through `CoupleQueueService` (both pick, then both play); "override" and "solo"
   change that.
