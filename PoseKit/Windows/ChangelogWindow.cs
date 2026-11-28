@@ -12,17 +12,20 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.1.0.9";
+    public const string ChangelogId = "3.2.0.0";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
-        ("Never miss your partner", [
-            "A short chime plays when someone invites you, accepts your invite, picks an animation, offers you a role or ends the pairing. Turn it off or pick another of the game's chat sounds in Settings > Pairing.",
-            "The library button now says what's waiting: \"Pair request from ...\", \"... picked ...\", \"... wants to play ...\" or \"Waiting for ...\". Click it to answer.",
-            "The library button also shows up for an incoming invite when you've hidden it while solo.",
+        ("Breaking: both of you need 3.2", [
+            "PoseKit 3.1 can't pair with 3.2. If pairing doesn't work, ask your partner to update PoseKit.",
+            "PoseKit's pairing server is gone. Remembered partners went with it: pair by targeting your partner or inviting them by name.",
+            "Players still on PoseKit 3.0 can pair with you again.",
         ]),
-        ("Mod settings in the library", [
-            "Options that play no animation, like an SFX toggle on a paddling or gagging animation, are now under \"Settings\" in each mod in the library, so you can switch sounds on without opening the main window.",
+        ("Pairing through your sync", [
+            "When your partner stands near you and you're synced (any sync, with SimpleHeels on both sides), picks, offers and presets now travel through your sync: no tells, nothing in chat.",
+            "Everyone else gets hidden tells, as before 3.1: an invite to someone you aren't synced with, a partner who isn't nearby, or anyone without SimpleHeels.",
+            "Anyone synced with you can read what's in those messages. Turn sync off in Settings > Pairing to use tells only.",
+            "Everything else about pairing works as before: queued picks, override, couple presets, scenes, Bone Align and the partner alert sound.",
         ]),
     ];
 

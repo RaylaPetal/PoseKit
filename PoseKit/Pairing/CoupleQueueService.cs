@@ -52,7 +52,7 @@ public sealed class CoupleQueueService : IDisposable
         QueuedSelectionName = displayName;
         queuedPlay = play;
         queuedAt = Environment.TickCount64;
-        PairingTransport.Send(PairingComposer.ComposeQueueSignal(displayName));
+        PairingTransport.Send(partner, PairingComposer.ComposeQueueSignal(displayName));
         pairingState.Touch();
         Echo(PartnerSelectionName is { } theirs
             ? $"Playing {displayName} together with {partner.Name}'s {theirs}."
@@ -71,7 +71,7 @@ public sealed class CoupleQueueService : IDisposable
             return;
         }
 
-        PairingTransport.Send(PairingComposer.ComposeForceSelection(forcedDisplayName, penumbra, triggerText));
+        PairingTransport.Send(partner, PairingComposer.ComposeForceSelection(forcedDisplayName, penumbra, triggerText));
         pairingState.Touch();
         ClearQueue();
         ownPlay();

@@ -56,12 +56,19 @@ public sealed class Plugin : IDalamudPlugin
     public FreeCamService FreeCam { get; init; }
     public MovementSuppression MovementSuppression { get; init; }
     public PoseLock PoseLock { get; init; }
-    public Relay.RelayService Relay { get; init; }
+    /// The sync transport for pairing lines; tells are the fallback (PairingTransport).
+    public SyncOutbox SyncOutbox { get; init; }
 
     public OffsetEngine OffsetEngine { get; init; }
     public PresetManager PresetManager { get; init; }
     public PoseTrigger PoseTrigger { get; init; }
     public SimpleHeelsBridge SimpleHeelsBridge { get; init; }
+    /// SimpleHeels tags, which sync services carry to synced players.
+    public SimpleHeelsTags SimpleHeelsTags { get; init; }
+#if DEBUG
+    /// The sync delivery timing check (tell-transport task 1.1), in the settings window.
+    public TagLatencyProbe TagLatencyProbe { get; init; }
+#endif
     public PenumbraIpc PenumbraIpc { get; init; }
     public PenumbraPoseScanner PenumbraPoseScanner { get; init; }
     public List<PoseModInfo> DiscoveredPoses { get; private set; } = new();
@@ -135,13 +142,18 @@ public sealed class Plugin : IDalamudPlugin
 
         PresetManager = new PresetManager(Configuration);
         SimpleHeelsBridge = new SimpleHeelsBridge();
+        SimpleHeelsTags = new SimpleHeelsTags(PluginInterface);
+#if DEBUG
+        TagLatencyProbe = new TagLatencyProbe(SimpleHeelsTags);
+#endif
         PoseTrigger = new PoseTrigger(Configuration, OffsetEngine, SimpleHeelsBridge, new AnywherePose());
         PoseLock = new PoseLock(Configuration, MovementSuppression, PoseTrigger, FreeCam);
-        Relay = new Relay.RelayService(Configuration);
         PenumbraIpc = new PenumbraIpc();
         PenumbraPoseScanner = new PenumbraPoseScanner(PenumbraIpc, Configuration);
 
-        PairingListener = new PairingListener(PairingState, Relay, Configuration);
+        PairingListener = new PairingListener(PairingState);
+        SyncOutbox = new SyncOutbox(Configuration, SimpleHeelsTags, PairingListener.Handle);
+        PairingTransport.Configure(SyncOutbox);
         PairingContextMenu = new PairingContextMenu(ContextMenu, PairingState, PairingListener);
         PairingInviteNotifier = new PairingInviteNotifier(NotificationManager, PairingState, PairingListener);
         CoupleQueueService = new CoupleQueueService(PairingState, PairingListener);
@@ -252,7 +264,11 @@ public sealed class Plugin : IDalamudPlugin
         Framework.Update -= OnFrameworkUpdate;
         PenumbraIpc.Dispose();
         PoseLock.Dispose();
-        Relay.Dispose();
+        SyncOutbox.Dispose();
+#if DEBUG
+        TagLatencyProbe.Dispose();
+#endif
+        SimpleHeelsTags.Dispose();
         FreeCam.Dispose();
         MovementSuppression.Dispose();
         PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
@@ -323,7 +339,7 @@ public sealed class Plugin : IDalamudPlugin
         OffsetEngine.Tick(localPlayer);
         PoseTrigger.Tick();
         PoseLock.Tick(currentPose);
-        Relay.Tick();
+        PairingTransport.Tick();
         PairingListener.Tick();
         CoupleQueueService.Tick();
         CouplePresetCaptureService.Tick();

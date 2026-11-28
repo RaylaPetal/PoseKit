@@ -25,7 +25,7 @@ Save any pose, including its position, as a named preset and replay it with one 
 Presets can remember *where* they happened: a spot in the world, a piece of furniture, or your partner. When you play them again, you land right back in place.
 
 ### 💞 Pairing
-Pair up with someone to play together. Target them and press Pair the first time; after that you can pair again from anywhere. Both of you need PoseKit 3.1 or newer.
+Pair up with someone to play together: target them and press Pair, or invite them by name. Both of you need PoseKit 3.2 or newer (3.0 works too; 3.1 doesn't).
 
 ### 🦴 Bone Align
 Pick a body part on you and one on your partner, press **Align**, and PoseKit aligns the body parts for you.
@@ -62,14 +62,16 @@ Unlock the camera and fly around freely.
 
 ## 🔒 Pairing and privacy
 
-Pairing messages travel through PoseKit's own relay on Cloudflare, never as game chat: PoseKit sends no tells.
-Messages between partners are end-to-end encrypted, so the relay can't read what you pick, offer or play.
-What the relay does see: that a character is online with PoseKit (it routes invites by a hash of the character's
-name and world), when messages are sent, and how big they are. Nothing is stored beyond a 2-minute hold for a partner
-who briefly lost connection.
+PoseKit has no server. Pairing messages travel in one of two ways:
 
-A first pairing is verified in the game itself: your partner's PoseKit only trusts an invite from a character
-standing next to them and targeting them. Partners you've paired with before are remembered by their device key.
+- **Through sync**, when your partner is standing near you and you're synced (any sync), both with SimpleHeels:
+  PoseKit puts your last few messages in a SimpleHeels tag on your character, and your sync delivers it. No tells and nothing in chat. Anyone synced with you can read that tag: what you pick or offer, preset
+  names, offsets and hashed mod names. Each message names its recipient only by a short hash of their name and world.
+  You can turn this off in Settings > Pairing.
+- **As hidden tells**, to everyone else: the first invite to someone you aren't synced with, a partner who isn't
+  nearby, or anyone without SimpleHeels. PoseKit hides them on both sides, but other tell windows may still show them.
+
+Who a message is from always comes from the game, never from its text.
 
 ---
 

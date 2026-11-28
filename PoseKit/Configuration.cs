@@ -66,14 +66,10 @@ public class Configuration : IPluginConfiguration
     /// Which of the game's chat sounds (&lt;se.1&gt; to &lt;se.16&gt;) the alert plays.
     public int PairingAlertSoundId { get; set; } = 2;
 
-    /// This install's relay key (P-256, base64url). Plaintext like Oathbound's under Wine: it only authenticates
-    /// pairing traffic, and losing it just means pairing by targeting again. See Relay.DeviceIdentity.
-    public string RelayDeviceKeyD { get; set; } = "";
-    public string RelayDeviceKeyX { get; set; } = "";
-    public string RelayDeviceKeyY { get; set; } = "";
-
-    /// Partners paired with before, trusted by device key so pairing again needs no targeting. See Pairing.RememberedPartners.
-    public List<Pairing.RememberedPartner> RememberedPartners { get; set; } = new();
+    /// Sends pairing lines through the SimpleHeels sync outbox to a loaded, synced partner instead of a tell (no chat,
+    /// no tell spacing). 3.1.x's relay key and remembered partners aren't properties any more, so they're dropped from the
+    /// file on the next save.
+    public bool SyncTransport { get; set; } = true;
 
     /// Holds the character still during a pose PoseKit started, since one stray movement key ends a
     /// pose that may have taken placing, offsetting and aligning to set up.

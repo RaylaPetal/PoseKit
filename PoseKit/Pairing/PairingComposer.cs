@@ -4,15 +4,17 @@ using System.Collections.Generic;
 using System.Globalization;
 using PoseKit.Presets;
 
-/// <summary>Builds pairing protocol lines; PairingTransport seals and sends them through the relay.
+/// <summary>Builds pairing protocol lines (the 3.0.2.4 wire format, unaddressed); PairingTransport carries them to the
+/// partner through the sync outbox or a hidden tell.
 ///
 /// Free text always goes last, '|'-joined, so it can contain spaces without escaping. The parser only
 /// splits the fixed leading fields.
 /// </summary>
 public static class PairingComposer
 {
+    private const string InviteKeyword = "posekitpair invite";
+    private const string AcceptKeyword = "posekitpair accept";
     private const string UnpairKeyword = "posekitpair unpair";
-    private const string ConfirmKeyword = "posekitpair confirm";
     private const string QueueKeyword = "posekitqueue";
     private const string OverrideToggleKeyword = "posekitoverride";
     private const string ForceSelectKeyword = "posekitforcequeue";
@@ -24,8 +26,9 @@ public static class PairingComposer
     private const string RelayCancelKeyword = "posekitcouplecancel";
     private const string RoleRelayKeyword = "posekitrole";
 
-    /// The inviter's first sealed line: tells the accepting side both derived the same pair key.
-    public static string ComposeConfirm() => ConfirmKeyword;
+    public static string ComposeInvite(string inviteId) => $"{InviteKeyword} {inviteId}";
+
+    public static string ComposeAccept(string inviteId) => $"{AcceptKeyword} {inviteId}";
 
     public static string ComposeUnpair() =>
         $"{UnpairKeyword}";
@@ -99,10 +102,10 @@ public static class PairingComposer
         var tokens = string.Join(' ', new[]
         {
             pose.EmoteModeId.ToString(ic), pose.CPoseState.ToString(ic),
-            offset.Position.X.ToString(ic), offset.Position.Y.ToString(ic), offset.Position.Z.ToString(ic),
-            offset.Rotation.ToString(ic),
+            Number(offset.Position.X), Number(offset.Position.Y), Number(offset.Position.Z),
+            Number(offset.Rotation),
             anchorKind.ToString(ic), anchorNum.ToString(ic),
-            ax.ToString(ic), ay.ToString(ic), az.ToString(ic), arot.ToString(ic),
+            Number(ax), Number(ay), Number(az), Number(arot),
             (penumbra != null ? 1 : 0).ToString(ic),
             modDirectoryHash, groupNameHash, optionNameHash,
         });
@@ -112,6 +115,10 @@ public static class PairingComposer
 
         return $"{tokens} {string.Join('|', compoundParts)}";
     }
+
+    /// Millimetre (and milliradian) precision keeps a couple-preset line short enough for the sync outbox. Any float
+    /// parses on the other side, so 3.0.2.4 reads it too.
+    private static string Number(float value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 
     public static string ComposeOverrideToggle(bool enabled) =>
         $"{OverrideToggleKeyword} {(enabled ? "on" : "off")}";

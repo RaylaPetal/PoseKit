@@ -89,6 +89,18 @@ public class ConfigWindow : Window, IDisposable
                                            "what it does otherwise. None turns this off.");
 
             PoseKitUi.SectionHeader("Pairing");
+            var syncTransport = configuration.SyncTransport;
+            if (ImGui.Checkbox("Send through sync instead of tells", ref syncTransport))
+            {
+                configuration.SyncTransport = syncTransport;
+                configuration.Save();
+                plugin.SyncOutbox.SettingChanged();
+            }
+            PoseKitUi.TextWrappedDisabled(plugin.SimpleHeelsTags.IsAvailable
+                ? "A partner standing near you who is synced with you (any sync) gets pairing messages through a " +
+                  "SimpleHeels tag: no tells, no chat. Anyone synced with you can read what's in it. Everyone else gets hidden tells."
+                : "Needs SimpleHeels. Without it, pairing messages go as hidden tells.");
+
             var alertSound = configuration.PairingAlertSound;
             if (ImGui.Checkbox("Alert sound for partner activity", ref alertSound))
             {
@@ -242,9 +254,44 @@ public class ConfigWindow : Window, IDisposable
             if (ImGui.Button("Report an issue on GitHub##PoseKitGitHubIssues"))
                 Util.OpenLink("https://github.com/RaylaPetal/PoseKit/issues");
             PoseKitUi.TextWrappedDisabled("Questions and bug reports are welcome.");
+#if DEBUG
+            DrawTagProbe();
+#endif
         }
         ImGui.EndChild();
     }
+
+#if DEBUG
+    /// Sync tag delivery timing (tell-transport task 1.1): both clients on a debug build, synced and nearby, probe on.
+    private void DrawTagProbe()
+    {
+        var probe = plugin.TagLatencyProbe;
+        PoseKitUi.SectionHeader("Debug: sync tag probe");
+        PoseKitUi.TextWrappedDisabled(plugin.SimpleHeelsTags.IsAvailable
+            ? "Both clients on a debug build, synced and standing near each other, probe on. One side sends; the other echoes automatically."
+            : "SimpleHeels tag IPC isn't available.");
+        var on = probe.Enabled;
+        if (ImGui.Checkbox("Probe on##PoseKitProbe", ref on)) probe.SetEnabled(on);
+        using (ImRaii.Disabled(!probe.Enabled))
+        {
+            if (ImGui.Button("Send##PoseKitProbe")) probe.SendLong();
+            ImGui.SameLine();
+            if (ImGui.Button("Send short##PoseKitProbe")) probe.Send();
+            ImGui.SameLine();
+            if (ImGui.Button("Burst (2 x 300 ms)##PoseKitProbe")) probe.SendBurst();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Clear##PoseKitProbe")) probe.Clear();
+        ImGui.TextUnformatted($"Round trip: {Sync.TagLatencyProbe.Summary(probe.RoundTripMs)}");
+        ImGui.TextUnformatted($"One-way (clock-dependent): {Sync.TagLatencyProbe.Summary(probe.OneWayMs)}");
+        ImGui.TextUnformatted($"{Sync.TagLatencyProbe.LongLength}-char values: {probe.LongIntact} intact, {probe.LongBroken} broken; merged updates: {probe.Merged}");
+        if (ImGui.BeginChild("##PoseKitProbeLog", new Vector2(-1, ImGui.GetFontSize() * 9), true))
+        {
+            foreach (var line in Enumerable.Reverse(probe.Log)) ImGui.TextUnformatted(line);
+        }
+        ImGui.EndChild();
+    }
+#endif
 
     /// Selected mods Penumbra no longer has. The picker can't show them, so they get their own list
     /// to remove them from. Only called with the mod list loaded, so nothing is flagged while

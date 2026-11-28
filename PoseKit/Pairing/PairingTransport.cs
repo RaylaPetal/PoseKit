@@ -2,59 +2,60 @@ namespace PoseKit.Pairing;
 
 using System;
 using System.Collections.Generic;
-using PoseKit.Relay;
+using PoseKit.Sync;
 
 /// <summary>
-/// The only way pairing lines leave this client: sealed to the verified partner and sent through the relay. Nothing is
-/// ever sent as game chat. Delivery problems become one short [PoseKit] line each, never a silent failure.
+/// The only way pairing lines leave this client, one at a time to one character: through the sync outbox when the
+/// partner is loaded and synced (no chat at all), otherwise as a hidden <c>/tell</c>. PoseKit has no server.
+///
+/// Tells are queued and sent at least <see cref="Spacing"/> apart: the game drops a tell that follows another too
+/// quickly ("not heard"), and some actions send two at once (an accept and its override state). Nothing is retried or
+/// acknowledged on either path.
 /// </summary>
 public static class PairingTransport
 {
-    // A burst of picks to an offline partner reports once, not once per pick.
-    private static readonly TimeSpan NoticeCooldown = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Spacing = TimeSpan.FromSeconds(1.1);
 
-    private static RelayService? relay;
-    private static PairingState? state;
-    private static readonly Dictionary<string, DateTime> lastNotice = new();
+    // More than this waiting means something is looping; the extras are dropped rather than spammed.
+    private const int MaxQueued = 8;
 
-    public static void Configure(RelayService relayService, PairingState pairingState)
+    private static readonly Queue<string> Queue = new();
+    private static DateTime nextSendAt = DateTime.MinValue;
+    private static SyncOutbox? outbox;
+
+    public static void Configure(SyncOutbox syncOutbox) => outbox = syncOutbox;
+
+    /// Sends a <c>posekit…</c> protocol line to <paramref name="target"/>. False when it was dropped.
+    public static bool Send(PartnerIdentity target, string line)
     {
-        relay = relayService;
-        state = pairingState;
+        if (outbox?.TrySend(target, line) == true) return true;
+        return SendTell(target, line);
     }
 
-    /// False when there's no verified partner or no relay connection; the player is told which.
-    public static bool Send(string line)
+    private static bool SendTell(PartnerIdentity target, string line)
     {
-        if (relay is null) return false;
-        if (!relay.Connected)
+        if (Queue.Count >= MaxQueued)
         {
-            Notice("unavailable");
+            Plugin.Log.Warning("[PoseKit] Dropped a pairing tell: too many already waiting.");
             return false;
         }
-        if (relay.Messenger.Session is not { } session) return false;
-        relay.Messenger.SendLine(session, line, Notice);
+
+        Queue.Enqueue($"/tell {target.TellAddress} {line}");
+        Tick();
         return true;
     }
 
-    /// One line for a delivery result that needs the player's attention; delivered says nothing.
-    public static void Notice(string result)
+    /// Sends the next queued tell once the spacing has passed. Called every framework update.
+    public static void Tick()
     {
-        var text = result switch
+        if (Queue.Count == 0 || DateTime.UtcNow < nextSendAt) return;
+        if (!Plugin.ClientState.IsLoggedIn)
         {
-            "offline" => $"{state?.Peer?.Name ?? "Your partner"} seems to be offline, so they didn't get that.",
-            "unavailable" => "The pairing service can't be reached right now. PoseKit keeps retrying; local posing still works.",
-            "over_limit" => "That's a lot of pairing messages at once. Slow down a moment and try again.",
-            "over_budget" => "The pairing service is busy for today. Local posing still works.",
-            "refused" => null, // a clock or format problem; logged, nothing the player can act on
-            _ => null,
-        };
-        if (result == "refused") Plugin.Log.Warning("[PoseKit] The relay refused a pairing message.");
-        if (text is null) return;
+            Queue.Clear();
+            return;
+        }
 
-        var now = DateTime.UtcNow;
-        if (lastNotice.TryGetValue(result, out var last) && now - last < NoticeCooldown) return;
-        lastNotice[result] = now;
-        Plugin.ChatGui.PrintError($"[PoseKit] {text}");
+        nextSendAt = DateTime.UtcNow + Spacing;
+        ChatCommand.Execute(Queue.Dequeue());
     }
 }

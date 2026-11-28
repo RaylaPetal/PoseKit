@@ -61,25 +61,24 @@ so both sides move themselves; with SimpleHeels sharing offsets, only the side w
 **Presets** (`Presets/`): `NamedPose` with offset, `PenumbraLink`, and an optional anchor (spot, furniture or
 partner) that recomputes the offset on replay. Couple presets carry the partner's half.
 
-**Pairing** (`Pairing/`, `Relay/`): a session-only protocol carried by PoseKit's own Cloudflare relay
-(`PoseKit.Relay/`, a Worker with Durable Objects only; deploy with `npm run deploy`). PoseKit sends no tells.
-- Each install has a P-256 device key (`Relay/DeviceIdentity`, BouncyCastle because Wine's CNG can't make EC keys) and
-  keeps one socket to its relay hub (`RelaySocket`, `RelayService`), registering the logged-in character's inbox
-  (a hash of `Name@World`).
-- Relay cost is Durable Object *awake time*, so a hub must hibernate between messages. Keep-alive is the text `ping`
-  every 30 s, which the hub auto-answers with `pong` without waking. Never use .NET's `KeepAliveInterval`. No pong within
-  20 s means a dead socket. The hub sets no alarm per connection. `RELAY_PAUSED` (503) stops all relay cost, and clients
-  then retry every 10 min. `PoseKit.Relay/scripts/usage.sh` shows GB-s per day and the hubs that stay awake.
-- Invite and accept are unsealed `InviteBody` JSON sent to a character's inbox. They're trusted only if the claimed
-  character is nearby and targeting this player within 10 s (`PairingListener.Verified`), or is a remembered partner
-  on the same device key (`RememberedPartners`). Pair and Accept target the partner automatically. The inviter's
-  sealed `posekitpair confirm` completes pairing on the accepting side.
-- Every other message is a `posekit…` protocol line from `PairingComposer`, sealed to the partner's key
-  (`PeerCrypto`, `PeerMessenger`) and sent by `PairingTransport`; received lines go through `PairingListener`'s
-  parser with the session partner as sender. `StartsWith` order matters for keywords that prefix others.
-  Mod/group/option names travel as hashes (`ModDirectoryHash`).
-- Tells from older versions are hidden; a legacy invite prints "ask them to update". Protocol constants and test
-  vectors in `PoseKit.Relay/protocol/` keep the C# client and the Worker in step.
+**Pairing** (`Pairing/`): a session-only protocol with no server. Every message is a `posekit…` line from
+`PairingComposer` (the 3.0.2.4 wire format, unaddressed), sent to one character by `PairingTransport.Send(target, line)`:
+- **Sync outbox first** (`SyncOutbox`, after Cummy's): a SimpleHeels tag `PoseKitMx` on the local character,
+  `P1|<token>|<hash>:<seq>:<line>;…` (line without its `posekit`, `\`/`;`/`|` escaped, up to 8 events within 600 chars,
+  oldest dropped). Sync services (Lightless, Mare) carry it to synced players; `Sync/SimpleHeelsTags` is the tag IPC.
+  Used only when the `SyncTransport` setting is on, our outbox is published and the target is loaded with a `PoseKitMx`
+  tag. Receivers scan loaded players every 200 ms; the first sight of a sender (or a new token) is only a baseline, so
+  an old outbox replays nothing. SimpleHeels batches tag changes for 250 ms, hence the 8-event ring.
+- **Hidden tells otherwise**: `/tell Name@World <line>`, queued 1.1 s apart (cap 8), hidden both ways in
+  `PairingListener.OnChatMessage`. Players on 3.0.x pair this way; 3.1.x (the removed relay) can't pair.
+- Both paths end in `PairingListener.Handle(sender, line)`, and the sender is always the game's (tell sender or the
+  character carrying the tag), never the text. After an invite, only the peer or the invited character is listened to.
+  `StartsWith` order matters for keywords that prefix others. Mod/group/option names travel as hashes
+  (`ModDirectoryHash`); offsets are written with 3 decimals to keep lines short.
+- No retries or acks on either path. Over tells, only the capture reply, the Bone Align announcement and the override
+  state on a new pairing are sent without a click.
+- `PoseKit.Relay/` is the retired Cloudflare relay (paused with `RELAY_PAUSED`, to be deleted); nothing in the plugin
+  talks to it.
 - Relays (couple presets, library roles) are answered exactly once; `CoupleRelayOutbox` plays this side only after
   `Accepted`. Picks normally go through `CoupleQueueService` (both pick, then both play); "override" and "solo"
   change that.
