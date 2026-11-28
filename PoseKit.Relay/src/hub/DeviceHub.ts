@@ -40,6 +40,8 @@ const AEAD_NONCE = /^[A-Za-z0-9_-]{16}$/;
 const CIPHERTEXT = new RegExp(`^[A-Za-z0-9_-]{22,${FRAME_CIPHERTEXT_MAX_CHARS}}$`);
 const INVITE_BODY = new RegExp(`^[A-Za-z0-9_-]{1,${INVITE_BODY_MAX_CHARS}}$`);
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,32}$/;
+/** 1 in N lifecycle events logs a diagnostic line (on top of the Worker's 10% log sampling). */
+const DIAGNOSTIC_SAMPLING = 20;
 
 /**
  * One per device (addressed by its device key id). Holds that device's live connection with the hibernation API, so an
@@ -74,13 +76,17 @@ export class DeviceHub extends DurableObject<Env> {
       return new Response(null, { status: 400 });
     }
     this.setMeta("device", device);
+    this.closeStalePending();
 
     const { 0: client, 1: server } = new WebSocketPair();
     const attachment: Attachment = { state: "pending", challenge: randomBase64Url(16), openedAt: nowSeconds() };
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(attachment);
     server.send(JSON.stringify({ type: "challenge", nonce: attachment.challenge, serverTime: attachment.openedAt }));
-    await this.scheduleAlarm(attachment.openedAt + SOCKET_AUTH_TIMEOUT_SECONDS);
+    // No alarm for the auth deadline: one per connection woke the hub again ~10 s later, just as it could hibernate.
+    // A late auth is refused in authenticate(), and an abandoned pending socket hibernates for free until the next
+    // connection or alarm sweeps it.
+    await this.diagnose("fetch");
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -115,6 +121,7 @@ export class DeviceHub extends DurableObject<Env> {
   override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
     try { ws.close(code === 1005 || code === 1006 ? 1000 : code, "closed"); } catch { /* already closed */ }
     await this.leaveInboxIfGone(ws);
+    await this.diagnose("close", code);
   }
 
   override async webSocketError(ws: WebSocket): Promise<void> {
@@ -286,14 +293,11 @@ export class DeviceHub extends DurableObject<Env> {
     }
   }
 
-  // ---- alarm: auth timeouts and held-frame expiry ---------------------------------------------------------------
+  // ---- alarm: held-frame expiry, plus a pending-socket sweep while awake ----------------------------------------
 
   override async alarm(): Promise<void> {
     const now = nowSeconds();
-    for (const s of this.ctx.getWebSockets()) {
-      const a = s.deserializeAttachment() as Attachment | null;
-      if (a?.state === "pending" && now - a.openedAt >= SOCKET_AUTH_TIMEOUT_SECONDS) this.reject(s, "unauthorized");
-    }
+    this.closeStalePending();
 
     const expired = this.sql
       .exec<{ sender: string; message_id: string }>(`SELECT sender, message_id FROM held_frames WHERE expires_at <= ?`, now)
@@ -304,12 +308,36 @@ export class DeviceHub extends DurableObject<Env> {
     }
 
     const nextHeld = this.sql.exec<{ t: number | null }>(`SELECT MIN(expires_at) AS t FROM held_frames`).one().t;
-    const nextAuth = this.ctx.getWebSockets()
-      .map((s) => s.deserializeAttachment() as Attachment | null)
-      .filter((a): a is Attachment => a?.state === "pending")
-      .map((a) => a.openedAt + SOCKET_AUTH_TIMEOUT_SECONDS);
-    const next = [nextHeld, ...nextAuth].filter((t): t is number => typeof t === "number");
-    if (next.length > 0) await this.ctx.storage.setAlarm(Math.max(Math.min(...next), now + 1) * 1000);
+    if (typeof nextHeld === "number") await this.ctx.storage.setAlarm(Math.max(nextHeld, now + 1) * 1000);
+    await this.diagnose("alarm");
+  }
+
+  /**
+   * A sampled line for finding hubs that stay awake instead of hibernating: what this hub holds when it runs. Read
+   * with `wrangler tail posekit-relay --format json --search <device prefix>`. Nothing per frame or per character.
+   */
+  private async diagnose(event: "fetch" | "close" | "alarm", code?: number): Promise<void> {
+    if (Math.random() >= 1 / DIAGNOSTIC_SAMPLING) return;
+    const sockets = { pending: 0, authed: 0, closing: 0 };
+    for (const s of this.ctx.getWebSockets()) {
+      if (s.readyState !== WebSocket.OPEN) sockets.closing++;
+      else if ((s.deserializeAttachment() as Attachment | null)?.state === "authed") sockets.authed++;
+      else sockets.pending++;
+    }
+    const held = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM held_frames`).one().n;
+    console.log(JSON.stringify({
+      diag: "hub", event, code, device: this.getMeta("device")?.slice(0, 8), sockets, held,
+      alarm: (await this.ctx.storage.getAlarm()) !== null,
+    }));
+  }
+
+  /** Closes sockets that never authenticated within the deadline. Runs only when the hub is awake anyway. */
+  private closeStalePending(): void {
+    const now = nowSeconds();
+    for (const s of this.ctx.getWebSockets()) {
+      const a = s.deserializeAttachment() as Attachment | null;
+      if (a?.state === "pending" && now - a.openedAt >= SOCKET_AUTH_TIMEOUT_SECONDS) this.reject(s, "unauthorized");
+    }
   }
 
   private async scheduleAlarm(atSeconds: number): Promise<void> {

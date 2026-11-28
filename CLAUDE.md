@@ -66,6 +66,10 @@ partner) that recomputes the offset on replay. Couple presets carry the partner'
 - Each install has a P-256 device key (`Relay/DeviceIdentity`, BouncyCastle because Wine's CNG can't make EC keys) and
   keeps one socket to its relay hub (`RelaySocket`, `RelayService`), registering the logged-in character's inbox
   (a hash of `Name@World`).
+- Relay cost is Durable Object *awake time*, so a hub must hibernate between messages. Keep-alive is the text `ping`
+  every 30 s, which the hub auto-answers with `pong` without waking. Never use .NET's `KeepAliveInterval`. No pong within
+  20 s means a dead socket. The hub sets no alarm per connection. `RELAY_PAUSED` (503) stops all relay cost, and clients
+  then retry every 10 min. `PoseKit.Relay/scripts/usage.sh` shows GB-s per day and the hubs that stay awake.
 - Invite and accept are unsealed `InviteBody` JSON sent to a character's inbox. They're trusted only if the claimed
   character is nearby and targeting this player within 10 s (`PairingListener.Verified`), or is a remembered partner
   on the same device key (`RememberedPartners`). Pair and Accept target the partner automatically. The inviter's

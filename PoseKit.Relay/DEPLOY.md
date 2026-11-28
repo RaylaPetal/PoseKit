@@ -50,6 +50,41 @@ npx wrangler tail
 
 or Cloudflare dashboard → Workers & Pages → `posekit-relay` → Logs. Logs are sampled at 10%.
 
+What gets billed is Durable Object duration: 128 MB for every second an object is awake. A hub hibernates between
+messages, so a healthy one is awake well under a second per connection. To see usage against the plan (400,000 GB-s
+and 1M requests per billing period):
+
+```bash
+scripts/usage.sh              # yesterday's top hubs, last 14 days of totals
+scripts/usage.sh 2026-11-27 7 # a given day, 7 days of totals
+```
+
+It's read-only (GraphQL analytics with wrangler's login). A hub with tens of awake seconds per connection isn't
+hibernating. Hubs log a sampled `{"diag":"hub",…}` line on connect, close and alarm (socket counts by state, held
+frames, alarm set). To follow one device, use the first 8 characters from the `device` column:
+
+```bash
+npx wrangler tail posekit-relay --format json --search 2a3483e6
+```
+
+## Pause the relay (stop all cost)
+
+Workers Paid has no spending cap. If Durable Object usage heads past what the plan includes, pause the relay:
+
+```bash
+npx wrangler deploy --env="" --var RELAY_PAUSED:1
+```
+
+While paused, the Worker answers every socket upgrade with `503` (`Retry-After: 600`) before any Durable Object is
+addressed, so nothing is billed beyond plain Worker requests. Players see "The pairing service can't be reached right
+now", and local posing keeps working. Current clients retry every 10 minutes; older ones every minute or so.
+
+To resume, deploy normally. `wrangler.toml` sets `RELAY_PAUSED = "0"`, so any `npm run deploy` also ends a pause:
+
+```bash
+npm run deploy
+```
+
 ## Limits
 
 `wrangler.toml` sets `DAILY_BUDGET` (live units per UTC day across the whole relay: socket opens, frames, invites) and

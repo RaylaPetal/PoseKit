@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -19,13 +20,19 @@ public enum RelaySocketState
 /// This install's one live connection to the pairing relay (PoseKit.Relay/protocol/constants.json `socketAuth`), ported
 /// from Oathbound's. Opens while <see cref="Wanted"/> is true, answers the relay's challenge with the device key, and
 /// reconnects with a growing, randomized delay. Events are raised through `dispatch` (the framework thread).
+/// Keep-alive is the protocol's text `ping`, which the relay answers with `pong` without waking the hub; a connection
+/// that answers nothing within the pong deadline is treated as dead.
 /// </summary>
 public sealed class RelaySocket : IDisposable
 {
     /// Release-pinned; not user-configurable.
     public const string RelayOrigin = "https://posekit-relay.oathbound.workers.dev";
 
-    private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(30);
+    /// constants.json `socketAuth.pingIntervalSeconds`, `pongTimeoutSeconds` and `pausedRetrySeconds`.
+    private static readonly TimeSpan PingInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan PongTimeout = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan PausedRetry = TimeSpan.FromSeconds(600);
+    private const string Ping = "ping";
     private static readonly TimeSpan AuthTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(60);
@@ -43,6 +50,10 @@ public sealed class RelaySocket : IDisposable
     private volatile bool wanted;
     private volatile RelaySocketState state;
     private Task? loop;
+    /// UTC ticks of the last frame of any kind from the relay, `pong` included: proof the connection is alive.
+    private long lastReceivedTicks;
+    /// Set when the relay refused the upgrade because the operator paused it; no attempt before this time.
+    private DateTime pausedUntil = DateTime.MinValue;
 
     public RelaySocket(DeviceIdentity identity, Action<Action> dispatch)
     {
@@ -109,6 +120,14 @@ public sealed class RelaySocket : IDisposable
                 continue;
             }
 
+            // A paused relay holds even across Wanted flips (logins, loading screens), which otherwise cut waits short.
+            var pausedFor = pausedUntil - DateTime.UtcNow;
+            if (pausedFor > TimeSpan.Zero)
+            {
+                try { await Task.Delay(pausedFor, ct).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+                continue;
+            }
+
             var startedAt = DateTime.UtcNow;
             try
             {
@@ -143,13 +162,25 @@ public sealed class RelaySocket : IDisposable
         var device = identity.Id;
         SetState(RelaySocketState.Connecting);
         var ws = new ClientWebSocket();
-        // Protocol-level keep-alive: the relay answers these without waking or billing.
-        ws.Options.KeepAliveInterval = KeepAlive;
+        // No protocol-level keep-alive: .NET sends unsolicited pongs for it, which Cloudflare doesn't document as
+        // wake-free. The text ping below is.
+        ws.Options.KeepAliveInterval = TimeSpan.Zero;
+        // Keeps the upgrade's status code, so a paused relay (503) can be told apart from a network failure.
+        ws.Options.CollectHttpResponseDetails = true;
         socket = ws;
         using (var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             connectTimeout.CancelAfter(TimeSpan.FromSeconds(20));
-            await ws.ConnectAsync(new Uri($"{socketBase}?device={device}"), connectTimeout.Token).ConfigureAwait(false);
+            try
+            {
+                await ws.ConnectAsync(new Uri($"{socketBase}?device={device}"), connectTimeout.Token).ConfigureAwait(false);
+            }
+            catch (WebSocketException) when (ws.HttpStatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                pausedUntil = DateTime.UtcNow + PausedRetry;
+                Plugin.Log.Information("[PoseKit] The pairing relay is paused; retrying in 10 minutes.");
+                throw;
+            }
         }
 
         using (var authTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -190,18 +221,47 @@ public sealed class RelaySocket : IDisposable
         }
 
         SetState(RelaySocketState.Connected);
-        while (!ct.IsCancellationRequested && wanted)
+        using var connection = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var keepAlive = KeepAliveAsync(ws, connection.Token);
+        try
         {
-            using var message = await ReceiveAsync(ws, ct).ConfigureAwait(false);
-            if (message is null) return;
-            var element = message.RootElement.Clone();
-            if (element.ValueKind == JsonValueKind.Object && MessageReceived is { } handler)
-                dispatch(() => handler(element));
+            while (!ct.IsCancellationRequested && wanted)
+            {
+                using var message = await ReceiveAsync(ws, ct).ConfigureAwait(false);
+                if (message is null) return;
+                var element = message.RootElement.Clone();
+                if (element.ValueKind == JsonValueKind.Object && MessageReceived is { } handler)
+                    dispatch(() => handler(element));
+            }
+        }
+        finally
+        {
+            connection.Cancel();
+            try { await keepAlive.ConfigureAwait(false); } catch { /* ended with the connection */ }
         }
     }
 
-    /// Null when the relay closed the connection.
-    private static async Task<JsonDocument?> ReceiveAsync(ClientWebSocket ws, CancellationToken ct)
+    /// <summary>
+    /// Sends `ping` every <see cref="PingInterval"/>. If nothing at all arrives within <see cref="PongTimeout"/>
+    /// of one, the socket is aborted, which ends the receive loop and starts the normal reconnect.
+    /// </summary>
+    private async Task KeepAliveAsync(ClientWebSocket ws, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            await Task.Delay(PingInterval - PongTimeout, ct).ConfigureAwait(false);
+            var sentAt = DateTime.UtcNow.Ticks;
+            if (!await SendAsync(Ping, ct).ConfigureAwait(false)) return;
+            await Task.Delay(PongTimeout, ct).ConfigureAwait(false);
+            if (Interlocked.Read(ref lastReceivedTicks) >= sentAt) continue;
+            Plugin.Log.Debug("[PoseKit] Relay connection stopped answering; reconnecting.");
+            ws.Abort();
+            return;
+        }
+    }
+
+    /// Null when the relay closed the connection. Every frame received, JSON or not, stamps <see cref="lastReceivedTicks"/>.
+    private async Task<JsonDocument?> ReceiveAsync(ClientWebSocket ws, CancellationToken ct)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(8192);
         try
@@ -221,6 +281,7 @@ public sealed class RelaySocket : IDisposable
                 if (result.MessageType == WebSocketMessageType.Close) return null;
                 total += result.Count;
                 if (!result.EndOfMessage) continue;
+                Interlocked.Exchange(ref lastReceivedTicks, DateTime.UtcNow.Ticks);
                 if (result.MessageType != WebSocketMessageType.Text) { total = 0; continue; }
                 try
                 {
@@ -228,7 +289,7 @@ public sealed class RelaySocket : IDisposable
                 }
                 catch (JsonException)
                 {
-                    // The relay's plain "pong" or anything else that isn't JSON.
+                    // The relay's plain "pong" (already counted as liveness) or anything else that isn't JSON.
                     total = 0;
                 }
             }

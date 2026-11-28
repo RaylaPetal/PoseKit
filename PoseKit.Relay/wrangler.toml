@@ -10,6 +10,8 @@ compatibility_date = "2025-01-01"
 RELAY_ENVIRONMENT = "production"
 DAILY_BUDGET = "150000"
 BUDGET_SAMPLING = "16"
+# "1" pauses the relay: upgrades get 503 in the Worker and no Durable Object wakes. See DEPLOY.md.
+RELAY_PAUSED = "0"
 
 [[durable_objects.bindings]]
 name = "DEVICE_HUB"
@@ -33,7 +35,7 @@ enabled = true
 head_sampling_rate = 0.1
 
 [env.local]
-vars = { RELAY_ENVIRONMENT = "local", DAILY_BUDGET = "150000", BUDGET_SAMPLING = "1" }
+vars = { RELAY_ENVIRONMENT = "local", DAILY_BUDGET = "150000", BUDGET_SAMPLING = "1", RELAY_PAUSED = "0" }
 
 [[env.local.durable_objects.bindings]]
 name = "DEVICE_HUB"
