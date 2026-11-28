@@ -1,6 +1,7 @@
-import { env, SELF } from "cloudflare:test";
+import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { socketAuthBaseString } from "../src/lib/constants";
+import worker from "../src/index";
+import { PAUSED_RETRY_SECONDS, SOCKET_AUTH_TIMEOUT_SECONDS, socketAuthBaseString } from "../src/lib/constants";
 import { connect, frame, inboxIdFor, messageId, newDevice, openRaw, sign } from "./helpers";
 
 async function ack(socket: Awaited<ReturnType<typeof connect>>, id: string) {
@@ -14,6 +15,23 @@ describe("health", () => {
   it("reports the service", async () => {
     const response = await SELF.fetch("https://relay.test/");
     expect(await response.json()).toMatchObject({ service: "posekit-relay", protocol: 1 });
+  });
+});
+
+describe("operator pause", () => {
+  it("refuses upgrades while paused and still answers health", async () => {
+    const paused = { ...env, RELAY_PAUSED: "1" };
+    const device = await newDevice();
+    const upgrade = await worker.fetch(new Request(`https://relay.test/v1/socket?device=${device.id}`, { headers: { Upgrade: "websocket" } }), paused);
+    expect(upgrade.status).toBe(503);
+    expect(upgrade.headers.get("retry-after")).toBe(String(PAUSED_RETRY_SECONDS));
+    const health = await worker.fetch(new Request("https://relay.test/"), paused);
+    expect(await health.json()).toMatchObject({ service: "posekit-relay" });
+  });
+
+  it("connects normally when not paused", async () => {
+    expect(env.RELAY_PAUSED).toBe("0");
+    (await connect(await newDevice())).close();
   });
 });
 
@@ -47,6 +65,63 @@ describe("socket auth", () => {
     await socket.next();
     socket.send({ type: "send", id: "x", to: device.id, frame: frame() });
     expect(await socket.next()).toMatchObject({ type: "error", code: "unauthorized" });
+  });
+});
+
+/** Moves every pending socket's open time on the device's hub into the past, as if its auth deadline had passed. */
+async function backdatePending(deviceId: string): Promise<void> {
+  const stub = env.DEVICE_HUB.get(env.DEVICE_HUB.idFromName(deviceId));
+  await runInDurableObject(stub, (_hub, state) => {
+    for (const ws of state.getWebSockets()) {
+      const a = ws.deserializeAttachment() as { state: string; openedAt: number } | null;
+      if (a?.state === "pending") ws.serializeAttachment({ ...a, openedAt: a.openedAt - SOCKET_AUTH_TIMEOUT_SECONDS - 1 });
+    }
+  });
+}
+
+describe("auth deadline", () => {
+  it("refuses an auth that arrives after the deadline", async () => {
+    const device = await newDevice();
+    const socket = await openRaw(device.id);
+    const challenge = await socket.next();
+    await backdatePending(device.id);
+    socket.send({ type: "auth", publicKey: device.publicKey, signature: await sign(device, socketAuthBaseString(device.id, challenge.nonce as string)) });
+    expect(await socket.next()).toMatchObject({ type: "error", code: "unauthorized" });
+  });
+
+  it("sets no alarm for a normal connection", async () => {
+    const device = await newDevice();
+    const socket = await connect(device);
+    const inbox = await inboxIdFor("Alarm Free@Lich");
+    socket.send({ type: "register", inbox });
+    expect(await socket.next()).toMatchObject({ type: "registered", inbox });
+    const stub = env.DEVICE_HUB.get(env.DEVICE_HUB.idFromName(device.id));
+    expect(await runInDurableObject(stub, (_hub, state) => state.storage.getAlarm())).toBeNull();
+  });
+
+  it("closes a stale unauthenticated socket when the next connection arrives", async () => {
+    const device = await newDevice();
+    const abandoned = await openRaw(device.id);
+    await abandoned.next();
+    await backdatePending(device.id);
+    const fresh = await connect(device);
+    expect(await abandoned.next()).toMatchObject({ type: "error", code: "unauthorized" });
+    fresh.close();
+  });
+});
+
+describe("keep-alive", () => {
+  it("answers a text ping and keeps delivering afterwards", async () => {
+    const a = await newDevice();
+    const b = await newDevice();
+    const sa = await connect(a);
+    const sb = await connect(b);
+    sa.send("ping");
+    expect(await sa.next()).toEqual({ raw: "pong" });
+    const id = messageId();
+    sa.send({ type: "send", id, to: b.id, frame: frame() });
+    expect(await ack(sa, id)).toBe("delivered");
+    expect(await sb.next()).toMatchObject({ type: "frame", from: a.id });
   });
 });
 

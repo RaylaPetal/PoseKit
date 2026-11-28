@@ -5,7 +5,9 @@
     "timeoutSeconds": 10,
     "ping": "ping",
     "pong": "pong",
-    "pingIntervalSeconds": 30
+    "pingIntervalSeconds": 30,
+    "pongTimeoutSeconds": 20,
+    "pausedRetrySeconds": 600
   },
   "deviceKeyId": "lowercase hex SHA-256 of the UTF-8 JSON {\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":<x>,\"y\":<y>} (keys sorted, no spaces; x and y base64url without padding)",
   "inboxId": {

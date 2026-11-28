@@ -8,6 +8,8 @@ export interface Env {
   DAILY_BUDGET: string;
   /** 1 in N live units is charged to the Budget object (×N), so most frames cost no extra request. */
   BUDGET_SAMPLING: string;
+  /** "1" refuses every socket upgrade before any Durable Object runs: the operator's way to stop all relay cost. */
+  RELAY_PAUSED: string;
   DEVICE_HUB: DurableObjectNamespace<DeviceHub>;
   CHARACTER_INBOX: DurableObjectNamespace<CharacterInbox>;
   BUDGET: DurableObjectNamespace<Budget>;

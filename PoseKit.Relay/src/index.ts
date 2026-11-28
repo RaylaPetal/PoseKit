@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { HEX64, PROTOCOL_VERSION } from "./lib/constants";
+import { HEX64, PAUSED_RETRY_SECONDS, PROTOCOL_VERSION } from "./lib/constants";
 
 export { Budget } from "./budget/Budget";
 export { DeviceHub } from "./hub/DeviceHub";
@@ -15,6 +15,10 @@ export default {
 
     if (url.pathname === "/v1/socket" && request.method === "GET") {
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("expected websocket", { status: 426 });
+      // Answered here, before any hub is addressed, so a paused relay wakes no Durable Object at all.
+      if (env.RELAY_PAUSED === "1") {
+        return new Response("paused", { status: 503, headers: { "retry-after": String(PAUSED_RETRY_SECONDS) } });
+      }
       // The device parameter only routes the upgrade; the hub accepts nothing until the client proves the key.
       const device = url.searchParams.get("device");
       if (!device || !HEX64.test(device)) return new Response("bad device", { status: 400 });

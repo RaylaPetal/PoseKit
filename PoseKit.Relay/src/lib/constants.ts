@@ -2,6 +2,8 @@ import protocol from "../../protocol/constants.json";
 
 export const PROTOCOL_VERSION = protocol.protocolVersion;
 export const SOCKET_AUTH_TIMEOUT_SECONDS = protocol.socketAuth.timeoutSeconds;
+export const PONG_TIMEOUT_SECONDS = protocol.socketAuth.pongTimeoutSeconds;
+export const PAUSED_RETRY_SECONDS = protocol.socketAuth.pausedRetrySeconds;
 export const FRAME_CIPHERTEXT_MAX_CHARS = protocol.limits.frameCiphertextMaxChars;
 export const INVITE_BODY_MAX_CHARS = protocol.limits.inviteBodyMaxChars;
 export const HELD_FRAMES_PER_SENDER = protocol.limits.heldFramesPerSender;
