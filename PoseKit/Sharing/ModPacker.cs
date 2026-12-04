@@ -19,6 +19,14 @@ public static class ModPacker
 
     public sealed record Packed(string Path, long Size, byte[] Sha256);
 
+    /// Links (symlinks, junctions) are skipped, so a linked folder can't pull files from elsewhere on this PC into the
+    /// package; hidden and system files are skipped as by default.
+    private static readonly EnumerationOptions Files = new()
+    {
+        RecurseSubdirectories = true,
+        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+    };
+
     public sealed class TooLargeException(long limit) : Exception($"The packed mod is larger than {limit / 1048576} MB.");
 
     /// Writes <paramref name="outPath"/>. Throws TooLargeException (and deletes the partial file) once it passes
@@ -38,11 +46,14 @@ public static class ModPacker
                 // covers exactly the bytes on disk.
                 using (var zip = new ZipArchive(counting, ZipArchiveMode.Create, leaveOpen: true))
                 {
-                    foreach (var path in Directory.EnumerateFiles(modFolder, "*", SearchOption.AllDirectories))
+                    foreach (var path in Directory.EnumerateFiles(modFolder, "*", Files))
                     {
                         ct.ThrowIfCancellationRequested();
                         // Penumbra's own backups of the option files; the partner's Penumbra makes its own.
                         if (path.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)) continue;
+                        // Programs and scripts (some packs ship a fix-up script): Penumbra doesn't use them, and the
+                        // partner's PoseKit refuses a package that has one.
+                        if (PackageCheck.IsBlocked(path)) continue;
                         var relative = Path.GetRelativePath(modFolder, path).Replace('\\', '/');
                         var entry = zip.CreateEntry(relative, CompressionLevel.Fastest);
                         entry.LastWriteTime = File.GetLastWriteTime(path);

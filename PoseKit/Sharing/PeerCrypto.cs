@@ -2,6 +2,7 @@ namespace PoseKit.Sharing;
 
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
 using Org.BouncyCastle.Crypto.Agreement;
@@ -93,6 +94,9 @@ public sealed class ChunkSealer : IDisposable
     private readonly byte[] aad;
     private ulong nextCounter;
 
+    /// Counters already opened: a message replayed by someone on the network path is refused, not counted twice.
+    private readonly HashSet<ulong> opened = [];
+
     public ChunkSealer(byte[] key, string shareId)
     {
         aes = new AesGcm(key, TagBytes);
@@ -119,6 +123,8 @@ public sealed class ChunkSealer : IDisposable
         var length = message.Length - Overhead;
         var plaintext = new byte[length];
         aes.Decrypt(nonce, message.Slice(8, length), message.Slice(8 + length, TagBytes), plaintext, aad);
+        // Checked after authentication, so forged counters can't fill the set.
+        if (!opened.Add(BinaryPrimitives.ReadUInt64BigEndian(message))) throw new CryptographicException("Replayed message.");
         return plaintext;
     }
 

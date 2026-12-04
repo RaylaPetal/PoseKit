@@ -231,7 +231,8 @@ public sealed class ShareOutbox : IDisposable
                 var own = await link.GatherAsync(current.Cancel.Token);
                 await OnFramework(() =>
                 {
-                    if (!current.Finished) PairingTransport.Send(current.Partner, PairingComposer.ComposeShareConnect(own));
+                    // Holds this side's IP addresses, so never in the sync outbox, which everyone synced can read.
+                    if (!current.Finished) PairingTransport.SendPrivately(current.Partner, PairingComposer.ComposeShareConnect(own));
                 });
                 await link.ConnectAsync(signal, ConnectTimeout, current.Cancel.Token);
                 await OnFramework(() => { if (!current.Finished) Publish(current, Stage.Sending, null); });

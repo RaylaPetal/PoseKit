@@ -96,9 +96,11 @@ point, ≤ 6 candidates) and `PeerLink` connects: LiteNetLib reliable UDP, STUN 
 then takes over), host and global IPv6 candidates, a UPnP/NAT-PMP mapping (`PortMapper`, Mono.Nat, 10 min lease). The
 partner punches, the sharer dials; the key comes from the share id. Every message is sealed with AES-GCM under per-share,
 per-direction keys from P-256 ECDH (`PeerCrypto`; BouncyCastle for EC because Wine's CNG can't make EC keys). The
-partner verifies the SHA-256 and picks a Penumbra sort folder in the share window; then `InstallMod`, and on `ModAdded`
+partner verifies the SHA-256, runs `PackageCheck` (zip with root meta.json, safe relative paths, no programs/scripts,
+real unpacked size ≤ 4 GB) and picks a Penumbra sort folder in the share window; then `InstallMod`, and on `ModAdded`
 `SetModPath` into that folder, select the mod and rescan.
-`posekitshareanswer` ends a share from either side. With no connection within 30 s, or a refused IP address notice
+Connection lines carry IP addresses, so they go only by tell (`PairingTransport.SendPrivately`): the sync tag is
+readable by every synced player. `posekitshareanswer` ends a share from either side. With no connection within 30 s, or a refused IP address notice
 (`ShareNotice`, asked once), the partner gets the mod's link (`ModLinks`: saved per mod, else meta.json's Website, a
 store link, then a Discord invite) or its name. Listener order: `posekitshareanswer`, `posekitsharec`, then
 `posekitshare`. SIPSorcery/WebRTC was rejected for its license (no distribution in Israel/OT; AGPL notice on older

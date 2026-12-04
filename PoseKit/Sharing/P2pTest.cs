@@ -164,7 +164,7 @@ public sealed class P2pTest : IDisposable
         var signal = await current.Link.GatherAsync(disposed.Token);
         var line = PairingComposer.ComposeShareConnect(signal);
         Print($"p2ptest {Short(current.Id)}: gathered in {watch.ElapsedMilliseconds} ms, offering {Describe(signal)} ({line.Length} chars).");
-        await OnFramework(() => PairingTransport.Send(current.Peer, line));
+        await OnFramework(() => PairingTransport.SendPrivately(current.Peer, line));
     }
 
     private void Fail(Session current, Exception ex)

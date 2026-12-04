@@ -199,7 +199,8 @@ public sealed class ShareInbox : IDisposable
                 var own = await link.GatherAsync(current.Cancel.Token);
                 await OnFramework(() =>
                 {
-                    if (!current.Finished) PairingTransport.Send(current.Sender, PairingComposer.ComposeShareConnect(own));
+                    // Holds this side's IP addresses, so never in the sync outbox, which everyone synced can read.
+                    if (!current.Finished) PairingTransport.SendPrivately(current.Sender, PairingComposer.ComposeShareConnect(own));
                 });
 
                 var remaining = deadline - DateTime.UtcNow;
@@ -212,10 +213,17 @@ public sealed class ShareInbox : IDisposable
                 await OnFramework(() => { if (!current.Finished) Publish(current, Stage.Receiving, null); });
                 var progress = new Progress<long>(bytes => Interlocked.Exchange(ref receivedBytes, bytes));
                 var intact = await link.ReceiveFileAsync(path, current.Offer.Size, current.Offer.Sha256!, progress, current.Cancel.Token);
+                // The checksum only proves it's what the partner sent; this checks it's a harmless mod package.
+                var problem = intact ? await Task.Run(() => PackageCheck.Problem(path, current.Cancel.Token), current.Cancel.Token) : null;
                 await OnFramework(() =>
                 {
                     if (current.Finished) return;
-                    if (intact) ChooseFolder(current);
+                    if (problem != null)
+                    {
+                        Reply(current, ShareAnswer.Failed);
+                        Finish(current, $"{current.Offer.ModName} was refused and deleted: {problem}. Nothing was installed.", failed: true);
+                    }
+                    else if (intact) ChooseFolder(current);
                     else
                     {
                         Reply(current, ShareAnswer.Failed);

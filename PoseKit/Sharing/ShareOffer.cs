@@ -33,7 +33,8 @@ public sealed record ShareOffer(string Id, byte[]? Sha256, long Size, string Mod
         {
             try { sha = ShareIds.Base64UrlDecode(parts[1]); }
             catch (FormatException) { return null; }
-            if (sha.Length != 32 || size <= 0) return null;
+            // The size is shown before Download and reserved on disk after it, so nothing past the packer's cap is believed.
+            if (sha.Length != 32 || size <= 0 || size > ModPacker.MaxBytes) return null;
         }
 
         string? link = null;
@@ -47,11 +48,11 @@ public sealed record ShareOffer(string Id, byte[]? Sha256, long Size, string Mod
         string? author = null;
         if (parts[5] != "-")
         {
-            try { author = Encoding.UTF8.GetString(ShareIds.Base64UrlDecode(parts[5])); }
+            try { author = Truncate(Encoding.UTF8.GetString(ShareIds.Base64UrlDecode(parts[5])), 40); }
             catch (FormatException) { return null; }
         }
 
-        var name = parts[6].Trim();
+        var name = Truncate(parts[6].Trim(), 80);
         return name.Length == 0 ? null : new ShareOffer(parts[0], sha, size, parts[3], link, author, name);
     }
 
