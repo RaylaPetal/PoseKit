@@ -12,20 +12,23 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.2.0.0";
+    public const string ChangelogId = "3.3.0.0";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
-        ("Breaking: both of you need 3.2", [
-            "PoseKit 3.1 can't pair with 3.2. If pairing doesn't work, ask your partner to update PoseKit.",
-            "PoseKit's pairing server is gone. Remembered partners went with it: pair by targeting your partner or inviting them by name.",
-            "Players still on PoseKit 3.0 can pair with you again.",
+        ("Share a mod with your partner", [
+            "Partner doesn't have the mod? Right-click it in the library or the main window and choose Share with your partner.",
+            "They see what you're offering and choose Download or Decline. Nothing downloads until they press Download.",
+            "The mod goes straight from your PC to theirs, with no server in between, is checked on arrival, and they choose which Penumbra folder it goes in. It installs and is in their library right away.",
+            "Connecting directly shows your partner your IP address, and theirs to you. PoseKit asks once before the first time.",
+            "Some home connections can't reach each other directly. Then your partner gets the mod's download link instead.",
         ]),
-        ("Pairing through your sync", [
-            "When your partner stands near you and you're synced (any sync, with SimpleHeels on both sides), picks, offers and presets now travel through your sync: no tells, nothing in chat.",
-            "Everyone else gets hidden tells, as before 3.1: an invite to someone you aren't synced with, a partner who isn't nearby, or anyone without SimpleHeels.",
-            "Anyone synced with you can read what's in those messages. Turn sync off in Settings > Pairing to use tells only.",
-            "Everything else about pairing works as before: queued picks, override, couple presets, scenes, Bone Align and the partner alert sound.",
+        ("Download links", [
+            "Right-click a mod and open Download link to save where you got it. It's sent with every share.",
+            "Without a saved link, PoseKit uses the link in the mod's own info when it has one.",
+        ]),
+        ("Settings", [
+            "Settings > Mod Sharing: stop accepting mod shares, or stop PoseKit from opening a router port while a mod transfers.",
         ]),
     ];
 

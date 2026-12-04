@@ -86,6 +86,22 @@ public class Configuration : IPluginConfiguration
 
     public PoseKit.Library.LibraryTypeFilter LibraryTypeFilter { get; set; } = PoseKit.Library.LibraryTypeFilter.All;
 
+    /// Where to get each mod (mod directory → http/https URL), set by the player. Sent with a share and used whenever a
+    /// direct transfer isn't possible; takes precedence over anything found in the mod's meta.json.
+    public Dictionary<string, string> ModDownloadLinks { get; set; } = new();
+
+    /// Lets the paired partner offer mods. Off means offers are ignored and the partner is told so.
+    public bool AcceptModShares { get; set; } = true;
+
+    /// Maps the share's UDP port on the router (UPnP/NAT-PMP) while a transfer runs, which connects more pairs.
+    public bool OpenRouterPort { get; set; } = true;
+
+    /// The player agreed that a direct connection shows the partner their IP address. Asked once, before the first one.
+    public bool AcceptedDirectConnectNotice { get; set; }
+
+    /// The Penumbra sort folder a received mod was last installed into ("" = top level), offered first next time.
+    public string ShareInstallFolder { get; set; } = "";
+
     public CharacterPoseConfig GetOrCreateCharacterConfig(uint homeWorldId, string characterName)
     {
         if (!Characters.TryGetValue(homeWorldId, out var byName))

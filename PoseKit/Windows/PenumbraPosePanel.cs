@@ -88,6 +88,7 @@ public static class PenumbraPosePanel
             PoseKitUi.OpenOnce($"mod|{mod.ModDirectory}", modPick != PoseKitUi.PickState.None ? "pick" : null);
 
             var expanded = ImGui.CollapsingHeader($"{mod.ModName}##PoseKitMod{mod.ModDirectory.GetHashCode()}", searchTreeFlags);
+            ShareMenu.ContextMenu(plugin, mod);
             PoseKitUi.DrawPickBadge(modPick);
 
             // The header spans the whole row; without this it eats the checkbox's clicks.

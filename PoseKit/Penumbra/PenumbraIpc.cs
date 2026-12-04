@@ -22,8 +22,12 @@ public sealed class PenumbraIpc : IDisposable
     /// A mod's directory was renamed or moved in Penumbra (old, new).
     public event Action<string, string>? ModMoved;
 
+    /// A mod was added to Penumbra (its directory), such as after an install finishes importing.
+    public event Action<string>? ModAdded;
+
     private readonly IDisposable modDeletedSubscriber;
     private readonly IDisposable modMovedSubscriber;
+    private readonly IDisposable modAddedSubscriber;
 
     public PenumbraIpc()
     {
@@ -31,12 +35,15 @@ public sealed class PenumbraIpc : IDisposable
             modDirectory => ModDeleted?.Invoke(modDirectory));
         modMovedSubscriber = global::Penumbra.Api.IpcSubscribers.ModMoved.Subscriber(Plugin.PluginInterface,
             (oldDirectory, newDirectory) => ModMoved?.Invoke(oldDirectory, newDirectory));
+        modAddedSubscriber = global::Penumbra.Api.IpcSubscribers.ModAdded.Subscriber(Plugin.PluginInterface,
+            modDirectory => ModAdded?.Invoke(modDirectory));
     }
 
     public void Dispose()
     {
         modDeletedSubscriber.Dispose();
         modMovedSubscriber.Dispose();
+        modAddedSubscriber.Dispose();
     }
 
     private readonly GetModList getModList = new(Plugin.PluginInterface);
@@ -49,6 +56,8 @@ public sealed class PenumbraIpc : IDisposable
     private readonly RemoveTemporaryModSettings removeTemporaryModSettings = new(Plugin.PluginInterface);
     private readonly RedrawObject redrawObject = new(Plugin.PluginInterface);
     private readonly ResolvePlayerPaths resolvePlayerPaths = new(Plugin.PluginInterface);
+    private readonly InstallMod installMod = new(Plugin.PluginInterface);
+    private readonly SetModPath setModPath = new(Plugin.PluginInterface);
 
     /// Mods PoseKit has set temporary settings on, so they can all be undone.
     private readonly HashSet<string> touchedModDirectories = new();
@@ -74,6 +83,31 @@ public sealed class PenumbraIpc : IDisposable
     {
         try { return getModList.Invoke(); }
         catch (Exception ex) { Plugin.Log.Warning($"[PoseKit] GetModList IPC call failed: {ex}"); return null; }
+    }
+
+    /// Queues a .pmp (or .zip/.ttmp2) for import; Penumbra raises ModAdded when it has been added. True when queued.
+    public bool TryInstallMod(string packagePath)
+    {
+        try
+        {
+            var ec = installMod.Invoke(packagePath);
+            if (ec != PenumbraApiEc.Success) Plugin.Log.Warning($"[PoseKit] InstallMod returned {ec} for {packagePath}");
+            return ec == PenumbraApiEc.Success;
+        }
+        catch (Exception ex) { Plugin.Log.Warning($"[PoseKit] InstallMod IPC call failed: {ex}"); return false; }
+    }
+
+    /// Moves a mod in Penumbra's sort-folder tree; <paramref name="newPath"/> includes the mod's own name as its last
+    /// segment. Only the tree changes, not the mod's directory on disk.
+    public bool TrySetModPath(string modDirectory, string newPath)
+    {
+        try
+        {
+            var ec = setModPath.Invoke(modDirectory, newPath);
+            if (ec != PenumbraApiEc.Success) Plugin.Log.Warning($"[PoseKit] SetModPath returned {ec} for {modDirectory} -> {newPath}");
+            return ec == PenumbraApiEc.Success;
+        }
+        catch (Exception ex) { Plugin.Log.Warning($"[PoseKit] SetModPath IPC call failed for {modDirectory}: {ex}"); return false; }
     }
 
     public string? TryGetModDirectory()

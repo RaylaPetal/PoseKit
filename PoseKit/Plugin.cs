@@ -49,6 +49,7 @@ public sealed class Plugin : IDalamudPlugin
     private MainWindow MainWindow { get; init; }
     private WelcomeWindow WelcomeWindow { get; init; }
     private ChangelogWindow ChangelogWindow { get; init; }
+    private ShareWindow ShareWindow { get; init; }
     private QuickLibraryWindow QuickLibraryWindow { get; init; }
     private LibraryChipWindow LibraryChipWindow { get; init; }
 
@@ -68,6 +69,8 @@ public sealed class Plugin : IDalamudPlugin
 #if DEBUG
     /// The sync delivery timing check (tell-transport task 1.1), in the settings window.
     public TagLatencyProbe TagLatencyProbe { get; init; }
+    /// The direct-connection spike (p2p-mod-sharing task 1.6): /posekit p2ptest.
+    public Sharing.P2pTest P2pTest { get; init; }
 #endif
     public PenumbraIpc PenumbraIpc { get; init; }
     public PenumbraPoseScanner PenumbraPoseScanner { get; init; }
@@ -98,6 +101,12 @@ public sealed class Plugin : IDalamudPlugin
     public CouplePresetCaptureService CouplePresetCaptureService { get; init; }
     public CoupleRelayInbox CoupleRelayInbox { get; init; }
     public PairingAlerts PairingAlerts { get; init; }
+    /// The one-time IP address question before a player's first direct connection.
+    public Sharing.ShareNotice ShareNotice { get; init; }
+    /// Mods this side is sending to the partner.
+    public Sharing.ShareOutbox ShareOutbox { get; init; }
+    /// Mods the partner is offering this side.
+    public Sharing.ShareInbox ShareInbox { get; init; }
     public CoupleRelayOutbox CoupleRelayOutbox { get; init; }
     public Bones.BoneAlignService BoneAlign { get; init; }
     public Bones.AlignmentMemory AlignmentMemory { get; init; }
@@ -154,6 +163,9 @@ public sealed class Plugin : IDalamudPlugin
         PairingListener = new PairingListener(PairingState);
         SyncOutbox = new SyncOutbox(Configuration, SimpleHeelsTags, PairingListener.Handle);
         PairingTransport.Configure(SyncOutbox);
+#if DEBUG
+        P2pTest = new Sharing.P2pTest(PairingState, PairingListener, PluginInterface.GetPluginConfigDirectory());
+#endif
         PairingContextMenu = new PairingContextMenu(ContextMenu, PairingState, PairingListener);
         PairingInviteNotifier = new PairingInviteNotifier(NotificationManager, PairingState, PairingListener);
         CoupleQueueService = new CoupleQueueService(PairingState, PairingListener);
@@ -163,6 +175,11 @@ public sealed class Plugin : IDalamudPlugin
             role => Library.PlayDispatch.FindRole(this, role) != null);
         CoupleRelayInbox.AutoApply += ApplyRelayRequest;
         PairingAlerts = new PairingAlerts(Configuration, PairingState, PairingListener, CoupleRelayInbox);
+        ShareNotice = new Sharing.ShareNotice(Configuration);
+        ShareOutbox = new Sharing.ShareOutbox(Configuration, PairingState, PairingListener, PenumbraIpc, ShareNotice,
+            PluginInterface.GetPluginConfigDirectory());
+        ShareInbox = new Sharing.ShareInbox(this, ShareNotice, PluginInterface.GetPluginConfigDirectory());
+        ShareInbox.OfferArrived += PairingAlerts.Alert;
         CoupleRelayOutbox = new CoupleRelayOutbox(PairingState, PairingListener, PlayPreset);
         BoneAlign = new Bones.BoneAlignService(Configuration, PairingState, PairingListener, PoseTrigger, OffsetEngine, EmoteSync);
         AlignmentMemory = new Bones.AlignmentMemory(PluginInterface.GetPluginConfigDirectory());
@@ -226,6 +243,8 @@ public sealed class Plugin : IDalamudPlugin
         WindowSystem.AddWindow(ChangelogWindow);
         WindowSystem.AddWindow(QuickLibraryWindow);
         WindowSystem.AddWindow(LibraryChipWindow);
+        ShareWindow = new ShareWindow(this);
+        WindowSystem.AddWindow(ShareWindow);
 
         // Keep the scan selection in step with Penumbra. Penumbra doesn't say which thread it raises
         // these on, and the rescan touches game state.
@@ -267,7 +286,10 @@ public sealed class Plugin : IDalamudPlugin
         SyncOutbox.Dispose();
 #if DEBUG
         TagLatencyProbe.Dispose();
+        P2pTest.Dispose();
 #endif
+        // Removes any router port mapping a share left open; bounded so unload never hangs on a slow router.
+        Sharing.PortMapper.ShutdownAsync().Wait(TimeSpan.FromSeconds(3));
         SimpleHeelsTags.Dispose();
         FreeCam.Dispose();
         MovementSuppression.Dispose();
@@ -282,6 +304,7 @@ public sealed class Plugin : IDalamudPlugin
         MainWindow.Dispose();
         WelcomeWindow.Dispose();
         ChangelogWindow.Dispose();
+        ShareWindow.Dispose();
         QuickLibraryWindow.Dispose();
         LibraryChipWindow.Dispose();
         EmoteSync.Dispose();
@@ -291,6 +314,9 @@ public sealed class Plugin : IDalamudPlugin
         CoupleRelayInbox.Dispose();
         PairingAlerts.Dispose();
         CoupleRelayOutbox.Dispose();
+        ShareInbox.OfferArrived -= PairingAlerts.Alert;
+        ShareOutbox.Dispose();
+        ShareInbox.Dispose();
         PairingTags.Dispose();
         AutoAlign.Dispose();
         BoneAlign.Dispose();
@@ -341,6 +367,8 @@ public sealed class Plugin : IDalamudPlugin
         PoseLock.Tick(currentPose);
         PairingTransport.Tick();
         PairingListener.Tick();
+        ShareOutbox.Tick();
+        ShareInbox.Tick();
         CoupleQueueService.Tick();
         CouplePresetCaptureService.Tick();
         CoupleRelayInbox.Tick();
@@ -671,6 +699,18 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
+#if DEBUG
+        if (string.Equals(splitArgs[0], "p2ptest", StringComparison.OrdinalIgnoreCase))
+        {
+            var megabytes = 50;
+            if (splitArgs.Length > 2 || (splitArgs.Length == 2 && (!int.TryParse(splitArgs[1], out megabytes) || megabytes is < 1 or > 500)))
+                ChatGui.PrintError("[PoseKit] Usage: /posekit p2ptest [MB, 1-500]");
+            else
+                P2pTest.Start(megabytes);
+            return;
+        }
+
+#endif
         if (string.Equals(splitArgs[0], "bones", StringComparison.OrdinalIgnoreCase))
         {
             DumpBones();

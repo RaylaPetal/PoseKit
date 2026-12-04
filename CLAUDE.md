@@ -75,16 +75,34 @@ partner) that recomputes the offset on replay. Couple presets carry the partner'
   character carrying the tag), never the text. After an invite, only the peer or the invited character is listened to.
   `StartsWith` order matters for keywords that prefix others. Mod/group/option names travel as hashes
   (`ModDirectoryHash`); offsets are written with 3 decimals to keep lines short.
-- No retries or acks on either path. Over tells, only the capture reply, the Bone Align announcement and the override
-  state on a new pairing are sent without a click.
+- No retries or acks on either path. Over tells, only the capture reply, the Bone Align announcement, the override
+  state on a new pairing, a mod share's connection line and its "not accepting" answer are sent without a click.
 - 3.1.x used a Cloudflare relay (`posekit-relay`); it was deleted with 3.2.0.0 and its code removed. Don't bring back
-  a server: Durable Object time is billed against an account shared with Oathbound.
+  a server, for messages or for files: Cloudflare usage is billed against an account shared with Oathbound, and the free
+  alternatives were too small or unreliable. Mod sharing is direct between the two PCs for this reason.
 - Relays (couple presets, library roles) are answered exactly once; `CoupleRelayOutbox` plays this side only after
   `Accepted`. Picks normally go through `CoupleQueueService` (both pick, then both play); "override" and "solo"
   change that.
 - Attention: `PairingAlerts` plays a chat sound (`<se.N>`, setting) for partner-originated events only (invite,
-  accept of our invite, their pick, a pending relay, their unpair), with a 2 s cooldown. `LibraryChipWindow` shows
-  the most pressing pending item in words and also appears for an incoming invite.
+  accept of our invite, their pick, a pending relay, a mod offer, their unpair), with a 2 s cooldown. `LibraryChipWindow`
+  shows the most pressing pending item in words and also appears for an incoming invite.
+
+**Mod sharing** (`Sharing/`, `Windows/ShareWindow.cs`, `Windows/ShareMenu.cs`): a paired player sends a mod straight
+to the partner's PC, with no server. `ShareOutbox` packs the mod folder into a `.pmp` (`ModPacker`, SHA-256 while
+writing, 500 MB cap) and offers it (`posekitshare <id> <sha|-> <size> <dirHash> <link|-> <author|-> <name>`). On the
+partner's Download, `ShareInbox` and the outbox each send one `posekitsharec` line (`PeerSignal`: role, ECDH public
+point, ≤ 6 candidates) and `PeerLink` connects: LiteNetLib reliable UDP, STUN (`StunClient`, run on the port LiteNetLib
+then takes over), host and global IPv6 candidates, a UPnP/NAT-PMP mapping (`PortMapper`, Mono.Nat, 10 min lease). The
+partner punches, the sharer dials; the key comes from the share id. Every message is sealed with AES-GCM under per-share,
+per-direction keys from P-256 ECDH (`PeerCrypto`; BouncyCastle for EC because Wine's CNG can't make EC keys). The
+partner verifies the SHA-256 and picks a Penumbra sort folder in the share window; then `InstallMod`, and on `ModAdded`
+`SetModPath` into that folder, select the mod and rescan.
+`posekitshareanswer` ends a share from either side. With no connection within 30 s, or a refused IP address notice
+(`ShareNotice`, asked once), the partner gets the mod's link (`ModLinks`: saved per mod, else meta.json's Website, a
+store link, then a Discord invite) or its name. Listener order: `posekitshareanswer`, `posekitsharec`, then
+`posekitshare`. SIPSorcery/WebRTC was rejected for its license (no distribution in Israel/OT; AGPL notice on older
+DTLS code). Debug builds have `/posekit p2ptest [MB]`, which sends a random file to the partner and reports how it
+connected.
 
 **Bones** (`Bones/`): `BoneAlignService` samples bones and corrects the bone layer; `AlignmentMemory` persists
 results per animation in `alignments.json`; `AutoAlignCoordinator` re-aligns remembered animations and saves
@@ -108,10 +126,11 @@ as `LibraryView.SettingsOf` toggles under each mod and applied with `PlayDispatc
 There are no categories: the library is the main window's mod → group → option tree, collapsed and filtered to
 the current context.
 
-**Persistence**: settings in `Configuration` (including the relay device key and remembered partners); the plugin config dir also holds `alignments.json`,
+**Persistence**: settings in `Configuration` (including saved mod download links and the sharing toggles); the plugin config dir also holds `alignments.json`,
 `seat-snap.json`, `pairing-tags.json` (player tags and the file hash cache), `recents.json` and
 `contact-observations.json`. These files save via a temp file, and an unreadable
-one is renamed to `.bad` on the next save rather than overwritten.
+one is renamed to `.bad` on the next save rather than overwritten. `shares/` holds packages in transit only and is
+emptied on load and unload.
 
 **Freecam** (`Camera/`): see `PoseKit/Camera/README.md`.
 

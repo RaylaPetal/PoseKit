@@ -67,6 +67,13 @@ public sealed class PairingListener : IDisposable
     private const string BoneAlignKeyword = "posekitalign";
     private const string RoleRelayKeyword = "posekitrole";
     private const string RelayCancelKeyword = "posekitcouplecancel";
+    // "posekitshare" prefixes the other share keywords, so it is tested last.
+    private const string ShareAnswerKeyword = "posekitshareanswer";
+    private const string ShareConnectKeyword = "posekitsharec";
+    private const string ShareOfferKeyword = "posekitshare";
+#if DEBUG
+    private const string ShareTestKeyword = "posekitsharetest";
+#endif
 
     // Long enough to survive a lull, short enough that a forgotten pairing ends.
     private const long StaleTimeoutMs = 2 * 60 * 60 * 1000;
@@ -96,6 +103,20 @@ public sealed class PairingListener : IDisposable
 
     /// Only the partner's own unpair; an idle timeout or this side's Unpair doesn't raise it.
     public event Action<PartnerIdentity>? PartnerUnpaired;
+
+    /// The partner offers a mod. Only from the current peer.
+    public event Action<PartnerIdentity, Sharing.ShareOffer>? ShareOffered;
+
+    /// The partner ended a share (theirs or ours). Only from the current peer.
+    public event Action<PartnerIdentity, string, Sharing.ShareAnswer>? ShareAnswered;
+
+    /// The partner's direct-connection setup for a mod share. Only from the current peer.
+    public event Action<PartnerIdentity, Sharing.PeerSignal>? ShareConnectReceived;
+
+#if DEBUG
+    /// Debug builds only: the partner started /posekit p2ptest (share id, size, SHA-256).
+    public event Action<PartnerIdentity, string, long, byte[]>? ShareTestOffered;
+#endif
 
     public PairingListener(PairingState state)
     {
@@ -226,6 +247,60 @@ public sealed class PairingListener : IDisposable
     {
         text = text.Trim();
         if (!text.StartsWith(ProtocolPrefix, StringComparison.OrdinalIgnoreCase)) return;
+
+        if (text.StartsWith(ShareAnswerKeyword, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!state.Active || state.Peer is not { } answerPeer || !answerPeer.Equals(sender)) return;
+            var parts = text[ShareAnswerKeyword.Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && Sharing.ShareIds.IsValid(parts[0]) && int.TryParse(parts[1], out var code)
+                && Enum.IsDefined(typeof(Sharing.ShareAnswer), code))
+            {
+                state.Touch();
+                ShareAnswered?.Invoke(sender, parts[0], (Sharing.ShareAnswer)code);
+            }
+            return;
+        }
+
+        if (text.StartsWith(ShareConnectKeyword, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!state.Active || state.Peer is not { } sharePeer || !sharePeer.Equals(sender)) return;
+            if (Sharing.PeerSignal.Parse(text[ShareConnectKeyword.Length..]) is { } signal)
+            {
+                state.Touch();
+                ShareConnectReceived?.Invoke(sender, signal);
+            }
+            return;
+        }
+
+#if DEBUG
+        if (text.StartsWith(ShareTestKeyword, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!state.Active || state.Peer is not { } testPeer || !testPeer.Equals(sender)) return;
+            var parts = text[ShareTestKeyword.Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 3 && Sharing.ShareIds.IsValid(parts[0])
+                && long.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var size))
+            {
+                byte[] sha;
+                try { sha = Sharing.ShareIds.Base64UrlDecode(parts[2]); }
+                catch (FormatException) { return; }
+                if (sha.Length != 32) return;
+                state.Touch();
+                ShareTestOffered?.Invoke(sender, parts[0], size, sha);
+            }
+            return;
+        }
+#endif
+
+        if (text.StartsWith(ShareOfferKeyword, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!state.Active || state.Peer is not { } offerPeer || !offerPeer.Equals(sender)) return;
+            if (Sharing.ShareOffer.Parse(text[ShareOfferKeyword.Length..]) is { } offer)
+            {
+                state.Touch();
+                ShareOffered?.Invoke(sender, offer);
+            }
+            return;
+        }
 
         if (text.StartsWith(InviteKeyword, StringComparison.OrdinalIgnoreCase))
         {

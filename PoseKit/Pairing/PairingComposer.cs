@@ -25,6 +25,12 @@ public static class PairingComposer
     private const string BoneAlignKeyword = "posekitalign";
     private const string RelayCancelKeyword = "posekitcouplecancel";
     private const string RoleRelayKeyword = "posekitrole";
+    private const string ShareConnectKeyword = "posekitsharec";
+    private const string ShareOfferKeyword = "posekitshare";
+    private const string ShareAnswerKeyword = "posekitshareanswer";
+#if DEBUG
+    private const string ShareTestKeyword = "posekitsharetest";
+#endif
 
     public static string ComposeInvite(string inviteId) => $"{InviteKeyword} {inviteId}";
 
@@ -136,4 +142,20 @@ public static class PairingComposer
         var triggerHash = penumbra != null && triggerText is { Length: > 0 } t ? ModDirectoryHash.Compute(t) : "0";
         return $"{ForceSelectKeyword} {modDirectoryHash} {groupNameHash} {optionNameHash} {triggerHash} {name}";
     }
+
+    /// Offers the partner a mod (or only where to get it, for a link-only offer).
+    public static string ComposeShareOffer(Sharing.ShareOffer offer) => $"{ShareOfferKeyword} {offer.Format()}";
+
+    /// How a share ended, from either side.
+    public static string ComposeShareAnswer(string shareId, Sharing.ShareAnswer answer) =>
+        $"{ShareAnswerKeyword} {shareId} {((int)answer).ToString(CultureInfo.InvariantCulture)}";
+
+    /// One side's direct-connection setup for a mod share (see PeerSignal).
+    public static string ComposeShareConnect(Sharing.PeerSignal signal) => $"{ShareConnectKeyword} {signal.Format()}";
+
+#if DEBUG
+    /// Debug builds only: offers the partner a random test file for the direct-connection spike (/posekit p2ptest).
+    public static string ComposeShareTest(string shareId, long size, byte[] sha256) =>
+        $"{ShareTestKeyword} {shareId} {size.ToString(CultureInfo.InvariantCulture)} {Sharing.ShareIds.Base64UrlEncode(sha256)}";
+#endif
 }
