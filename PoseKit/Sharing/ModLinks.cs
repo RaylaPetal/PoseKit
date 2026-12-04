@@ -63,6 +63,19 @@ public static partial class ModLinks
         return null;
     }
 
+    /// Why a mod looks like it isn't free to pass on: its description asks not to share or reupload it, or its link is
+    /// a shop or membership page. Null when nothing suggests it. Only a hint; the sharer decides. Words like "paid" or a
+    /// Ko-fi profile in the description aren't used: they appear in license terms and tip-jar links of free mods.
+    public static string? PaidHint(string? link, string? website, string? description)
+    {
+        if (!string.IsNullOrWhiteSpace(description) && NoRedistributionPattern().Match(description) is { Success: true } rule)
+            return $"Its description says \"{rule.Value}\".";
+        foreach (var url in new[] { link, website })
+            if (url != null && ShopPattern().Match(url.Trim()) is { Success: true } shop)
+                return $"It comes from a shop or membership page ({shop.Groups[1].Value.Split('/')[0].ToLowerInvariant()}), so it may be paid.";
+        return null;
+    }
+
     /// Accepts an absolute http or https URL of at most MaxLength characters, without spaces.
     public static bool TryNormalize(string text, out string url, out string? error)
     {
@@ -97,6 +110,13 @@ public static partial class ModLinks
 
     [GeneratedRegex(@"^https?://(www\.)?(ko-fi\.com/s/|patreon\.com/posts/|[a-z0-9-]+\.gumroad\.com/l/|gumroad\.com/l/|xivmodarchive\.com/modid/)", RegexOptions.IgnoreCase)]
     private static partial Regex StorePattern();
+
+    /// Shop items and membership pages; a plain Ko-fi profile is left out, since many free authors use it as a tip jar.
+    [GeneratedRegex(@"^https?://(?:www\.)?((?:[a-z0-9-]+\.)?patreon\.com|ko-fi\.com/(?:s/|[^/\s]+/shop)|(?:[a-z0-9-]+\.)?gumroad\.com|payhip\.com|subscribestar\.\w+|[a-z0-9-]+\.fanbox\.cc|(?:[a-z0-9-]+\.)?booth\.pm)", RegexOptions.IgnoreCase)]
+    private static partial Regex ShopPattern();
+
+    [GeneratedRegex(@"\b(do\s*n[o']?t|don't|dont|never|not\s+to)\s+(re-?distribut\w*|re-?upload\w*|re-?post\w*|re-?shar\w*|shar(e|ing))\b", RegexOptions.IgnoreCase)]
+    private static partial Regex NoRedistributionPattern();
 
     [GeneratedRegex(@"^https?://(www\.)?(discord\.gg/|discord\.com/invite/)", RegexOptions.IgnoreCase)]
     private static partial Regex DiscordPattern();

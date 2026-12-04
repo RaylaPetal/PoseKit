@@ -153,6 +153,18 @@ public class ConfigWindow : Window, IDisposable
                     ImGui.SetTooltip("You agreed that a direct connection shows your partner your IP address. This asks again next time.");
             }
 
+            if (configuration.AcceptedShareTerms)
+            {
+                if (ImGui.SmallButton("Show the sharing rules again##PoseKitShareTermsReset"))
+                {
+                    configuration.AcceptedShareTerms = false;
+                    configuration.Save();
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("You agreed to share only mods you're allowed to pass on (no paid, private or no-reupload mods).\n" +
+                                     "This shows the rules again before your next share.");
+            }
+
             PoseKitUi.SectionHeader("Quick Library");
             var neverShowChip = configuration.NeverShowLibraryChip;
             if (ImGui.Checkbox("Never show library chip", ref neverShowChip))

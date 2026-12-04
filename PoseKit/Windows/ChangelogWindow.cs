@@ -20,6 +20,7 @@ public sealed class ChangelogWindow : Window, IDisposable
             "Partner doesn't have the mod? Right-click it in the library or the main window and choose Share with your partner.",
             "They see what you're offering and choose Download or Decline. Nothing downloads until they press Download.",
             "The mod goes straight from your PC to theirs, with no server in between, is checked on arrival, and they choose which Penumbra folder it goes in. It installs and is in their library right away.",
+            "Only share mods you're allowed to pass on: no paid, members-only or commissioned mods, and none whose author asks not to reupload them. PoseKit shows these rules before your first share, and warns when a mod looks paid. You can always send its link instead.",
             "Connecting directly shows your partner your IP address, and theirs to you. PoseKit asks once before the first time.",
             "Some home connections can't reach each other directly. Then your partner gets the mod's download link instead.",
         ]),

@@ -23,7 +23,10 @@ public sealed class ShareWindow : Window, IDisposable
     /// since it costs one IPC call per mod) and the folder being typed.
     private string? folderShareId;
     private List<string> folders = [];
+    private string folderChoice = "";
     private string folderDraft = "";
+    private bool typingFolder;
+    private bool focusFolderInput;
 
     public ShareWindow(Plugin plugin)
         : base("PoseKit: Mod Share###PoseKitShare",
@@ -150,7 +153,8 @@ public sealed class ShareWindow : Window, IDisposable
         }
     }
 
-    /// Where in Penumbra's mod list the received mod goes: an existing folder from the list or a new one typed in.
+    /// Where in Penumbra's mod list the received mod goes: a dropdown of the existing folders, with "New folder…" to
+    /// type one.
     private void DrawChooseFolder(ShareInbox.Status status)
     {
         var offer = status.Offer;
@@ -158,39 +162,61 @@ public sealed class ShareWindow : Window, IDisposable
         {
             folderShareId = offer.Id;
             folders = ExistingFolders();
-            folderDraft = plugin.Configuration.ShareInstallFolder;
+            var last = plugin.Configuration.ShareInstallFolder;
+            // A remembered folder that no longer exists is offered as a new one, so it's still one click away.
+            typingFolder = last.Length > 0 && !folders.Contains(last);
+            folderChoice = typingFolder ? "" : last;
+            folderDraft = typingFolder ? last : "";
         }
 
         ImGui.TextColored(PoseKitUi.Info, $"{offer.ModName} arrived from {status.Sender.Name}");
         ImGui.TextWrapped("Choose the Penumbra folder to install it in. It goes straight into your PoseKit library.");
         ImGui.Spacing();
 
-        ImGui.SetNextItemWidth(Width - 90f);
-        ImGui.InputTextWithHint("##PoseKitShareFolderInput", "Top level (no folder)", ref folderDraft, 200);
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Type a new folder, with / between levels (e.g. Animations/Couples), or pick one.");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(80f);
-        if (ImGui.BeginCombo("##PoseKitShareFolderPick", "Pick", ImGuiComboFlags.HeightLarge))
+        const string topLevel = "Top level (no folder)";
+        const string newFolder = "New folder…";
+        ImGui.SetNextItemWidth(Width);
+        if (ImGui.BeginCombo("##PoseKitShareFolderPick", typingFolder ? newFolder : folderChoice.Length == 0 ? topLevel : folderChoice,
+                             ImGuiComboFlags.HeightLarge))
         {
-            if (ImGui.Selectable("Top level (no folder)", folderDraft.Length == 0))
-                folderDraft = "";
+            if (ImGui.Selectable(topLevel, !typingFolder && folderChoice.Length == 0))
+                (typingFolder, folderChoice) = (false, "");
             foreach (var folder in folders)
             {
-                if (ImGui.Selectable(folder, folder == folderDraft))
-                    folderDraft = folder;
+                if (ImGui.Selectable(folder, !typingFolder && folder == folderChoice))
+                    (typingFolder, folderChoice) = (false, folder);
+            }
+            ImGui.Separator();
+            if (ImGui.Selectable(newFolder, typingFolder))
+            {
+                typingFolder = true;
+                // Start from the picked folder, so a subfolder of it is quick to type.
+                if (folderDraft.Length == 0 && folderChoice.Length > 0) folderDraft = folderChoice + "/";
+                focusFolderInput = true;
             }
             ImGui.EndCombo();
         }
 
-        var target = ShareInbox.NormalizeFolder(folderDraft);
+        if (typingFolder)
+        {
+            ImGui.SetNextItemWidth(Width);
+            if (focusFolderInput)
+            {
+                ImGui.SetKeyboardFocusHere();
+                focusFolderInput = false;
+            }
+            ImGui.InputTextWithHint("##PoseKitShareFolderInput", "Folder name, / between levels (e.g. Animations/Couples)",
+                                    ref folderDraft, 200);
+        }
+
+        var target = ShareInbox.NormalizeFolder(typingFolder ? folderDraft : folderChoice);
         ImGui.TextColored(PoseKitUi.Muted, target.Length == 0
             ? "Installs at the top of Penumbra's mod list."
             : folders.Contains(target) ? $"Installs in {target}." : $"Creates the folder {target}.");
 
         ImGui.Spacing();
         if (ImGui.Button("Install##PoseKitShareInstall"))
-            plugin.ShareInbox.Install(folderDraft);
+            plugin.ShareInbox.Install(target);
         ImGui.SameLine();
         if (ImGui.Button("Don't install##PoseKitShareDiscard"))
             plugin.ShareInbox.Cancel();
@@ -212,6 +238,10 @@ public sealed class ShareWindow : Window, IDisposable
         var outbox = plugin.ShareOutbox;
         switch (status.Stage)
         {
+            case ShareOutbox.Stage.Confirm:
+                DrawConfirm(status);
+                break;
+
             case ShareOutbox.Stage.Packing:
                 ImGui.TextWrapped($"Packing {status.ModName} for {status.Partner.Name}...");
                 DrawCancel(outbox.Cancel);
@@ -242,6 +272,40 @@ public sealed class ShareWindow : Window, IDisposable
                 DrawFinished(status.Note ?? $"{status.ModName}: done.", status.Failed, outbox.Dismiss);
                 break;
         }
+    }
+
+    /// Before packing: the sharing rules (until agreed once) and, for a mod that looks paid or not for sharing, why.
+    private void DrawConfirm(ShareOutbox.Status status)
+    {
+        var outbox = plugin.ShareOutbox;
+        ImGui.TextColored(PoseKitUi.Accent, $"Share {status.ModName} with {status.Partner.Name}?");
+        if (status.Warning != null)
+        {
+            ImGui.TextColored(PoseKitUi.Bad, $"This mod may not be yours to share. {status.Warning}");
+            ImGui.TextWrapped("Share it only if its author allows it. Otherwise, send the link so your partner can get it from them.");
+        }
+        if (status.NeedsTerms)
+        {
+            if (status.Warning != null) ImGui.Spacing();
+            ImGui.TextWrapped(ShareOutbox.Terms);
+        }
+        ImGui.Spacing();
+
+        var shareLabel = status.NeedsTerms
+            ? status.Warning != null ? "I agree, share anyway" : "I agree, share"
+            : "Share anyway";
+        if (ImGui.Button($"{shareLabel}##PoseKitShareConfirm"))
+            outbox.Confirm();
+        if (status.NeedsTerms && ImGui.IsItemHovered())
+            ImGui.SetTooltip("PoseKit remembers that you agreed. Settings > Mod Sharing shows these rules again.");
+        ImGui.SameLine();
+        if (ImGui.Button("Send link instead##PoseKitShareLinkInstead"))
+            outbox.SendLinkInstead();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Your partner gets the mod's name and download link, when one is known, and no files.");
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel##PoseKitShareConfirmCancel"))
+            outbox.Cancel();
     }
 
     /// Opened only on this click, and ShareOffer.Parse only lets http(s) links through.

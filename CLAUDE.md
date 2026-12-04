@@ -88,7 +88,8 @@ partner) that recomputes the offset on replay. Couple presets carry the partner'
   shows the most pressing pending item in words and also appears for an incoming invite.
 
 **Mod sharing** (`Sharing/`, `Windows/ShareWindow.cs`, `Windows/ShareMenu.cs`): a paired player sends a mod straight
-to the partner's PC, with no server. `ShareOutbox` packs the mod folder into a `.pmp` (`ModPacker`, SHA-256 while
+to the partner's PC, with no server. The sharer first confirms the sharing rules (once, `AcceptedShareTerms`) and, for
+a mod that looks paid or not for sharing (`ModLinks.PaidHint`), a warning each time. `ShareOutbox` then packs the mod folder into a `.pmp` (`ModPacker`, SHA-256 while
 writing, 500 MB cap) and offers it (`posekitshare <id> <sha|-> <size> <dirHash> <link|-> <author|-> <name>`). On the
 partner's Download, `ShareInbox` and the outbox each send one `posekitsharec` line (`PeerSignal`: role, ECDH public
 point, ≤ 6 candidates) and `PeerLink` connects: LiteNetLib reliable UDP, STUN (`StunClient`, run on the port LiteNetLib

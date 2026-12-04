@@ -19,10 +19,20 @@ public sealed class ShareOutbox : IDisposable
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan FinishedShownFor = TimeSpan.FromSeconds(20);
 
-    public enum Stage { Packing, Offered, Connecting, Sending, Installing, Finished }
+    public enum Stage { Confirm, Packing, Offered, Connecting, Sending, Installing, Finished }
 
     /// What the share window shows. Immutable; replaced on every change.
-    public sealed record Status(string ShareId, string ModName, PartnerIdentity Partner, Stage Stage, long Size, string? Note, bool Failed);
+    /// <paramref name="NeedsTerms"/>: the sharing rules haven't been agreed to yet. <paramref name="Warning"/>: why this
+    /// mod looks paid or not for sharing. Both only matter in <see cref="Stage.Confirm"/>.
+    public sealed record Status(string ShareId, string ModName, PartnerIdentity Partner, Stage Stage, long Size, string? Note, bool Failed,
+                                bool NeedsTerms = false, string? Warning = null);
+
+    public const string Terms =
+        "Only share mods you're allowed to pass on.\n" +
+        "- Don't share paid mods (Patreon, Ko-fi, Gumroad and other shops or memberships), commissions, or mods made privately for you.\n" +
+        "- Don't share a mod whose author asks not to share, redistribute or reupload it.\n" +
+        "- When in doubt, send the link instead, so your partner gets it from its author.\n" +
+        "You're responsible for what you share. PoseKit sends it straight to your partner's PC and keeps no copy anywhere.";
 
     private readonly Configuration configuration;
     private readonly PairingState state;
@@ -77,17 +87,57 @@ public sealed class ShareOutbox : IDisposable
 
         var meta = ModLinks.ReadMeta(Path.Combine(modFolder, "meta.json"));
         var link = ModLinks.Best(configuration, penumbra.TryGetModDirectory(), modDirectory);
-        var current = new Session(ShareIds.New(), partner, modDirectory, modName, meta?.Author, link);
+        var current = new Session(ShareIds.New(), partner, modDirectory, modName, meta?.Author, link)
+        {
+            ModFolder = modFolder,
+            Warning = ModLinks.PaidHint(link, meta?.Website, meta?.Description),
+        };
         session = current;
         sentBytes = 0;
+        // The rules are asked once; a mod that looks paid or not for sharing asks every time.
+        if (!configuration.AcceptedShareTerms || current.Warning != null)
+            Publish(current, Stage.Confirm, null);
+        else
+            Start(current);
+    }
+
+    /// The sharer agreed to the rules (and to this mod's warning, if any): pack and offer it.
+    public void Confirm()
+    {
+        if (session is not { Finished: false, Stage: Stage.Confirm } current) return;
+        if (!configuration.AcceptedShareTerms)
+        {
+            configuration.AcceptedShareTerms = true;
+            configuration.Save();
+        }
+        Start(current);
+    }
+
+    /// From the confirmation: tell the partner where to get the mod instead of sending the files.
+    public void SendLinkInstead()
+    {
+        if (session is { Finished: false, Stage: Stage.Confirm } current)
+            SendLinkOnly(current, "You chose to send the link");
+    }
+
+    private void Start(Session current)
+    {
         Publish(current, Stage.Packing, null);
-        notice.Require(() => Pack(current, modFolder), () => SendLinkOnly(current, "You chose not to connect directly"));
+        notice.Require(() => Pack(current, current.ModFolder), () => SendLinkOnly(current, "You chose not to connect directly"));
     }
 
     /// Stops the current share; the partner is told if they were offered it.
     public void Cancel()
     {
         if (session is not { Finished: false } current) return;
+        if (current.Stage == Stage.Confirm)
+        {
+            // Nothing was sent or packed yet, so there's nothing to report.
+            End(current, null, failed: false, quiet: true);
+            session = null;
+            Current = null;
+            return;
+        }
         if (current.Offered) PairingTransport.Send(current.Partner, PairingComposer.ComposeShareAnswer(current.Id, ShareAnswer.Cancelled));
         End(current, "Cancelled.", failed: false);
     }
@@ -248,7 +298,8 @@ public sealed class ShareOutbox : IDisposable
     {
         current.Stage = stage;
         if (ReferenceEquals(session, current))
-            Current = new Status(current.Id, current.ModName, current.Partner, stage, current.Size, note, failed);
+            Current = new Status(current.Id, current.ModName, current.Partner, stage, current.Size, note, failed,
+                                 !configuration.AcceptedShareTerms, current.Warning);
     }
 
     private static Task OnFramework(Action action) => Plugin.Framework.RunOnFrameworkThread(action);
@@ -261,6 +312,8 @@ public sealed class ShareOutbox : IDisposable
         public string ModName { get; } = modName;
         public string? Author { get; } = author;
         public string? Link { get; } = link;
+        public string ModFolder { get; init; } = "";
+        public string? Warning { get; init; }
         public CancellationTokenSource Cancel { get; } = new();
         public Stage Stage { get; set; }
         public string? FilePath { get; set; }

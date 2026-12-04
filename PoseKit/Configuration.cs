@@ -99,6 +99,9 @@ public class Configuration : IPluginConfiguration
     /// The player agreed that a direct connection shows the partner their IP address. Asked once, before the first one.
     public bool AcceptedDirectConnectNotice { get; set; }
 
+    /// The player agreed to the sharing rules (no paid, private or no-redistribution mods). Asked before the first share.
+    public bool AcceptedShareTerms { get; set; }
+
     /// The Penumbra sort folder a received mod was last installed into ("" = top level), offered first next time.
     public string ShareInstallFolder { get; set; } = "";
 
