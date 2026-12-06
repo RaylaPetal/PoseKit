@@ -121,7 +121,49 @@ public class ConfigWindow : Window, IDisposable
                     plugin.PairingAlerts.Play(configuration.PairingAlertSoundId);
             }
             PoseKitUi.TextWrappedDisabled("Plays when someone invites you, accepts your invite, picks an animation, " +
-                                           "offers you a role, or ends the pairing. Uses the game's chat sounds and volume.");
+                                           "offers you a role or a mod, or ends the pairing. Uses the game's chat sounds and volume.");
+
+            PoseKitUi.SectionHeader("Mod Sharing");
+            var acceptShares = configuration.AcceptModShares;
+            if (ImGui.Checkbox("Accept mod shares from my partner", ref acceptShares))
+            {
+                configuration.AcceptModShares = acceptShares;
+                configuration.Save();
+            }
+            PoseKitUi.TextWrappedDisabled("Your partner can offer you a mod you don't have; nothing downloads until you press " +
+                                           "Download. Off: offers are ignored and your partner is told you aren't accepting them.");
+
+            var openRouterPort = configuration.OpenRouterPort;
+            if (ImGui.Checkbox("Open a router port automatically (UPnP)", ref openRouterPort))
+            {
+                configuration.OpenRouterPort = openRouterPort;
+                configuration.Save();
+            }
+            PoseKitUi.TextWrappedDisabled("While a mod transfers, asks your router to open one port for it (closed again " +
+                                           "afterwards, 10 minutes at most). Helps more partners connect directly.");
+
+            if (configuration.AcceptedDirectConnectNotice)
+            {
+                if (ImGui.SmallButton("Ask again before connecting directly##PoseKitShareNoticeReset"))
+                {
+                    configuration.AcceptedDirectConnectNotice = false;
+                    configuration.Save();
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("You agreed that a direct connection shows your partner your IP address. This asks again next time.");
+            }
+
+            if (configuration.AcceptedShareTerms)
+            {
+                if (ImGui.SmallButton("Show the sharing rules again##PoseKitShareTermsReset"))
+                {
+                    configuration.AcceptedShareTerms = false;
+                    configuration.Save();
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("You agreed to share only mods you're allowed to pass on (no paid, private or no-reupload mods).\n" +
+                                     "This shows the rules again before your next share.");
+            }
 
             PoseKitUi.SectionHeader("Quick Library");
             var neverShowChip = configuration.NeverShowLibraryChip;

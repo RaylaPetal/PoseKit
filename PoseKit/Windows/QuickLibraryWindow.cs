@@ -286,8 +286,9 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         foreach (var mod in mods)
         {
             PoseKitUi.OpenOnce($"library|{section}|mod|{mod.Mod.ModDirectory}", expandReason);
-            if (!ImGui.CollapsingHeader($"{mod.Mod.ModName}  ({mod.Animations.Count})##PoseKitLibraryMod{mod.Mod.ModDirectory}"))
-                continue;
+            var open = ImGui.CollapsingHeader($"{mod.Mod.ModName}  ({mod.Animations.Count})##PoseKitLibraryMod{mod.Mod.ModDirectory}");
+            ShareMenu.ContextMenu(plugin, mod.Mod);
+            if (!open) continue;
 
             ImGui.PushID(mod.Mod.ModDirectory);
             DrawModSettings(mod, collectionId, expandReason, section);
@@ -533,6 +534,8 @@ public sealed class QuickLibraryWindow : Window, IDisposable
                     plugin.PairingTags.SetPlayerTag(entry, null);
             }
         }
+        ImGui.Separator();
+        ShareMenu.DrawItems(plugin, entry.Mod);
         ImGui.EndPopup();
     }
 

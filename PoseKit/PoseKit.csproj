@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>3.2.0.0</Version>
+    <Version>3.3.0.3</Version>
     <!-- Manifest fields (see https://github.com/goatcorp/DalamudPackager/blob/827d88dc/DalamudPackager/DalamudPackager.cs#L420) -->
     <Author>Rayla Petal</Author>
     <Name>PoseKit</Name>
@@ -19,7 +19,11 @@
     <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
   <ItemGroup>
-    <!-- P-256 keys for the pairing relay. Not the BCL's ECDsa/ECDiffieHellman: Wine's CNG shim can't generate EC keys. -->
+    <!-- Mod sharing's direct connection: reliable UDP, router port mapping, and P-256 ECDH. EC goes through
+         BouncyCastle, not the BCL's ECDiffieHellman: Wine's CNG shim can't generate EC keys. -->
+    <PackageReference Include="LiteNetLib" Version="2.1.5" />
+    <PackageReference Include="Mono.Nat" Version="3.0.4" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
   </ItemGroup>
   <ItemGroup>
     <!-- Built from source: the published Penumbra.Api package references an assembly name the

@@ -32,6 +32,10 @@ public static class PairingTransport
         return SendTell(target, line);
     }
 
+    /// Sends a line only as a hidden tell, which reaches <paramref name="target"/> alone. For lines that must not be
+    /// read by anyone else: the sync outbox is a tag on the character that everyone synced with this player can read.
+    public static bool SendPrivately(PartnerIdentity target, string line) => SendTell(target, line);
+
     private static bool SendTell(PartnerIdentity target, string line)
     {
         if (Queue.Count >= MaxQueued)

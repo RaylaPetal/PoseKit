@@ -80,6 +80,11 @@ public sealed class LibraryChipWindow : Window, IDisposable
 
         if (plugin.CoupleRelayInbox.Pending is { } relay)
             return ($"{relay.Sender.Name} wants to play {relay.Name}", true);
+        // Answered in the share window, which opens by itself; the chip just makes sure it's noticed.
+        if (plugin.ShareInbox.NeedsAnswer && plugin.ShareInbox.Current is { } share)
+            return (share.Stage == Sharing.ShareInbox.Stage.ChooseFolder
+                ? $"Choose a folder for {share.Offer.ModName}"
+                : $"{share.Sender.Name} offers {share.Offer.ModName}", true);
         var queue = plugin.CoupleQueueService;
         if (queue.PartnerSelectionName is { } theirs && queue.QueuedSelectionName == null)
             return ($"{peer.Name} picked {theirs}", true);

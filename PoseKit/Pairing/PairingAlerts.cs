@@ -77,7 +77,8 @@ public sealed class PairingAlerts : IDisposable
         lastRelay = pending;
     }
 
-    private void Alert()
+    /// Something from the partner needs this player (also a mod share offer, from ShareInbox).
+    public void Alert()
     {
         if (!configuration.PairingAlertSound) return;
         var now = Environment.TickCount64;

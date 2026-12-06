@@ -204,8 +204,9 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
         EnterEmote(t.PoseType, t.Command);
     }
 
-    /// Doze and chair sit go through the emote agent so they work away from furniture; ground sit,
-    /// and those two when that call isn't available, use their slash command.
+    /// Doze and chair sit go through AnywherePose: in place through the emote agent away from furniture, or their
+    /// slash command when furniture is in range (which names it, so everyone sees the same seat) or the in-place path
+    /// isn't available. Ground sit always uses its slash command.
     private void EnterEmote(EmoteController.PoseType poseType, string command)
     {
         var entered = poseType switch
