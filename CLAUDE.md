@@ -46,6 +46,11 @@ capabilities in `openspec/specs/`). Use the `/opsx:*` commands (explore, propose
   Only `PoseTrigger` composes these (`ComposeOffset`/`Subtract`); `GetOffsetForNewPreset` strips the bone layer.
   Manual edits must go through `ApplyManualOffset`. `OffsetGeneration` bumps on every reset/new play, and
   in-flight work (Bone Align, seat placement) cancels when it changes.
+- Chair sit and doze enter through `AnywherePose` (from Synastry): when the game's snap check (`ShouldSnap`) finds
+  furniture, the plain `/sit`/`/doze`, which names it so everyone sees the same seat; otherwise the emote agent's call
+  (emote 96/88) with the snap suppressed, so the character stays exactly where they stand. Never the untargeted call
+  with the snap on: the client then snaps alone and others see the character elsewhere (below a housing deck). The
+  stand-up snap hook returns an in-place pose to its spot. Missing hooks fall back to the slash commands.
 - `CurrentPlayContext` (`Bones/PlayContext`) identifies what's playing (mod/group/option/trigger); alignment
   memory and seat-snap memory key off it.
 

@@ -62,6 +62,8 @@ public sealed class Plugin : IDalamudPlugin
 
     public OffsetEngine OffsetEngine { get; init; }
     public PresetManager PresetManager { get; init; }
+    /// Enters chair sit and doze on furniture or in place, so everyone sees the same position.
+    public AnywherePose AnywherePose { get; init; }
     public PoseTrigger PoseTrigger { get; init; }
     public SimpleHeelsBridge SimpleHeelsBridge { get; init; }
     /// SimpleHeels tags, which sync services carry to synced players.
@@ -155,7 +157,8 @@ public sealed class Plugin : IDalamudPlugin
 #if DEBUG
         TagLatencyProbe = new TagLatencyProbe(SimpleHeelsTags);
 #endif
-        PoseTrigger = new PoseTrigger(Configuration, OffsetEngine, SimpleHeelsBridge, new AnywherePose());
+        AnywherePose = new AnywherePose();
+        PoseTrigger = new PoseTrigger(Configuration, OffsetEngine, SimpleHeelsBridge, AnywherePose);
         PoseLock = new PoseLock(Configuration, MovementSuppression, PoseTrigger, FreeCam);
         PenumbraIpc = new PenumbraIpc();
         PenumbraPoseScanner = new PenumbraPoseScanner(PenumbraIpc, Configuration);
@@ -283,6 +286,7 @@ public sealed class Plugin : IDalamudPlugin
         Framework.Update -= OnFrameworkUpdate;
         PenumbraIpc.Dispose();
         PoseLock.Dispose();
+        AnywherePose.Dispose();
         SyncOutbox.Dispose();
 #if DEBUG
         TagLatencyProbe.Dispose();
@@ -700,6 +704,12 @@ public sealed class Plugin : IDalamudPlugin
         }
 
 #if DEBUG
+        if (string.Equals(splitArgs[0], "snapcheck", StringComparison.OrdinalIgnoreCase))
+        {
+            ChatGui.Print($"[PoseKit] {AnywherePose.DescribeSnapHere()}");
+            return;
+        }
+
         if (string.Equals(splitArgs[0], "p2ptest", StringComparison.OrdinalIgnoreCase))
         {
             var megabytes = 50;
