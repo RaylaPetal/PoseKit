@@ -12,7 +12,7 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.3.0.3";
+    public const string ChangelogId = "3.3.0.4";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
@@ -36,9 +36,10 @@ public sealed class ChangelogWindow : Window, IDisposable
             "Without a saved link, PoseKit uses the link in the mod's own info when it has one.",
         ]),
         ("Sitting and dozing", [
+            "Fixed the game crashing when playing a doze or sit animation next to a bed or chair (3.3.0.3).",
             "Fixed other players seeing you sunk into the floor after PoseKit sat or laid you down, for example on a raised housing deck.",
-            "Next to a chair or bed you're placed on it, and everyone sees you there. Away from furniture you sit or lie exactly where you stand.",
-            "Getting up from a sit or doze away from furniture leaves you where you were.",
+            "PoseKit now always sits or lays you exactly where you stand, and everyone sees you there. To use a bed or chair, get on it with /doze, /sit or a click first; PoseKit's animations then play right there.",
+            "Getting up from a sit or doze PoseKit started leaves you where you were.",
         ]),
         ("Settings", [
             "Settings > Mod Sharing: stop accepting mod shares, stop PoseKit from opening a router port while a mod transfers, or see the sharing rules again.",

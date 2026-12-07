@@ -8,12 +8,14 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 namespace PoseKit;
 
 /// <summary>
-/// Enters doze and chair sit so that everyone sees the character in the same place. When the game would put the
-/// character on a seat or bed in range, the plain "/sit" or "/doze" is used: it names the furniture, so the server and
-/// every other client place the character on it too. Otherwise the emote agent's call (the emote menu's own path)
-/// enters the pose in place, with the game's furniture snap turned off for that call. Leaving the snap on there let the
+/// Enters doze and chair sit in place, so that everyone sees the character in the same place: the emote agent's call
+/// (the emote menu's own path) with the game's furniture snap turned off for that call. Leaving the snap on let the
 /// client snap to a point nobody else knew about, which is how players showed up below a housing deck to others.
-/// Standing up from an in-place pose returns to the spot where it started.
+/// Standing up from an in-place pose returns to the spot where it started. To sit or lie on furniture, the player uses
+/// the game's own "/sit", "/doze" or a click, which names the furniture; PoseKit's plays then only step the variant.
+///
+/// The snap check is only ever hooked, never called: 3.3.0.3 called it to ask whether furniture was in range, with a
+/// SnapPosition sized from the fields Synastry reads, and the game wrote past it and crashed a few seconds later.
 ///
 /// Adapted from Synastry's AnywherePoseService (AGPL-3.0, https://github.com/ShaalaXIV/Synastry): the use-emote call,
 /// the snap check and the stand-up snap signatures and the SnapPosition layout are theirs.
@@ -36,7 +38,7 @@ public sealed unsafe class AnywherePose : IDisposable
     private Vector3? savedPosition;
     private float savedRotation;
 
-    /// False when the call or the snap check didn't resolve (e.g. after a patch); callers then use "/doze" and "/sit",
+    /// False when the call or the snap hook didn't resolve (e.g. after a patch); callers then use "/doze" and "/sit",
     /// which only work on furniture but never leave the position to a guess.
     public bool Available => useEmote != null && shouldSnapHook != null;
 
@@ -81,10 +83,10 @@ public sealed unsafe class AnywherePose : IDisposable
         standUpSnapHook?.Dispose();
     }
 
-    /// Returns false when "/doze" should be sent instead: furniture is in range, or the in-place path isn't available.
+    /// Returns false when "/doze" should be sent instead: the in-place path isn't available.
     public bool EnterDoze() => Enter(DozeEmoteId, "doze");
 
-    /// Returns false when "/sit" should be sent instead: a seat is in range, or the in-place path isn't available.
+    /// Returns false when "/sit" should be sent instead: the in-place path isn't available.
     public bool EnterSit() => Enter(ChairSitEmoteId, "sit");
 
     private bool Enter(ushort emoteId, string what)
@@ -97,12 +99,6 @@ public sealed unsafe class AnywherePose : IDisposable
         var agent = AgentModule.Instance()->GetAgentByInternalId(AgentId.Emote);
         if (player == null || agent == null) return false;
 
-        if (WouldSnap(player, out _))
-        {
-            Plugin.Log.Debug($"[PoseKit] {what}: furniture in range, using the slash command so everyone sees the same seat.");
-            return false;
-        }
-
         savedPosition = player->GameObject.Position;
         savedRotation = player->GameObject.Rotation;
         suppressSnap = true;
@@ -114,18 +110,8 @@ public sealed unsafe class AnywherePose : IDisposable
         {
             suppressSnap = false;
         }
-        Plugin.Log.Debug($"[PoseKit] {what}: no furniture in range, entered in place.");
+        Plugin.Log.Debug($"[PoseKit] {what}: entered in place.");
         return true;
-    }
-
-    /// Asks the game's own snap check whether it would move this character onto furniture now. Calls the original,
-    /// not the detour, so a suppressed entry can't answer it.
-    private bool WouldSnap(Character* character, out SnapPosition snap)
-    {
-        snap = default;
-        if (shouldSnapHook == null) return false;
-        fixed (SnapPosition* result = &snap)
-            return shouldSnapHook.Original(character, result) != 0;
     }
 
     private byte ShouldSnapDetour(Character* character, SnapPosition* snapPosition)
@@ -155,19 +141,6 @@ public sealed unsafe class AnywherePose : IDisposable
         }
         return result;
     }
-
-#if DEBUG
-    /// /posekit snapcheck: what the game's snap check answers here, for the in-game spike.
-    public string DescribeSnapHere()
-    {
-        if (shouldSnapHook == null) return "the snap check didn't resolve";
-        var player = LocalCharacter();
-        if (player == null) return "no local character";
-        var would = WouldSnap(player, out var snap);
-        return $"would snap: {would}; at {player->GameObject.Position} facing {player->GameObject.Rotation:F2}; " +
-               $"A={snap.PositionA}/{snap.RotationA:F2} B={snap.PositionB}/{snap.RotationB:F2}";
-    }
-#endif
 
     private static Character* LocalCharacter() =>
         (Character*)(Plugin.ObjectTable.LocalPlayer?.Address ?? nint.Zero);

@@ -704,12 +704,6 @@ public sealed class Plugin : IDalamudPlugin
         }
 
 #if DEBUG
-        if (string.Equals(splitArgs[0], "snapcheck", StringComparison.OrdinalIgnoreCase))
-        {
-            ChatGui.Print($"[PoseKit] {AnywherePose.DescribeSnapHere()}");
-            return;
-        }
-
         if (string.Equals(splitArgs[0], "p2ptest", StringComparison.OrdinalIgnoreCase))
         {
             var megabytes = 50;
