@@ -157,11 +157,7 @@ public static class PresetButtonsPanel
 
         // Always enabled, as the way out of a stuck offset.
         if (ImGui.Button("Reset##PoseKitOffsetReset"))
-        {
-            plugin.PoseTrigger.ClearOffset(localPlayer);
-            plugin.LoadedPreset = null;
-            plugin.LastPlayedPenumbraContext = null;
-        }
+            plugin.ResetOffset();
 
         if (currentPose is { } pose && plugin.LoadedPreset is { } loaded && loaded.Pose == pose)
         {

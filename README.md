@@ -34,7 +34,13 @@ Pick a body part on you and one on your partner, press **Align**, and PoseKit al
 Once you've aligned an animation, PoseKit remembers it. Next time you play it together, it lines up on its own.
 
 ### 🔄 Emote Sync
-Restart everyone's emotes nearby at the same moment.
+Restart everyone's emotes nearby at the same moment, or use **Sync with partner** to match only your partner's animation to yours without restarting either of you. Animations you play together stay in step on their own.
+
+### 🧲 Line Up
+In any pose or emote, press **Line up** to stand on your partner's spot, facing their way. Nudge buttons move you by a centimeter or turn you by a degree.
+
+### ⌨️ Quick Controls
+Set your own keys for the things you use most, show your pairing in the server info bar, or clear everything PoseKit draws off the screen for a picture. All of it is off until you turn it on in Settings.
 
 ### 🎥 Free Camera
 Unlock the camera and fly around freely.
@@ -55,8 +61,14 @@ Unlock the camera and fly around freely.
 | Command | What it does |
 |---|---|
 | `/posekit` | Open or close PoseKit |
-| `/posekit tfc` | Turn free camera on or off |
+| `/posekit lib` | Open or close the quick library |
+| `/posekit lineup` | Stand on your partner's spot, facing their way |
+| `/posekit sync partner` | Match your partner's animation to yours |
 | `/posekit sync` | Resync nearby emotes |
+| `/posekit unlock` | Let your character move during a PoseKit pose |
+| `/posekit clear` | Hide everything PoseKit draws, or bring it back |
+| `/posekit tfc` | Turn free camera on or off |
+| `/posekit changelog` | Show what's new |
 
 ---
 
@@ -88,5 +100,6 @@ PoseKit learned from and adapted techniques in these open-source plugins. Thank 
 - [SimpleHeels](https://github.com/Caraxi/SimpleHeels): the render offset and pose identification
 - [Cammy](https://github.com/UnknownX7/Cammy): freecam input handling
 - [Ktisis](https://github.com/ktisis-tools/Ktisis): smooth freecam movement and raw keyboard input
+- Entwine by Choco: matching animation loops (MIT, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md))
 
 ---

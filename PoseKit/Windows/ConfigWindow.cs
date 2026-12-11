@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Keys;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.Utility;
@@ -18,6 +19,9 @@ public class ConfigWindow : Window, IDisposable
     private List<(string Directory, string Name, string? SortPath, bool Enabled)>? allModsCache;
     private List<string>? availableFoldersCache;
     private string modSearch = "";
+
+    /// Why the last key wasn't accepted.
+    private string? keyNotice;
 
     public ConfigWindow(Plugin plugin) : base($"PoseKit Settings v{Plugin.Version}###PoseKitConfig")
     {
@@ -35,6 +39,63 @@ public class ConfigWindow : Window, IDisposable
     }
 
     public void Dispose() { }
+
+    private void DrawKeys()
+    {
+        PoseKitUi.SectionHeader("Keys");
+        PoseKitUi.TextWrappedDisabled("Each does what its button or command does, once per press, and nothing while you type. " +
+                                       "The game still gets the key too, so pick one it doesn't use.");
+        var actions = plugin.QuickActions.All;
+        var labelWidth = actions.Max(a => ImGui.CalcTextSize(a.Name).X) + ImGui.GetStyle().ItemSpacing.X * 2;
+        foreach (var action in actions)
+        {
+            var rowStart = ImGui.GetCursorPosX();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(action.Name);
+            ImGui.SameLine(rowStart + labelWidth);
+            if (DrawCombo(action.Id, configuration.QuickKeys.GetValueOrDefault(action.Id) ?? new Input.KeyCombo()) is not { } combo)
+                continue;
+
+            if (Input.KeyWatcher.UsedBy(configuration.QuickKeys, action.Id, combo) is { } other)
+            {
+                keyNotice = $"{actions.FirstOrDefault(a => a.Id == other)?.Name ?? other} already uses that. Pick another for {action.Name}.";
+                continue;
+            }
+            keyNotice = null;
+            if (combo == new Input.KeyCombo()) configuration.QuickKeys.Remove(action.Id);
+            else configuration.QuickKeys[action.Id] = combo;
+            configuration.Save();
+        }
+        if (keyNotice != null)
+            ImGui.TextColored(PoseKitUi.Bad, keyNotice);
+        PoseKitUi.TextWrappedDisabled("Clear screen (/posekit clear) hides everything PoseKit draws until you press it again. Your pose " +
+                                       "and pairing carry on, and a new invite or offer brings it back.");
+    }
+
+    /// The modifiers and the key of one action. The new combination when it changed, otherwise null.
+    private static Input.KeyCombo? DrawCombo(string id, Input.KeyCombo combo)
+    {
+        using var scope = ImRaii.PushId(id);
+        var (ctrl, shift, alt, key) = (combo.Ctrl, combo.Shift, combo.Alt, combo.Key);
+        var changed = ImGui.Checkbox("Ctrl", ref ctrl);
+        ImGui.SameLine();
+        changed |= ImGui.Checkbox("Shift", ref shift);
+        ImGui.SameLine();
+        changed |= ImGui.Checkbox("Alt", ref alt);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.BeginCombo("##key", key == 0 ? "None" : ((VirtualKey)key).GetFancyName()))
+        {
+            if (ImGui.Selectable("None", key == 0)) (key, changed) = (0, true);
+            foreach (var valid in Plugin.KeyState.GetValidVirtualKeys())
+            {
+                if (valid is VirtualKey.NO_KEY or VirtualKey.CONTROL or VirtualKey.SHIFT or VirtualKey.MENU) continue;
+                if (ImGui.Selectable($"{valid.GetFancyName()}##{(int)valid}", (int)valid == combo.Key)) (key, changed) = ((int)valid, true);
+            }
+            ImGui.EndCombo();
+        }
+        return changed ? new Input.KeyCombo { Key = key, Ctrl = ctrl, Shift = shift, Alt = alt } : null;
+    }
 
     /// Penumbra may not be ready right after login, so rebuild the cache on every open.
     public override void OnOpen() => InvalidateModCache();
@@ -88,6 +149,18 @@ public class ConfigWindow : Window, IDisposable
             PoseKitUi.TextWrappedDisabled("While held, the gizmo rotates instead of moving. Move/Rotate still picks " +
                                            "what it does otherwise. None turns this off.");
 
+            DrawKeys();
+
+            PoseKitUi.SectionHeader("Server info bar");
+            var showInfoBar = configuration.ShowInfoBar;
+            if (ImGui.Checkbox("Show PoseKit in the server info bar", ref showInfoBar))
+            {
+                configuration.ShowInfoBar = showInfoBar;
+                configuration.Save();
+            }
+            PoseKitUi.TextWrappedDisabled("Says whether you're paired; your partner's name is only in its tooltip. Click it for " +
+                                           "PoseKit, right-click it for the quick library.");
+
             PoseKitUi.SectionHeader("Pairing");
             var syncTransport = configuration.SyncTransport;
             if (ImGui.Checkbox("Send through sync instead of tells", ref syncTransport))
@@ -100,6 +173,15 @@ public class ConfigWindow : Window, IDisposable
                 ? "A partner standing near you who is synced with you (any sync) gets pairing messages through a " +
                   "SimpleHeels tag: no tells, no chat. Anyone synced with you can read what's in it. Everyone else gets hidden tells."
                 : "Needs SimpleHeels. Without it, pairing messages go as hidden tells.");
+
+            var syncLoops = configuration.SyncLoopsAfterPlay;
+            if (ImGui.Checkbox("Keep animations in step after playing together", ref syncLoops))
+            {
+                configuration.SyncLoopsAfterPlay = syncLoops;
+                configuration.Save();
+            }
+            PoseKitUi.TextWrappedDisabled("Once you're both in a looping animation PoseKit played, your partner's is matched to " +
+                                           "yours on your screen and kept that way. Nothing restarts.");
 
             var alertSound = configuration.PairingAlertSound;
             if (ImGui.Checkbox("Alert sound for partner activity", ref alertSound))

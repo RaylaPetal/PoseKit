@@ -210,8 +210,8 @@ public sealed class BoneAlignService : IDisposable
 
     public IPlayerCharacter? FindPartner(IPlayerCharacter localPlayer) => ResolvePartner(localPlayer, out _);
 
-    /// The paired partner, or else the targeted player.
-    private IPlayerCharacter? ResolvePartner(IPlayerCharacter localPlayer, out string failure)
+    /// The paired partner, or else the targeted player, with what to tell the player when there's neither.
+    public IPlayerCharacter? ResolvePartner(IPlayerCharacter localPlayer, out string failure)
     {
         failure = "";
         if (pairingState.Active && pairingState.Peer is { } peer)

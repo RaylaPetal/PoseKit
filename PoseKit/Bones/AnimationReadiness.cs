@@ -42,13 +42,18 @@ public sealed unsafe class AnimationReadiness
         }
 
         var key = TimelineKey(timeline);
-        var name = key[(key.LastIndexOf('/') + 1)..];
-        if (name.Contains("_start", StringComparison.OrdinalIgnoreCase) || name.Contains("_end", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("start", StringComparison.OrdinalIgnoreCase) || name.StartsWith("end", StringComparison.OrdinalIgnoreCase))
-            return false;
+        if (IsTransition(key)) return false;
 
         var settle = key.EndsWith("_loop", StringComparison.OrdinalIgnoreCase) ? LoopSettleMs : OtherSettleMs;
         return now - last.Since >= settle;
+    }
+
+    /// Whether a timeline key is a start or end animation rather than a loop.
+    public static bool IsTransition(string key)
+    {
+        var name = key[(key.LastIndexOf('/') + 1)..];
+        return name.Contains("_start", StringComparison.OrdinalIgnoreCase) || name.Contains("_end", StringComparison.OrdinalIgnoreCase) ||
+               name.StartsWith("start", StringComparison.OrdinalIgnoreCase) || name.StartsWith("end", StringComparison.OrdinalIgnoreCase);
     }
 
     /// Forgets every character, so the next play starts measuring stability afresh.
@@ -91,7 +96,7 @@ public sealed unsafe class AnimationReadiness
     public static string BaseTimelineKey(Character* character) =>
         character == null ? "" : TimelineKey((uint)character->Timeline.TimelineSequencer.TimelineIds[0]);
 
-    private static string TimelineKey(uint timeline)
+    public static string TimelineKey(uint timeline)
     {
         if (timelineKeys == null)
         {

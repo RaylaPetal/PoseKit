@@ -128,16 +128,38 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
 
     /// For the live-offset editor. While partner tracking, the edit is folded into the tracked base
     /// offset so the next recompute doesn't discard it.
-    public void ApplyManualOffset(PoseOffset edited)
+    /// <param name="finished">False for a step of an edit that's still going on; FinishManualOffset then ends it.</param>
+    public void ApplyManualOffset(PoseOffset edited, bool finished = true)
     {
         if (partnerTracking is { } tracking)
             tracking.BaseOffset = Subtract(Subtract(edited, tracking.LastCorrection), boneCorrection);
         ApplyOffset(edited);
-        ManualOffsetEdited?.Invoke();
+        if (finished) FinishManualOffset();
     }
 
-    /// Raised on every live-offset slider or gizmo edit.
+    public void FinishManualOffset() => ManualOffsetEdited?.Invoke();
+
+    /// Raised on every live-offset slider or gizmo edit, and once per held nudge.
     public event Action? ManualOffsetEdited;
+
+    /// The partner the applied offset lines the player up with, even once it stopped following them. Null otherwise.
+    public Pairing.PartnerIdentity? FollowedPartner => partnerTracking?.Anchor.Partner;
+
+    /// Puts the player on the partner's spot, facing their way, and follows them as a paired play does, without restarting
+    /// the pose that's running. Replaces the whole offset. False, with nothing changed, when they're too far away.
+    public bool LineUp(IPlayerCharacter localPlayer, IPlayerCharacter partner)
+    {
+        var anchor = new PartnerAnchor { Partner = Pairing.PartnerIdentity.FromCharacter(partner) };
+        if (anchor.TryComputeCorrection(localPlayer, partner, 0f, offsetEngine.RotationHookResolved) == null) return false;
+
+        // A play still stepping to its variant applies its offset at the end, which would undo this.
+        if (cyclingTarget is { } target)
+            cyclingTarget = (target.Pose, PoseOffset.Zero, PresetAnchor.FromPartner(anchor), true);
+        boneCorrection = PoseOffset.Zero;
+        OffsetGeneration++;
+        ApplyOffset(StartPartnerTracking(anchor, PoseOffset.Zero, silent: true));
+        return true;
+    }
 
     /// Replaces (never stacks) the bone-align correction. It's kept separate so it's never saved into
     /// a preset.

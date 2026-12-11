@@ -12,37 +12,27 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.3.0.4";
+    public const string ChangelogId = "3.4.0.0";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
-        ("Share a mod with your partner", [
-            "Partner doesn't have the mod? Right-click it in the library or the main window and choose Share with your partner.",
-            "They see what you're offering and choose Download or Decline. Nothing downloads until they press Download.",
-            "The mod goes straight from your PC to theirs, with no server in between, and is encrypted on the way.",
-            "When it arrives, they pick which Penumbra folder it goes in (or type a new one). It installs and is in their PoseKit library right away.",
-            "Some home connections can't reach each other directly. Then your partner gets the mod's download link instead.",
+        ("Stay in step", [
+            "Sync with partner matches your partner's animation to yours without restarting either of you. It's in the main window under Together, or /posekit sync partner.",
+            "Animations you play together are now matched and kept in step on their own, even when your partner is redrawn. You can turn this off in Settings > Pairing.",
+            "It works when both animations are the same length, or one is exactly two, three or more times as long as the other.",
+            "Resync still restarts everyone's emotes nearby.",
         ]),
-        ("Share fairly", [
-            "Only share mods you're allowed to pass on: no paid, members-only or commissioned mods, and none whose author asks not to reupload them.",
-            "PoseKit shows these rules before your first share, and warns you when a mod looks paid. You can always send its link instead.",
+        ("Line up anytime", [
+            "Line up puts you on your partner's spot, facing their way, in the pose you're already in. Use the button under Together, or /posekit lineup.",
+            "The arrows below it move you by 1 cm or turn you by 1 degree. Hold one to keep going.",
         ]),
-        ("Safe by design", [
-            "Connecting directly shows your partner your IP address, and theirs to you. PoseKit asks once before the first time, and never shows it to anyone else.",
-            "Every download is checked before it's installed: anything that isn't a plain mod, holds programs or scripts, or is suspiciously large is refused and deleted.",
+        ("Your own keys", [
+            "Settings > Keys: pick keys for the library, Line up, Bone Align, Resync and more. None are set until you choose them.",
+            "Clear screen (/posekit clear) hides everything PoseKit draws, for pictures. Press it again to bring it back. A new invite or offer brings it back too.",
+            "Settings > Server info bar: show whether you're paired. Click it for PoseKit, right-click it for the quick library.",
         ]),
-        ("Download links", [
-            "Right-click a mod and open Download link to save where you got it. It's sent with every share.",
-            "Without a saved link, PoseKit uses the link in the mod's own info when it has one.",
-        ]),
-        ("Sitting and dozing", [
-            "Fixed the game crashing when playing a doze or sit animation next to a bed or chair (3.3.0.3).",
-            "Fixed other players seeing you sunk into the floor after PoseKit sat or laid you down, for example on a raised housing deck.",
-            "PoseKit now always sits or lays you exactly where you stand, and everyone sees you there. To use a bed or chair, get on it with /doze, /sit or a click first; PoseKit's animations then play right there.",
-            "Getting up from a sit or doze PoseKit started leaves you where you were.",
-        ]),
-        ("Settings", [
-            "Settings > Mod Sharing: stop accepting mod shares, stop PoseKit from opening a router port while a mod transfers, or see the sharing rules again.",
+        ("With a partner on an older version", [
+            "Sync with partner only changes your own screen, and after Line up one of you may have to press Reset. Both work fully once you've both updated.",
         ]),
     ];
 

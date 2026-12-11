@@ -8,7 +8,7 @@ namespace PoseKit.Windows;
 
 /// <summary>
 /// Header with page tabs and tools, then the selected page beside a right rail with Pairing, Live
-/// Offset and Bone Align.
+/// Offset, Together (loop sync and lining up) and Bone Align.
 /// </summary>
 public class MainWindow : Window, IDisposable
 {
@@ -107,7 +107,8 @@ public class MainWindow : Window, IDisposable
         if (ImGui.Button(resyncLabel))
             plugin.EmoteSync.Sync();
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Restart every nearby player's emote together, on your screen.");
+            ImGui.SetTooltip("Restart every nearby player's emote together, on your screen.\n" +
+                             "To match only your partner's to yours without restarting anything, use Sync with partner.");
         ImGui.SameLine();
         if (locked)
         {
@@ -178,6 +179,10 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
         PoseKitUi.SectionHeader("Live Offset");
         PresetButtonsPanel.DrawOffsets(plugin);
+
+        ImGui.Spacing();
+        PoseKitUi.SectionHeader("Together");
+        TogetherPanel.Draw(plugin);
 
         ImGui.Spacing();
         PoseKitUi.SectionHeader("Bone Align");

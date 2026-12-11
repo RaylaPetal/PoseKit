@@ -23,6 +23,8 @@ public static class PairingComposer
     private const string CoupleRelayKeyword = "posekitcoupleplay";
     private const string CoupleAnswerKeyword = "posekitcoupleanswer";
     private const string BoneAlignKeyword = "posekitalign";
+    private const string LineUpKeyword = "posekitlineup";
+    private const string LoopSyncKeyword = "posekitloopsync";
     private const string RelayCancelKeyword = "posekitcouplecancel";
     private const string RoleRelayKeyword = "posekitrole";
     private const string ShareConnectKeyword = "posekitsharec";
@@ -69,6 +71,13 @@ public static class PairingComposer
     /// Signals that this side started a Bone Align, so simultaneous aligns can tie-break.
     public static string ComposeBoneAlign() =>
         $"{BoneAlignKeyword}";
+
+    /// Asks the partner's PoseKit to match this side's loop to theirs on their screen. Carries no times: animation time
+    /// isn't shared between clients. Older versions ignore it.
+    public static string ComposeLoopSync() => LoopSyncKeyword;
+
+    /// Says this side just lined up on the partner, so theirs stops following this one. Older versions ignore it.
+    public static string ComposeLineUp() => LineUpKeyword;
 
     /// Asks the partner to play one role of a two-role animation. The sender waits for the answer
     /// before playing its own role.

@@ -65,6 +65,8 @@ public sealed class PairingListener : IDisposable
     private const string CoupleRelayKeyword = "posekitcoupleplay";
     private const string CoupleAnswerKeyword = "posekitcoupleanswer";
     private const string BoneAlignKeyword = "posekitalign";
+    private const string LineUpKeyword = "posekitlineup";
+    private const string LoopSyncKeyword = "posekitloopsync";
     private const string RoleRelayKeyword = "posekitrole";
     private const string RelayCancelKeyword = "posekitcouplecancel";
     // "posekitshare" prefixes the other share keywords, so it is tested last.
@@ -98,6 +100,12 @@ public sealed class PairingListener : IDisposable
     public event Action<PartnerIdentity, string>? RelayCancelReceived;
 
     public event Action<PartnerIdentity>? PartnerBoneAlignStarted;
+
+    /// The partner lined up on this player, so this side must not be lined up on them too.
+    public event Action<PartnerIdentity>? PartnerLinedUp;
+
+    /// The partner matched the loops on their screen; this side does the same on its own.
+    public event Action<PartnerIdentity>? PartnerSyncedLoops;
 
     public event Action<PartnerIdentity, string, ForceSelectionHashes>? ForceSelectionReceived;
 
@@ -176,6 +184,20 @@ public sealed class PairingListener : IDisposable
     {
         if (state.Peer is not { } peer) return;
         PairingTransport.Send(peer, PairingComposer.ComposeBoneAlign());
+        state.Touch();
+    }
+
+    public void AnnounceLineUp()
+    {
+        if (state.Peer is not { } peer) return;
+        PairingTransport.Send(peer, PairingComposer.ComposeLineUp());
+        state.Touch();
+    }
+
+    public void AnnounceLoopSync()
+    {
+        if (state.Peer is not { } peer) return;
+        PairingTransport.Send(peer, PairingComposer.ComposeLoopSync());
         state.Touch();
     }
 
@@ -387,6 +409,22 @@ public sealed class PairingListener : IDisposable
             if (!state.Active || state.Peer is not { } alignPeer || !alignPeer.Equals(sender)) return;
             state.Touch();
             PartnerBoneAlignStarted?.Invoke(sender);
+            return;
+        }
+
+        if (text.StartsWith(LineUpKeyword, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!state.Active || state.Peer is not { } linedUpPeer || !linedUpPeer.Equals(sender)) return;
+            state.Touch();
+            PartnerLinedUp?.Invoke(sender);
+            return;
+        }
+
+        if (text.StartsWith(LoopSyncKeyword, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!state.Active || state.Peer is not { } loopPeer || !loopPeer.Equals(sender)) return;
+            state.Touch();
+            PartnerSyncedLoops?.Invoke(sender);
             return;
         }
 

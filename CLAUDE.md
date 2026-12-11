@@ -55,6 +55,25 @@ capabilities in `openspec/specs/`). Use the `/opsx:*` commands (explore, propose
 - `CurrentPlayContext` (`Bones/PlayContext`) identifies what's playing (mod/group/option/trigger); alignment
   memory and seat-snap memory key off it.
 
+- `LineUpService` (the Together panel, `/posekit lineup`) is the partner anchor without a play: `PoseTrigger.LineUp` starts
+  tracking for the running pose and bumps `OffsetGeneration`. Only the presser moves; `posekitlineup` makes the partner's
+  side let go of them (`LineUpRule`: sort order when both press within 2 s). `OffsetNudge` steps the offset in the drawn
+  frame; a turn also turns the position back, so the player turns on the spot.
+
+**Loop sync** (`Sync/PartnerLoopSync.cs`): matches the partner's loop to this player's on this screen only, by writing one
+animation time; it never touches the local player (`LoopReader.TrySet` refuses them) and needs no hook. `LoopMath.cs` holds
+the pure rules (whole-multiple lengths, intros, redraws, at most one correction a second, giving up). It starts from the
+button, the partner's `posekitloopsync`, or a paired play (`SyncLoopsAfterPlay`), and pauses during Bone Align. Resync
+(`EmoteSyncCommand`) is the other one: it restarts everyone nearby. `LoopReader` is adapted from Entwine (MIT,
+`THIRD-PARTY-NOTICES.md`, shipped in the plugin zip).
+
+**Lalafells** are left out of loop sync and Line up (`Lalafells.Is`: own or drawn race).
+
+**Quick controls** (`Input/`): `QuickActions.All` lists what a key can do, each calling its button's method; a new action is
+one line. Keys are saved by ID in `Configuration.QuickKeys`, none by default, and aren't blocked from the game.
+`ScreenClear` gates `Plugin.DrawInterface` (all windows and the gizmo) and the `InfoBar` entry; a new invite or offer, or
+asking for a window, ends it. Anything new that draws must go through `DrawInterface`.
+
 **Penumbra** (`Penumbra/`): scans selected mods' `meta.json` groups/options for `.pap` files to derive triggers.
 Playing selects options via *temporary* settings in the player's collection, never permanent ones. Each play is
 exclusive (`Library/ExclusivePlay.cs`): it clears other options in the mod overlapping its `.pap` game paths, raises the

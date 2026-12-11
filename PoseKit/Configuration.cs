@@ -71,6 +71,16 @@ public class Configuration : IPluginConfiguration
     /// file on the next save.
     public bool SyncTransport { get; set; } = true;
 
+    /// Matches the partner's loop to this player's on this screen after each paired play, and keeps it matched.
+    public bool SyncLoopsAfterPlay { get; set; } = true;
+
+    /// The optional keys, by the action's ID (QuickActions). Text rather than an enum, so a file written by a newer version
+    /// with more actions still loads.
+    public Dictionary<string, PoseKit.Input.KeyCombo> QuickKeys { get; set; } = new();
+
+    /// Shows whether the player is paired in the game's server info bar.
+    public bool ShowInfoBar { get; set; }
+
     /// Holds the character still during a pose PoseKit started, since one stray movement key ends a
     /// pose that may have taken placing, offsetting and aligning to set up.
     public bool LockMovementWhilePosing { get; set; } = true;

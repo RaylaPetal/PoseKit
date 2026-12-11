@@ -36,6 +36,8 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static ISigScanner SigScanner { get; private set; } = null!;
     [PluginService] internal static ITargetManager TargetManager { get; private set; } = null!;
     [PluginService] internal static IContextMenu ContextMenu { get; private set; } = null!;
+    [PluginService] internal static IKeyState KeyState { get; private set; } = null!;
+    [PluginService] internal static IDtrBar DtrBar { get; private set; } = null!;
     [PluginService] internal static INotificationManager NotificationManager { get; private set; } = null!;
 
     private const string CommandName = "/posekit";
@@ -54,6 +56,15 @@ public sealed class Plugin : IDalamudPlugin
     private LibraryChipWindow LibraryChipWindow { get; init; }
 
     public EmoteSyncCommand EmoteSync { get; init; }
+    /// Matches the partner's loop to the player's without restarting either; EmoteSync restarts everyone's.
+    public PartnerLoopSync LoopSync { get; init; }
+    /// Puts the player on the partner's spot without playing anything, and nudges the result.
+    public LineUpService LineUp { get; init; }
+    /// The optional keys, and the actions they can have.
+    public Input.QuickActions QuickActions { get; init; }
+    /// Hides everything PoseKit draws, for pictures ("/posekit clear").
+    public Input.ScreenClear Screen { get; } = new();
+    private InfoBar InfoBar { get; init; }
     public FreeCamService FreeCam { get; init; }
     public MovementSuppression MovementSuppression { get; init; }
     public PoseLock PoseLock { get; init; }
@@ -73,6 +84,8 @@ public sealed class Plugin : IDalamudPlugin
     public TagLatencyProbe TagLatencyProbe { get; init; }
     /// The direct-connection spike (p2p-mod-sharing task 1.6): /posekit p2ptest.
     public Sharing.P2pTest P2pTest { get; init; }
+    /// The animation speed hook check (shared-pace tasks 1.2 and 1.3): /posekit pacetest.
+    public PaceSpike PaceSpike { get; } = new();
 #endif
     public PenumbraIpc PenumbraIpc { get; init; }
     public PenumbraPoseScanner PenumbraPoseScanner { get; init; }
@@ -187,6 +200,8 @@ public sealed class Plugin : IDalamudPlugin
         BoneAlign = new Bones.BoneAlignService(Configuration, PairingState, PairingListener, PoseTrigger, OffsetEngine, EmoteSync);
         AlignmentMemory = new Bones.AlignmentMemory(PluginInterface.GetPluginConfigDirectory());
         AutoAlign = new Bones.AutoAlignCoordinator(this);
+        LoopSync = new PartnerLoopSync(this);
+        LineUp = new LineUpService(this);
         SeatPlacement = new SeatPlacement(this);
         SeatSnapMemory = new SeatSnapMemory(PluginInterface.GetPluginConfigDirectory());
         PairingTags = new PairingTagService(PluginInterface.GetPluginConfigDirectory(), AlignmentMemory, PenumbraIpc.TryGetModDirectory, () => PenumbraIpc.TryGetModList()?.Keys);
@@ -248,6 +263,8 @@ public sealed class Plugin : IDalamudPlugin
         WindowSystem.AddWindow(LibraryChipWindow);
         ShareWindow = new ShareWindow(this);
         WindowSystem.AddWindow(ShareWindow);
+        QuickActions = new Input.QuickActions(this);
+        InfoBar = new InfoBar(this);
 
         // Keep the scan selection in step with Penumbra. Penumbra doesn't say which thread it raises
         // these on, and the rescan touches game state.
@@ -265,15 +282,16 @@ public sealed class Plugin : IDalamudPlugin
         {
             HelpMessage = "Toggle the PoseKit window.\n" +
                           "/posekit lib → Toggle the quick library.\n" +
+                          "/posekit clear → Hide everything PoseKit draws, or bring it back.\n" +
                           "/posekit changelog → Show what's new.\n" +
                           "/posekit tfc → Toggle freecam.\n" +
                           "/posekit unlock → Let your character move during a PoseKit pose.\n" +
-                          "/posekit sync [delay <seconds>] → Resync nearby players' emotes."
+                          "/posekit lineup → Stand on your partner's spot, facing their way, in the pose you're in.\n" +
+                          "/posekit sync [delay <seconds>] → Resync nearby players' emotes.\n" +
+                          "/posekit sync partner → Match your partner's animation to yours, without restarting either."
         });
 
-        // Before the windows, so the gizmo overlay sits behind them.
-        PluginInterface.UiBuilder.Draw += DrawOffsetGizmo;
-        PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
+        PluginInterface.UiBuilder.Draw += DrawInterface;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
         Framework.Update += OnFrameworkUpdate;
@@ -291,17 +309,18 @@ public sealed class Plugin : IDalamudPlugin
 #if DEBUG
         TagLatencyProbe.Dispose();
         P2pTest.Dispose();
+        PaceSpike.Dispose();
 #endif
         // Removes any router port mapping a share left open; bounded so unload never hangs on a slow router.
         Sharing.PortMapper.ShutdownAsync().Wait(TimeSpan.FromSeconds(3));
         SimpleHeelsTags.Dispose();
         FreeCam.Dispose();
         MovementSuppression.Dispose();
-        PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
-        PluginInterface.UiBuilder.Draw -= DrawOffsetGizmo;
+        PluginInterface.UiBuilder.Draw -= DrawInterface;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
 
+        InfoBar.Dispose();
         WindowSystem.RemoveAllWindows();
 
         ConfigWindow.Dispose();
@@ -311,6 +330,8 @@ public sealed class Plugin : IDalamudPlugin
         ShareWindow.Dispose();
         QuickLibraryWindow.Dispose();
         LibraryChipWindow.Dispose();
+        LineUp.Dispose();
+        LoopSync.Dispose();
         EmoteSync.Dispose();
         OffsetEngine.Dispose();
         CoupleQueueService.Dispose();
@@ -380,8 +401,17 @@ public sealed class Plugin : IDalamudPlugin
         PairingTags.Tick();
         BoneAlign.Tick();
         AutoAlign.Tick();
+        LoopSync.Tick();
         ContactObserver.Tick();
         PlayVerifier.Tick();
+#if DEBUG
+        PaceSpike.Tick();
+#endif
+        QuickActions.Tick();
+        Screen.Update(PairingState.PendingInvite, CoupleRelayInbox.Pending,
+            ShareInbox.NeedsAnswer && ShareInbox.Current is { } share ? (share.Offer.Id, share.Stage) : null,
+            ShareNotice.Pending ? true : null);
+        InfoBar.Tick();
     }
 
     // A context this fresh is kept while the pose cycles or hands over between emotes.
@@ -457,6 +487,21 @@ public sealed class Plugin : IDalamudPlugin
         nextFreecamRestoreAttemptTime = Environment.TickCount64 + FreecamRestoreAttemptDelayMs;
     }
 
+    /// For the command and the key, which have no button tooltip to say why freecam didn't start.
+    public void ToggleFreecam()
+    {
+        FreeCam.Toggle();
+        ChatGui.Print($"[PoseKit] {FreeCam.Status}");
+    }
+
+    /// Back to the character's real spot; shared by the Reset button and its key.
+    public void ResetOffset()
+    {
+        PoseTrigger.ClearOffset(ObjectTable.LocalPlayer);
+        LoadedPreset = null;
+        LastPlayedPenumbraContext = null;
+    }
+
     /// Frees movement during a PoseKit pose without ending it; shared by the command and both windows.
     public void UnlockMovement()
     {
@@ -488,7 +533,13 @@ public sealed class Plugin : IDalamudPlugin
         Log.Debug($"[PoseKit] Library index: {LibraryIndex.Count} entries, {LibraryIndex.Count(e => e.IsCouple)} couple.");
     }
 
-    private void DrawOffsetGizmo() => OffsetGizmo.Draw(this);
+    private void DrawInterface()
+    {
+        if (Screen.Cleared) return;
+        // Before the windows, so the gizmo overlay sits behind them.
+        OffsetGizmo.Draw(this);
+        WindowSystem.Draw();
+    }
 
     /// Re-applies the preset's mod selection, then triggers the pose.
     public void PlayPreset(NamedPose pose)
@@ -653,6 +704,7 @@ public sealed class Plugin : IDalamudPlugin
         foreach (var (label, character) in targets)
         {
             Log.Information($"[bones] {label} {character.Name.TextValue} timelines: {Bones.AnimationReadiness.DescribeTimelines(character)}");
+            Log.Information($"[bones] {label} {character.Name.TextValue} loop: {LoopReader.Describe(character)}");
             var count = 0;
             Bones.BoneReader.ForEachBone(character, (partial, name, world) =>
             {
@@ -669,7 +721,7 @@ public sealed class Plugin : IDalamudPlugin
 
         if (splitArgs.Length == 0)
         {
-            MainWindow.Toggle();
+            ToggleMainUi();
             return;
         }
 
@@ -678,10 +730,7 @@ public sealed class Plugin : IDalamudPlugin
             if (splitArgs.Length != 1)
                 ChatGui.PrintError("[PoseKit] Usage: /posekit tfc");
             else
-            {
-                FreeCam.Toggle();
-                ChatGui.Print($"[PoseKit] {FreeCam.Status}");
-            }
+                ToggleFreecam();
             return;
         }
 
@@ -691,19 +740,38 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
+        if (string.Equals(splitArgs[0], "lineup", StringComparison.OrdinalIgnoreCase))
+        {
+            LineUp.Press();
+            return;
+        }
+
         if (string.Equals(splitArgs[0], "lib", StringComparison.OrdinalIgnoreCase))
         {
             ToggleQuickLibrary();
             return;
         }
 
+        if (string.Equals(splitArgs[0], "clear", StringComparison.OrdinalIgnoreCase))
+        {
+            Screen.Toggle();
+            return;
+        }
+
         if (string.Equals(splitArgs[0], "changelog", StringComparison.OrdinalIgnoreCase))
         {
+            Screen.Return();
             ChangelogWindow.IsOpen = true;
             return;
         }
 
 #if DEBUG
+        if (string.Equals(splitArgs[0], "pacetest", StringComparison.OrdinalIgnoreCase))
+        {
+            PaceSpike.Command(splitArgs.Length == 2 && string.Equals(splitArgs[1], "fast", StringComparison.OrdinalIgnoreCase));
+            return;
+        }
+
         if (string.Equals(splitArgs[0], "p2ptest", StringComparison.OrdinalIgnoreCase))
         {
             var megabytes = 50;
@@ -724,6 +792,12 @@ public sealed class Plugin : IDalamudPlugin
         if (!string.Equals(splitArgs[0], "sync", StringComparison.OrdinalIgnoreCase))
         {
             ChatGui.PrintError($"[PoseKit] Unknown command: {splitArgs[0]}");
+            return;
+        }
+
+        if (splitArgs.Length == 2 && string.Equals(splitArgs[1], "partner", StringComparison.OrdinalIgnoreCase))
+        {
+            LoopSync.Press();
             return;
         }
 
@@ -770,7 +844,20 @@ public sealed class Plugin : IDalamudPlugin
         return match is { } furniture ? PresetAnchor.FromFurniture(FurnitureAnchor.Capture(localPlayer, furniture)) : null;
     }
 
-    public void ToggleConfigUi() => ConfigWindow.Toggle();
-    public void ToggleMainUi() => MainWindow.Toggle();
-    public void ToggleQuickLibrary() => QuickLibraryWindow.Toggle();
+    public void ToggleConfigUi() => ToggleWindow(ConfigWindow);
+    public void ToggleMainUi() => ToggleWindow(MainWindow);
+    public void ToggleQuickLibrary() => ToggleWindow(QuickLibraryWindow);
+
+    /// Asking for a window while the screen is cleared brings everything back with it open, rather than changing
+    /// something the player can't see.
+    private void ToggleWindow(Window window)
+    {
+        if (!Screen.Cleared)
+        {
+            window.Toggle();
+            return;
+        }
+        Screen.Return();
+        window.IsOpen = true;
+    }
 }
