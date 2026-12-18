@@ -18,6 +18,10 @@ public interface ICumWorld
     /// The floor under a spot: where <paramref name="who"/> stands when that's below it, else the world's.
     float Floor(Vector3 spot, nint who);
 
+    /// The ground under a flying piece: <paramref name="standing"/> (its shooter's floor) close by them, the world's
+    /// own under it further out, where steps and slopes aren't at the shooter's height.
+    float Ground(Vector3 at, float standing, nint who) => standing;
+
     /// Whose skin shots can land on, this frame.
     IReadOnlyList<nint> Targets { get; }
 

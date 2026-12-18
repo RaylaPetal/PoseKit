@@ -43,6 +43,8 @@ public sealed partial class Cum
         public Vector3 OnLay;
         public Vector3 At, Speed, Lay;
         public float Size, Stretch, Floor, Streak;
+        /// Its shooter's floor, as found when it was thrown; <see cref="Floor"/> is the ground under it now.
+        public float Stand;
         public double Since;
         /// Part of a rope of drops: its id, and the piece behind it.
         public int Strand = -1, Next = -1;
@@ -208,7 +210,7 @@ public sealed partial class Cum
         p.Speed = speed;
         p.Size = size;
         p.Stretch = 1f;
-        p.Floor = floor;
+        p.Floor = p.Stand = floor;
         p.From = from;
         p.Since = now;
         p.Strand = -1;
@@ -322,7 +324,7 @@ public sealed partial class Cum
             piece.Speed = way * speedNow;
             piece.Size = d.Size * thick * RopeThickness(d.Strand, style) * (0.6f + 0.4f * d.Strength);
             piece.Stretch = d.Stretch;
-            piece.Floor = world.Floor(tip, d.From);
+            piece.Floor = piece.Stand = world.Floor(tip, d.From);
             piece.From = d.From;
             piece.Since = now;
             piece.Strand = d.Strand;
@@ -370,6 +372,7 @@ public sealed partial class Cum
                         break;
                     }
                     if (stuck) break;
+                    p.Floor = world.Ground(p.At, p.Stand, p.From);
                     if (p.At.Y <= p.Floor + 0.001f || now - p.Since > 4)
                     {
                         p.Lay = SafeNormal(new Vector3(p.Speed.X, 0, p.Speed.Z), Vector3.UnitZ);

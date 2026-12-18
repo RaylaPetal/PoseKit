@@ -352,11 +352,12 @@ public sealed unsafe partial class Fluids
             {
                 d.Speed += gravity * dt;
                 d.At += d.Speed * dt;
-                if (d.At.Y <= d.Floor + 0.001f)
+                var ground = stage.Ground(d.At, d.Floor, who);
+                if (d.At.Y <= ground + 0.001f)
                 {
                     d.Down = true;
                     d.Since = now;
-                    d.At.Y = d.Floor + 0.0012f;
+                    d.At.Y = ground + 0.0012f;
                 }
                 else if (now - d.Since > 4) d.On = false;
             }

@@ -212,10 +212,11 @@ public sealed partial class Cum
                     break;
                 }
                 if (stuck) continue;
-                if (!float.IsNaN(s.Floor) && p.At.Y <= s.Floor + RopeModelRadius * p.Width)
+                var ground = float.IsNaN(s.Floor) ? float.NaN : world.Ground(p.At, s.Floor, s.From);
+                if (!float.IsNaN(ground) && p.At.Y <= ground + RopeModelRadius * p.Width)
                 {
                     p.State = 3;
-                    p.At = new Vector3(p.At.X, s.Floor + RopeModelRadius * p.Width * 0.38f, p.At.Z);
+                    p.At = new Vector3(p.At.X, ground + RopeModelRadius * p.Width * 0.38f, p.At.Z);
                     p.Normal = Vector3.UnitY;
                     p.Speed = Vector3.Zero;
                     continue;

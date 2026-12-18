@@ -57,7 +57,8 @@ public sealed class ClimaxHeart(Plugin plugin)
         if (tip) TipMarker(me);
         if (Aiming) Aim(me);
         var inDps = climax.InDps;
-        var going = inDps || climax.SequenceOn || climax.Coming(me);
+        // Paired is enough: two players just standing together have the whole heart, and a press on it is Cum.
+        var going = inDps || climax.SequenceOn || climax.Coming(me) || plugin.PairingState.Active;
         // Also while there's something to push out: Push out must stay in reach after the DPS.
         if (!plugin.Configuration.ClimaxHeart || !(going || climax.Dirty || plugin.Fluids.CanPushOut)) return;
         Heart(me, inDps, idle: !going);

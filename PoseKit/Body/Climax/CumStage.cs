@@ -349,6 +349,25 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
             : spot.Y - 1f;
     }
 
+    /// PoseKit's own: S&amp;G lands everything at its shooter's standing height, which leaves what flies a few metres
+    /// hanging over lower ground or sunk into steps. That height is kept near the shooter (a bed without collision of its
+    /// own); further out it's the world's ground under the piece.
+    public float Ground(Vector3 at, float standing, nint who)
+    {
+        if (who != 0 && present.Contains(who))
+        {
+            var stand = ((GameObject*)who)->Position;
+            var dx = at.X - stand.X;
+            var dz = at.Z - stand.Z;
+            if (dx * dx + dz * dz < GroundOwnWithin * GroundOwnWithin) return standing;
+        }
+        // From a little over it, so ground rising to meet it (a step) is found too.
+        var origin = new Vector3(at.X, at.Y + 0.25f, at.Z);
+        return BGCollisionModule.RaycastMaterialFilter(origin, new Vector3(0, -1, 0), out var hit, 10f) && float.IsFinite(hit.Point.Y) ? hit.Point.Y : standing;
+    }
+
+    private const float GroundOwnWithin = 0.8f;
+
     public IReadOnlyList<nint> Targets => targets;
 
     public bool HitSkin(nint actor, Vector3 from, Vector3 to, float reach, out int vertex, out Vector3 at, out Vector3 normal)

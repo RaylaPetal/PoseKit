@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using FFXIVClientStructs.Havok.Animation.Rig;
 using PoseKit.Body.Reading;
 
 namespace PoseKit.Body.Climax;
@@ -16,6 +17,7 @@ namespace PoseKit.Body.Climax;
 public sealed unsafe class SkinFrame
 {
     private const float Cell = 0.04f;
+    private const float ThroughWithin = 0.03f;
     private const int Buckets = 4096;
 
     public readonly Body Body;
@@ -101,6 +103,7 @@ public sealed unsafe class SkinFrame
             parts = null;
         }
         var pose = Body.Pose;
+        var carried = CarryFix(pose);
         for (var b = 0; b < boneOk.Length; b++)
         {
             boneOk[b] = false;
@@ -117,7 +120,7 @@ public sealed unsafe class SkinFrame
             // twice (S&G's StartOf has the same rule).
             held[b] = Vector3.DistanceSquared(rawAt[b], drawnAt[b]) < 1e-8f && Vector3.DistanceSquared(rawScale[b], drawnScale[b]) < 1e-6f;
             var late = fixOk[b] && !held[b];
-            curAt[b] = late ? rawAt[b] + fixAt[b] : rawAt[b];
+            curAt[b] = late ? rawAt[b] + (carried ? allFix[i] : fixAt[b]) : rawAt[b];
             curTurn[b] = late ? Quaternion.Normalize(fixTurn[b] * rawTurn[b]) : rawTurn[b];
             if (late) scale *= fixGrow[b];
             grow[b] = new Vector3(scale.X / MathF.Max(rest.Scale.X, 1e-4f), scale.Y / MathF.Max(rest.Scale.Y, 1e-4f), scale.Z / MathF.Max(rest.Scale.Z, 1e-4f));
@@ -127,6 +130,70 @@ public sealed unsafe class SkinFrame
         }
         ok = true;
         return true;
+    }
+
+    /// The whole skeleton, for what a reshaping moves: a bone under a scaled one is moved along its parent, so how far
+    /// it was moved turns with the parent as the body moves. Put on as last frame's model-space difference, cum on a
+    /// thick thigh or below it was off by the parent's turn since, a few millimetres in and out of the skin with every
+    /// thrust. Kept instead as each bone's move beyond its parent's, in the parent's own turn, and built up again from
+    /// this frame's bones.
+    private Vector3[] allRawAt = [], allRel = [], allFix = [], allMove = [];
+    private Quaternion[] allRawTurn = [];
+    private bool relOk;
+
+    /// Reads every bone as posed now and, with a reshaping measured, where it moves each of them this frame.
+    private bool CarryFix(hkaPose* pose)
+    {
+        var n = pose->ModelPose.Length;
+        var parents = pose->Skeleton->ParentIndices;
+        if (parents.Length < n) return false;
+        if (allRawAt.Length != n)
+        {
+            allRawAt = new Vector3[n];
+            allRel = new Vector3[n];
+            allFix = new Vector3[n];
+            allMove = new Vector3[n];
+            allRawTurn = new Quaternion[n];
+            relOk = false;
+        }
+        for (var i = 0; i < n; i++)
+        {
+            var t = pose->ModelPose[i];
+            allRawAt[i] = Bones.Translation(t);
+            allRawTurn[i] = Bones.Rotation(t);
+        }
+        if (!relOk) return false;
+        // Parents come before their children in the skeleton.
+        for (var i = 0; i < n; i++)
+        {
+            var parent = parents[i];
+            allFix[i] = parent >= 0 && parent < i ? allFix[parent] + Vector3.Transform(allRel[i], allRawTurn[parent]) : allRel[i];
+        }
+        return true;
+    }
+
+    /// After drawing: each bone's move beyond its parent's, in the parent's turn as it was read.
+    private void MeasureFix(hkaPose* pose)
+    {
+        var n = pose->ModelPose.Length;
+        var parents = pose->Skeleton->ParentIndices;
+        if (allRawAt.Length != n || parents.Length < n) return;
+        for (var i = 0; i < n; i++)
+        {
+            var move = Bones.Translation(pose->ModelPose[i]) - allRawAt[i];
+            if (!float.IsFinite(move.X + move.Y + move.Z) || move.Length() > 0.6f)
+            {
+                relOk = false;
+                return;
+            }
+            allMove[i] = move;
+        }
+        for (var i = 0; i < n; i++)
+        {
+            var parent = parents[i];
+            allRel[i] = parent >= 0 && parent < i ? Vector3.Transform(allMove[i] - allMove[parent], Quaternion.Inverse(allRawTurn[parent])) : allMove[i];
+        }
+        relOk = true;
     }
 
     private Vector3[] rawAt = [], rawScale = [], fixAt = [], fixGrow = [], drawnAt = [], drawnScale = [];
@@ -144,6 +211,10 @@ public sealed unsafe class SkinFrame
         var pose = Body.Pose;
         var changed = 0;
         var most = 1f;
+        // Not on a frame the game didn't pose it again: read and drawn are the same then, and nothing would be measured.
+        var posedAgain = false;
+        for (var b = 0; b < boneOk.Length; b++) posedAgain |= boneOk[b] && !held[b];
+        if (posedAgain) MeasureFix(pose);
         for (var b = 0; b < boneOk.Length; b++)
         {
             if (!boneOk[b])
@@ -401,8 +472,12 @@ public sealed unsafe class SkinFrame
         var a = Vector3.Transform(from - Body.RootAt, undo) / size;
         var b = Vector3.Transform(to - Body.RootAt, undo) / size;
         var near = reach / size;
-        var lo = Vector3.Min(a, b) - new Vector3(near);
-        var hi = Vector3.Max(a, b) + new Vector3(near);
+        // PoseKit's own: the skin is only its points, and on a big or reshaped body they lie further apart than the reach,
+        // so a piece went between them, through the body and on to the floor behind. One that passes through the skin's
+        // surface between points (from outside, coming at it) lands on the nearest of them.
+        var through = MathF.Max(near, ThroughWithin / size);
+        var lo = Vector3.Min(a, b) - new Vector3(through);
+        var hi = Vector3.Max(a, b) + new Vector3(through);
         // Nowhere near the body: nothing to pose.
         if (Vector3.Distance((a + b) / 2f, new Vector3(0, 1, 0)) > 3f + near + Vector3.Distance(a, b)) return false;
         if (gridFrame != frame) BuildGrid();
@@ -410,13 +485,28 @@ public sealed unsafe class SkinFrame
         var abLength2 = MathF.Max(ab.LengthSquared(), 1e-10f);
         var best = float.MaxValue;
         var found = -1;
+        var bestThrough = float.MaxValue;
+        var foundThrough = -1;
+        var abLength = MathF.Sqrt(abLength2);
         void Look(int index)
         {
             if (!posedOk[index]) return;
             var p = posed[index];
             var along = Math.Clamp(Vector3.Dot(p - a, ab) / abLength2, 0f, 1f);
             var d = Vector3.Distance(p, a + ab * along);
-            if (d > near || d >= best) return;
+            if (d > near)
+            {
+                var n = posedNormal[index];
+                var before = Vector3.Dot(a - p, n);
+                var after = Vector3.Dot(b - p, n);
+                if (before <= 0f || after > 0f || Vector3.Dot(n, ab) > -0.3f * abLength) return;
+                var across = Vector3.Distance(a + ab * (before / (before - after)), p);
+                if (across > through || across >= bestThrough) return;
+                bestThrough = across;
+                foundThrough = index;
+                return;
+            }
+            if (d >= best) return;
             // Coming at it from inside: no, unless it starts right at the skin (a tip pressed to it).
             if (Vector3.Dot(posedNormal[index], ab) > 0.2f * MathF.Sqrt(abLength2) && Vector3.Distance(p, a) > 0.025f / size) return;
             best = d;
@@ -439,6 +529,7 @@ public sealed unsafe class SkinFrame
                         for (var k = bucketStart[bucket]; k < bucketStart[bucket + 1]; k++) Look(bucketItems[k]);
                     }
         }
+        if (found < 0) found = foundThrough;
         if (found < 0) return false;
         vertex = found;
         at = Body.RootAt + Vector3.Transform(posed[found] * size, Body.RootTurn);
