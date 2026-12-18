@@ -116,7 +116,22 @@ public sealed unsafe class SpotEditor(Configuration config, BodyRegistry registr
         var hint = $"Click your {Names[(int)spot]} on your own character (Esc: cancel)";
         draw.AddText(mouse + new Vector2(19, 9), 0xE0000000, hint);
         draw.AddText(mouse + new Vector2(18, 8), 0xFFFFFFFF, hint);
-        if (ImGui.GetIO().WantCaptureMouse) return;
+        // A see-through window over the whole screen while it's picked, as the aimed cum has: a click on the game itself
+        // doesn't reach here (the dot showed and the click did nothing), and this way it isn't the game's too. Over
+        // another window (the settings) it isn't hovered, so nothing is picked through one.
+        var viewport = ImGuiHelpers.MainViewport;
+        ImGui.SetNextWindowPos(viewport.Pos);
+        ImGui.SetNextWindowSize(viewport.Size);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+        var overlay = ImGui.Begin("##PoseKitSpotOverlay", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoMove |
+            ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.NoNav);
+        // Behind every other window: a new window starts in front, and the settings must stay in reach.
+        ImGuiP.BringWindowToDisplayBack(ImGuiP.GetCurrentWindow());
+        var onIt = overlay && ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
+        var pressed = onIt && ImGui.IsMouseClicked(ImGuiMouseButton.Left);
+        ImGui.End();
+        ImGui.PopStyleVar();
+        if (!onIt) return;
         if (!body.Read(BodySpots.BoneOf(spot), out var boneAt, out var boneTurn) || !DpsState.CameraPosition(out var camera)) return;
         if ((SkinUnder(body, mouse, camera) ?? (spot == Spot.Mouth ? FaceUnder(body, mouse, boneAt) : null)) is not { } hit) return;
         var scale = ImGuiHelpers.GlobalScale;
@@ -125,7 +140,7 @@ public sealed unsafe class SpotEditor(Configuration config, BodyRegistry registr
             draw.AddCircleFilled(dot, 5 * scale, 0xE0FFFFFF);
             draw.AddCircle(dot, 5 * scale, 0xC0000000, 16, 1.5f);
         }
-        if (!ImGui.IsMouseClicked(ImGuiMouseButton.Left)) return;
+        if (!pressed) return;
         // Kept against its bone: the place, and the way in (into the skin there).
         var undo = Quaternion.Inverse(boneTurn);
         var hole = (Own(spot) ?? BodySpots.Default(spot)).Clone();

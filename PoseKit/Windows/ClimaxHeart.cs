@@ -42,6 +42,8 @@ public sealed class ClimaxHeart(Plugin plugin)
         Aiming = true;
     }
 
+    private bool dirtyShown;
+
     /// Every frame, from <see cref="Plugin.DrawInterface"/>.
     public void Draw()
     {
@@ -83,8 +85,15 @@ public sealed class ClimaxHeart(Plugin plugin)
         var windowSize = new Vector2(pad * 2 + heart * 0.2f);
         ImGui.SetNextWindowPos(view.Pos + at + new Vector2(heart / 2) - windowSize / 2, ImGuiCond.Always);
         ImGui.SetNextWindowSize(windowSize, ImGuiCond.Always);
-        const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings |
+        var flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings |
             ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
+        // The window is a square far larger than the heart, with nothing drawn in most of it. It takes the mouse only on
+        // the heart itself, and round it while the little buttons are out: left as it was, it swallowed every click on
+        // the game (and on the spot editor) in that square, all the time now that the heart shows while paired.
+        var fromHeart = Vector2.Distance(ImGui.GetMousePos(), view.Pos + at + new Vector2(heart / 2));
+        var dragging = dragged || ImGui.IsMouseDown(ImGuiMouseButton.Left) && fromHeart < heart * 0.5f;
+        if (!dragging && fromHeart > heart * 0.5f && !((armed || open > 0.05f || dirtyShown) && fromHeart < pad + small))
+            flags |= ImGuiWindowFlags.NoInputs;
         using var padding = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         using var border = ImRaii.PushStyle(ImGuiStyleVar.WindowBorderSize, 0f);
         var alpha = Math.Clamp(config.HeartOpacity, 0.1f, 1f);
@@ -133,13 +142,16 @@ public sealed class ClimaxHeart(Plugin plugin)
                 Pill(ImGui.GetForegroundDrawList(), centre + new Vector2(0, heart * 0.5f + 14f * scale), climax.SequenceOn ? climax.PartName : cooling ? "Wait" : inDps ? "Climax" : "Cum", scale, !cooling);
 
             var dirty = climax.Dirty;
+            dirtyShown = dirty;
             var penis = climax.HasPenis(me);
             var fluids = plugin.Fluids;
             var pussy = !penis && fluids.HasPussy(me);
             var filled = fluids.CanPushOut;
-            Span<Vector2> corners = [new(-1, -1), new(1, -1), new(-1, 1), new(1, 1)];
-            for (var b = 0; b < 4; b++)
+            // The fifth out to the side: the corners' own second buttons open over the top and the bottom.
+            Span<Vector2> corners = [new(-1, -1), new(1, -1), new(-1, 1), new(1, 1), new(MathF.Sqrt(2f), 0)];
+            for (var b = 0; b < 5; b++)
             {
+                if (b == 4 && !config.DpsOn) continue;
                 // Cum: only with something to come out of. Idle: Cum and Clean up only, and Push out while full.
                 if (b == 0 && !penis && !pussy) continue;
                 if (idle && (b == 1 || (b == 3 && !filled))) continue;
@@ -149,12 +161,14 @@ public sealed class ClimaxHeart(Plugin plugin)
                 var ease = shown * shown * (3 - 2 * shown);
                 var spot = centre + corners[b] * reach / MathF.Sqrt(2f) * ease * 1.25f;
                 var usable = b == 2 ? dirty : b != 3 || filled;
+                var dpsNow = b == 4 && inDps;
                 var (icon, label) = b switch
                 {
                     0 => (FontAwesomeIcon.Tint, pussy ? "Squirt" : "Cum"),
                     1 => (FontAwesomeIcon.Cog, "Settings"),
                     2 => (FontAwesomeIcon.Broom, "Clean up"),
-                    _ => (FontAwesomeIcon.Water, "Push out"),
+                    3 => (FontAwesomeIcon.Water, "Push out"),
+                    _ => (FontAwesomeIcon.SlidersH, dpsNow && plugin.Dps.Words is { Length: > 0 } words ? $"DPS: {words}" : "DPS"),
                 };
                 ImGui.SetCursorScreenPos(spot - new Vector2(small / 2));
                 ImGui.InvisibleButton($"##PoseKitHeartButton{b}", new Vector2(small));
@@ -170,7 +184,8 @@ public sealed class ClimaxHeart(Plugin plugin)
                         case 0: climax.ComeAlone(); break;
                         case 1: plugin.ToggleConfigUi(); break;
                         case 2: climax.CleanUp(); break;
-                        default: fluids.PushOut(); break;
+                        case 3: fluids.PushOut(); break;
+                        default: plugin.ToggleDps(); break;
                     }
                 if (b == 2) Beside(draw, ref allOpen, ref allOver, ref allKeep, over, ease, spot, new Vector2(small * 1.02f, small * 0.62f), small, scale, alpha, FontAwesomeIcon.Broom,
                     "Clean all", climax.AnyCum, false, climax.CleanAll, now, dt);
