@@ -159,6 +159,8 @@ public sealed unsafe class StandIn
     {
         pose = null;
         if (!Ready || Index == ushort.MaxValue) return false;
+        // Not begun, so folded away and hidden like any stand-in nobody draws with.
+        if (Environment.TickCount64 < heldUntil) return false;
         var manager = ClientObjectManager.Instance();
         if (manager == null || (nint)manager->GetObjectByIndex(Index) != Address) return false;
         var obj = (GameObject*)Address;
@@ -255,6 +257,7 @@ public sealed unsafe class StandIn
             var b = Bones.At(pose, bone[k]);
             if (b != null) *b = want[k];
         }
+        wrote = (nint)pose;
         pose = null;
         ended++;
         if ((oddFar > 4f || oddStep > 0.8f || oddGrow > 12f) && Environment.TickCount64 - oddAt > 1500)
@@ -273,6 +276,52 @@ public sealed unsafe class StandIn
 
     private int ended;
     private bool probed;
+
+    /// The guard against whatever else moves a stand-in's bones once they're written (Customize+ scaling it as the
+    /// player's copy did; any plugin posing the 200+ slots could): every rope ring and blob is then drawn away from
+    /// where it was put, as lines metres long. Nothing can be put right after the frame is drawn, so the stand-in is
+    /// left out for a while instead, longer each time it happens again: no fluid rather than lines.
+    private nint wrote;
+    private long heldUntil;
+    private int meddledTimes, cleanFrames;
+    /// Set on the render thread, taken by <see cref="StandIns.Tick"/>: what to say about it.
+    internal volatile string? Meddled;
+
+    /// Render thread, after the frame it was begun in is drawn: whether its bones are still as written.
+    internal void Check()
+    {
+        if (wrote == 0 || Address == 0) return;
+        var p = Bones.Pose((GameObject*)Address, out var skeleton);
+        // Another pose than the one written (a redraw in between) says nothing either way.
+        if (p == null || skeleton == null || (nint)p != wrote || BonesFound < bone.Length) return;
+        var changed = 0;
+        var worst = "";
+        var worstBy = 0f;
+        for (var k = 0; k < Shape.Bones; k++)
+        {
+            if (bone[k] < 0 || bone[k] >= p->ModelPose.Length) continue;
+            var now = p->ModelPose[bone[k]];
+            var far = Vector3.Distance(Bones.Translation(now), Bones.Translation(want[k])) * standScale;
+            var size = Bones.Scale(want[k]).Length();
+            var grown = Vector3.Distance(Bones.Scale(now), Bones.Scale(want[k])) / MathF.Max(size, 1e-6f);
+            // A folded bone is 0.0001 of its size: only where it sits matters for one of those.
+            var by = MathF.Max(far / 0.002f, put[k] ? grown / 0.05f : 0f);
+            if (!(by > 1f) && float.IsFinite(by)) continue;
+            changed++;
+            if (by > worstBy || !float.IsFinite(by)) (worstBy, worst) = (by, $"{StandIns.BoneNames[k]} moved {far * 1000:0.#} mm, resized {grown * 100:0}%");
+        }
+        if (changed == 0)
+        {
+            // A long clean spell forgives: the next time starts short again.
+            if (++cleanFrames > 3600) meddledTimes = 0;
+            return;
+        }
+        cleanFrames = 0;
+        meddledTimes++;
+        heldUntil = Environment.TickCount64 + (meddledTimes <= 1 ? 1500 : meddledTimes == 2 ? 10_000 : 60_000);
+        Hide();
+        Meddled = $"{changed} of {Shape.Bones} bones changed after they were written (worst: {worst}); left out for {(heldUntil - Environment.TickCount64) / 1000.0:0.#} s";
+    }
 
     /// Once, a little after it's first drawn with: what the game left of the bones written this frame once it had drawn
     /// it, into the log (which bones it moved, which exist in another partial skeleton, which rest scaled).
@@ -325,6 +374,7 @@ public sealed unsafe class StandIn
         skeletonSeen = 0;
         shownSolid = -1f;
         pose = null;
+        wrote = 0;
     }
 }
 
@@ -506,7 +556,11 @@ public sealed unsafe class StandIns : IBoneWriter, IDisposable
     {
         lock (gate)
             foreach (var s in all.Values)
-                if (s.Drawn && s.BegunFrame == Frame - 1) s.Probe();
+                if (s.Drawn && s.BegunFrame == Frame - 1)
+                {
+                    s.Probe();
+                    s.Check();
+                }
     }
 
     // ---------------------------------------------------------------- the framework thread
@@ -572,6 +626,8 @@ public sealed unsafe class StandIns : IBoneWriter, IDisposable
     }
 
     /// Makes what's asked for, draws it, lets go of what nobody asked for lately; everything on a zone change or logout.
+    private bool meddlingSaid;
+
     public void Tick()
     {
         StandIn[] list;
@@ -599,6 +655,21 @@ public sealed unsafe class StandIns : IBoneWriter, IDisposable
             {
                 if (now >= failedUntil && !Create(s)) failedUntil = now + 10_000;
                 continue;
+            }
+            if (s.Meddled is { } what)
+            {
+                s.Meddled = null;
+                Plugin.Log.Warning($"[body] stand-in {s.Key}: {what}");
+                // Customize+ is the one known to do this, and may have taken it for the player's copy again.
+                var com = ClientObjectManager.Instance();
+                var obj = com != null ? com->GetObjectByIndex(s.Index) : null;
+                if (obj != null && (nint)obj == s.Address) NotThePlayers(obj->ObjectIndex);
+                if (!meddlingSaid)
+                {
+                    meddlingSaid = true;
+                    Plugin.ChatGui.PrintError("[PoseKit] Another plugin is moving the bones of PoseKit's hidden fluid characters, which draws fluids as long lines. " +
+                                              "PoseKit hides the fluid while that happens. If you use Customize+, check that it's up to date.");
+                }
             }
             Advance(s);
         }

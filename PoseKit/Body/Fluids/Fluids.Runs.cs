@@ -99,7 +99,7 @@ public sealed unsafe partial class Fluids
     private const float SeenWithin = 8f;
     private static readonly Vector3 SquirtColour = new(0.86f, 0.91f, 0.96f), MilkColour = new(1f, 1f, 0.97f);
     /// The game's fade on each model: the higher the more see-through as it turns out, so milk low and squirt high.
-    private const float SquirtFade = 0.75f, MilkFade = 0.15f;
+    private const float SquirtFade = 0.55f, MilkFade = 0.15f;
 
     private bool Taking(nint who, Spot spot)
     {

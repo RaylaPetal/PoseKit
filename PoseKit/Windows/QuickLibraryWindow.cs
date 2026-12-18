@@ -235,7 +235,7 @@ public sealed class QuickLibraryWindow : Window, IDisposable
     }
 
     /// The Favorites section (every starred animation playable here), then the mods, each listing its
-    /// animations. Everything starts collapsed; a search opens what matches.
+    /// animations. Everything starts collapsed; a search opens what matches once it's narrow enough.
     private bool DrawTree(ILibraryContext context, LibraryTypeFilter filter)
     {
         var tree = view.GetTree(plugin.LibraryIndex, plugin.LibraryIndexVersion, plugin.PairingTags.Version, plugin.Configuration, context, search, filter);
@@ -294,19 +294,27 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         ImGui.PopID();
     }
 
+    /// A search opens the mods and their animations only once it has narrowed to this few, so a first letter
+    /// doesn't unfold the whole library.
+    private const int SearchOpensUpTo = 6;
+
     private void DrawMods(List<LibraryView.ModBlock> mods, Guid? collectionId, string? expandReason, string section)
     {
+        // Not the search text: what the player closed stays closed while they keep typing.
+        var searching = expandReason != null ? "search" : null;
+        var modReason = mods.Count <= SearchOpensUpTo ? searching : null;
+        var animationReason = mods.Sum(mod => mod.Animations.Count) <= SearchOpensUpTo ? searching : null;
         foreach (var mod in mods)
         {
-            PoseKitUi.OpenOnce($"library|{section}|mod|{mod.Mod.ModDirectory}", expandReason);
+            PoseKitUi.OpenOnce($"library|{section}|mod|{mod.Mod.ModDirectory}", modReason);
             var open = ImGui.CollapsingHeader($"{mod.Mod.ModName}  ({mod.Animations.Count})##PoseKitLibraryMod{mod.Mod.ModDirectory}");
             ShareMenu.ContextMenu(plugin, mod.Mod);
             if (!open) continue;
 
             ImGui.PushID(mod.Mod.ModDirectory);
-            DrawModSettings(mod, collectionId, expandReason, section);
+            DrawModSettings(mod, collectionId, null, section);
             foreach (var animation in mod.Animations)
-                DrawAnimation(animation, mod.Mod, collectionId, expandReason, section);
+                DrawAnimation(animation, mod.Mod, collectionId, animationReason, section);
             ImGui.PopID();
         }
     }

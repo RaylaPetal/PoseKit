@@ -153,8 +153,9 @@ public sealed class ClimaxService : IDisposable
             FromHeart = false;
         }
         aloneBeats.Add((me, Now, 0));
+        // With or without a DPS: two paired players just standing see each other's cum too.
         var partner = dps.PartnerActor;
-        if (!InDps || partner == 0) return true;
+        if (partner == 0) return true;
         if (aimed)
         {
             // On the sender (1), on the receiver (2), or a spot in the world (0).
@@ -207,7 +208,7 @@ public sealed class ClimaxService : IDisposable
     private void PartnerAlone(string[] args)
     {
         var partner = dps.PartnerActor;
-        if (!Available || !InDps || partner == 0 || BodyRegistry.DrawnLalafell(partner) || args.Length < 2) return;
+        if (!Available || partner == 0 || BodyRegistry.DrawnLalafell(partner) || args.Length < 2) return;
         if (!int.TryParse(args[0], out var shaftWay) || shaftWay is < 0 or > 2) return;
         FromHeart = true;
         try

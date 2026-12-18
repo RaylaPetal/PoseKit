@@ -187,6 +187,9 @@ public sealed unsafe partial class Fluids : IStageGuest
                 taker.FillNext[hole] = now + 1.5;
                 if (hole == 1 && SetOf(taker.Actor).BellyFills && !BodyRegistry.DrawnLalafell(taker.Actor))
                     taker.BellyWant = MathF.Min(1f, taker.BellyWant + FluidMath.BellyEach);
+                // PoseKit's own: what was come in shows on the skin too, leaking out round the opening and running down
+                // from it over the next seconds. (S&G leaves the skin clean: only the drips and the pull-out mess.)
+                for (var k = 0; k < 3; k++) leaks.Add((taker.Actor, actor, hole, now + 1.5 + 2.5 * k + Next()));
             }
         });
     }
@@ -226,6 +229,7 @@ public sealed unsafe partial class Fluids : IStageGuest
                 case 4 or 5 or 6: StartString(actor, what - 4); break;
                 case 7 or 8: p.Filled[what - 7] = true; StartFlood(p, what - 7, now); break;
                 case 9:
+                    for (var k = 0; k < 3; k++) leaks.Add((actor, actor, 1, now + 1.5 + 2.5 * k + Next()));
                     p.Filled[1] = true;
                     p.FillUntil[1] = now + FluidMath.FillDripsFor;
                     p.FillNext[1] = now + 1.5;
@@ -239,6 +243,26 @@ public sealed unsafe partial class Fluids : IStageGuest
                     break;
             }
         });
+    }
+
+    private readonly List<(nint On, nint From, int Hole, double At)> leaks = [];
+
+    /// Each leak that's due: a splat on the skin right at the opening and a run down from it.
+    private void StepLeaks(double now)
+    {
+        for (var i = leaks.Count - 1; i >= 0; i--)
+        {
+            var (on, from, hole, at) = leaks[i];
+            if (now < at) continue;
+            leaks.RemoveAt(i);
+            if (!stage.Alive(on) || !Hole(on, hole, out var opening, out var way)) continue;
+            var outward = Bones.SafeNormal(-way, -Vector3.UnitY);
+            // The skin beside the opening, a little to one side and below, so three leaks aren't one on top of another.
+            var beside = Bones.SafeNormal(Vector3.Cross(outward, Vector3.UnitY), Vector3.UnitX) * ((Next() - 0.5f) * 0.02f) - Vector3.UnitY * (0.004f + 0.012f * Next());
+            if (!stage.HitSkin(on, opening + beside + outward * 0.04f, opening + beside - outward * 0.02f, 0.03f, out var vertex, out _, out _)) continue;
+            stage.Cum.KeepRunOnSkin(stage, stage.Alive(from) ? from : on, on, vertex, 3 + random.Next(5), 0.7f + 0.4f * Next(), now);
+        }
+        if (leaks.Count > 32) leaks.Clear();
     }
 
     private nint coverActor;
@@ -352,6 +376,7 @@ public sealed unsafe partial class Fluids : IStageGuest
     {
         while (asked.TryDequeue(out var ask)) ask(now);
         StepCover(now);
+        StepLeaks(now);
         if (!config.CumOn)
         {
             Forget();
@@ -373,7 +398,7 @@ public sealed unsafe partial class Fluids : IStageGuest
         if (pullHole >= 0) StepPullRope(now);
         StepFlood(now);
         going |= StepPools(now);
-        busy = going || DripBusy || StringOn || pullHole >= 0 || floodHole >= 0 || floodWaiting.Count > 0;
+        busy = going || leaks.Count > 0 || DripBusy || StringOn || pullHole >= 0 || floodHole >= 0 || floodWaiting.Count > 0;
     }
 
     /// Everything that's out now gone (a zone change, show cum off); what's kept on the floor is the cum's to clear.

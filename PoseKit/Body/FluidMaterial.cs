@@ -24,7 +24,7 @@ public static class FluidMaterial
     public sealed record Kind(string Name, float Glow, float Rough, byte Alpha, float Thin)
     {
         /// Thick and glossy, a little see-through.
-        public static readonly Kind Cum = new("cum", 0.12f, 0.10f, 200, 0.8f);
+        public static readonly Kind Cum = new("cum", 0.06f, 0.10f, 200, 0.8f);
         /// Clear water: all but see-through, a sharp shine, hardly any colour of its own.
         public static readonly Kind Squirt = new("squirt", 0.015f, 0.03f, 105, 0.9f);
         /// Thin white: solid enough to show as fine streams, a soft shine.
