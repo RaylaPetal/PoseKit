@@ -113,6 +113,7 @@ public sealed class Plugin : IDalamudPlugin
     /// How far down each character is crouched for a DPS (S&amp;G's crouch, Body/Dps/BodyCrouch.cs).
     public Body.Dps.BodyCrouch BodyCrouch { get; } = new();
     public Body.Dps.Oral Oral { get; init; }
+    public Body.Climax.LickClean LickClean { get; init; }
     /// The hands on shafts each frame, from the hands writer to the soft penis (Body/Dps/ShaftTouches.cs).
     public Body.Dps.ShaftTouches ShaftTouches { get; } = new();
     /// The hands' and torsos' skin for the DPS hands (Body/Dps/HandSkin.cs).
@@ -270,6 +271,9 @@ public sealed class Plugin : IDalamudPlugin
             actor => Dps.Fingered(actor), (actor, spot) => Dps.HoleOf(actor, spot), () => Reactions, BodySync);
         BodyPipeline.Register(Body.BodySlot.Hands, DpsHands);
         BodyPipeline.Register(Body.BodySlot.OralTits, Oral);
+        // After the oral, before the crouch: its lean has the legs this frame.
+        LickClean = new Body.Climax.LickClean(BodyCrouch, DpsState, Dps, Oral, () => Reactions!, () => CumStage!, BodySync);
+        BodyPipeline.Register(Body.BodySlot.OralTits, LickClean);
         BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch);
         BodyPipeline.Register(Body.BodySlot.OralTits, new Body.Dps.TitsStroke(DpsState));
         BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch.AfterLeans);
@@ -534,6 +538,7 @@ public sealed class Plugin : IDalamudPlugin
 #endif
         Reactions.Tick();
         Climax.Tick();
+        LickClean.Tick(BodyPipeline);
         BodyClimax.Tick(BodyPipeline);
         CumEyes.Tick(BodyPipeline);
         {

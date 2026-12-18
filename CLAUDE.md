@@ -191,7 +191,8 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   the hips, the bend to reach. `HandSkin` gives it the hand and torso skin. Its `Follow` writer must stay first in the
   MouthHoles slot (the hand put back on hips that moved). Each hand's `HandSet` travels as profile keys `hl hr`; `ArmSet`
   is this screen's own. Customize+'s turns on the reaching arm are undone as S&G does (`Body.LocalChange`,
-  `CancelAfterUs`). PoseKit's own: in a mouth DPS with no animation (`Mode` Normal), its `Help` writer (second in the
+  `CancelAfterUs`). A hand out of reach brings the legs down and bends the back (`DpsHands.Legs.cs`, S&G's HandsLegs;
+  `HandsCrouch`, profile key `gc`, on by default and only with no animation). PoseKit's own: in a mouth DPS with no animation (`Mode` Normal), its `Help` writer (second in the
   MouthHoles slot, after the kneel and lean) holds the shaft's base and rests the other hand on a thigh (`OralHands`). It notes `ShaftTouches`, `DpsState.NoteHand` and `BodyReactions.FingerNote`. `TitsStroke` is still a
   stand-in, and there's no second hand or hand on oneself (`DpsSessions.TwoHands`).
 - Whose settings: `DpsSessions.WhoseOf` (`BodyWhose`). A partner who sent no profile gets S&G's answer per setting, not the
@@ -227,6 +228,10 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   reuses it. Style and tip travel as profile keys `cs ct`. `Windows/ClimaxBar.cs` draws the climax bar, the aimed
   cum's click (`SkinPick`, shared with `SpotEditor`) and the tip marker; with "Hide with UI" off, `Plugin.ApplyUiHide` stops
   Dalamud hiding the plugin and `DrawInterface` hides everything but the bar itself.
+- `LickClean` (lick-clean, PoseKit's own): the bar's "Lick clean" while the partner has cum on their skin; a spot picked on them
+  (`ClimaxBar.BeginLick`), the kiss lean to it with a lick's nod (a writer in OralTits right after `Oral`), and
+  `Cum.CleanNear` round the spot. Events `lk <spot> <normal>`, `lkc` (the mouth is there: clean), `lkx` (couldn't reach).
+  In an emote or a DPS there's no lean, the cum just goes.
 - `Fluids/` (fluids): `Fluids` (+ `.Runs` squirt and milk, `.Drips` with the puddles, `.Strings` with hole use and the
   pull-out rope, `.Flood`) is the cum stage's guest (`IStageGuest`: stepped right after the cum, same bodies read), for the
   two in the pairing; requests from other threads wait in its queue. Pure rules in `FluidMath`, settings in `FluidSet`/

@@ -77,6 +77,7 @@ public sealed partial class Cum
     private readonly Dictionary<string, double> keptSince = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<nint> cleanBodies = new();
     private readonly ConcurrentQueue<(Vector3 At, float Within)> cleanFloors = new();
+    private readonly ConcurrentQueue<(nint Actor, Vector3 At, float Within)> cleanNear = new();
     private volatile bool clearAsked;
     private bool cumWasOn = true;
     private volatile int keptCount;
@@ -95,6 +96,12 @@ public sealed partial class Cum
     public void CleanBody(nint actor)
     {
         if (actor != 0) cleanBodies.Enqueue(actor);
+    }
+
+    /// The cum on one body gone within so far of a spot on it (world): licked off. Any thread.
+    public void CleanNear(nint actor, Vector3 at, float within)
+    {
+        if (actor != 0 && cleanNear.Count < 64) cleanNear.Enqueue((actor, at, within));
     }
 
     /// The floor wiped within so far of a spot (the sweep). Any thread.
@@ -357,12 +364,37 @@ public sealed partial class Cum
             keptOrder.Clear();
             while (cleanBodies.TryDequeue(out _)) { }
             while (cleanFloors.TryDequeue(out _)) { }
+            while (cleanNear.TryDequeue(out _)) { }
         }
         while (cleanBodies.TryDequeue(out var actor))
         {
             var theirs = $"b{world.OwnerOf(actor)}";
             if (keptGroups.Remove(theirs)) keptOrder.RemoveAll(e => e.Group == theirs);
             ForgetOn(actor);
+        }
+        while (cleanNear.TryDequeue(out var near))
+        {
+            var theirs = $"b{world.OwnerOf(near.Actor)}";
+            for (var i = keptOrder.Count - 1; i >= 0; i--)
+            {
+                var (g, it) = keptOrder[i];
+                if (g != theirs) continue;
+                var gone = false;
+                if (it is KeptBlob b) gone = b.OnSkin && world.SkinSpot(near.Actor, b.Vertex, b.Around, out var at, out _, out _) && Vector3.Distance(at, near.At) <= near.Within;
+                else if (it is KeptRope r)
+                    foreach (var point in r.P)
+                    {
+                        if (point == null) continue;
+                        var at = point.At;
+                        if (point.Vertex >= 0 && !world.SkinSpot(near.Actor, point.Vertex, point.Around, out at, out _, out _)) continue;
+                        if (Vector3.Distance(at, near.At) > near.Within) continue;
+                        gone = true;
+                        break;
+                    }
+                if (gone) RemoveKeptAt(i);
+            }
+            foreach (var p in pieces)
+                if (p.OnActor == near.Actor && p.Stage is 4 or 5 or 6 && Vector3.Distance(p.At, near.At) <= near.Within) Free(p);
         }
         while (cleanFloors.TryDequeue(out var floor))
         {

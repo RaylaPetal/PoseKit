@@ -36,10 +36,20 @@ public sealed class ClimaxBar(Plugin plugin)
     public void ShowTip() => showTip = true;
 
     /// The More menu's Aimed cum (or its key): click where it's to go, then this player comes.
+    /// Lick clean: click the spot on the partner, then this player licks the cum off there.
+    public void BeginLick()
+    {
+        if (!plugin.Climax.Available || !plugin.LickClean.Offered || plugin.LickClean.Going) return;
+        Aiming = licking = true;
+    }
+
+    private bool licking;
+
     public void BeginAim()
     {
         var me = Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
         if (!plugin.Climax.Available || !plugin.Climax.HasPenis(me) || plugin.Climax.Coming(me)) return;
+        licking = false;
         Aiming = true;
     }
 
@@ -61,7 +71,7 @@ public sealed class ClimaxBar(Plugin plugin)
         // Paired is enough: two players just standing together have the bar. Also while there's something to clean off
         // or push out: those must stay in reach after the DPS.
         var going = inDps || climax.SequenceOn || climax.Coming(me) || plugin.PairingState.Active;
-        if (!plugin.Configuration.ClimaxHeart || !(going || climax.Dirty || plugin.Fluids.CanPushOut)) return;
+        if (!plugin.Configuration.ClimaxHeart || !(going || climax.Dirty || plugin.Fluids.CanPushOut || plugin.LickClean.Offered)) return;
         Bar(me, inDps);
     }
 
@@ -154,6 +164,16 @@ public sealed class ClimaxBar(Plugin plugin)
             }
 
             ImGui.SameLine();
+            // Only while there's cum on the partner to lick off.
+            if (plugin.LickClean.Offered)
+            {
+                using (ImRaii.Disabled(plugin.LickClean.Going || coming))
+                {
+                    if (ImGui.Button("Lick clean##PoseKitBarLick")) BeginLick();
+                }
+                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Click a spot on your partner and lick the cum off there.");
+                ImGui.SameLine();
+            }
             using (ImRaii.Disabled(!climax.Dirty))
             {
                 if (ImGui.Button("Clean up##PoseKitBarClean")) climax.CleanUp();
@@ -184,13 +204,13 @@ public sealed class ClimaxBar(Plugin plugin)
         var climax = plugin.Climax;
         if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ImGui.IsMouseClicked(ImGuiMouseButton.Right) || climax.Coming(me))
         {
-            Aiming = false;
+            Aiming = licking = false;
             return;
         }
         var scale = ImGuiHelpers.GlobalScale;
         var draw = ImGui.GetForegroundDrawList();
         var mouse = ImGui.GetMousePos();
-        const string hint = "Click where to aim (Esc: cancel)";
+        var hint = licking ? "Click the cum on your partner (Esc: cancel)" : "Click where to aim (Esc: cancel)";
         draw.AddText(mouse + new Vector2(19, 9), 0xE0000000, hint);
         draw.AddText(mouse + new Vector2(18, 8), 0xFFFFFFFF, hint);
         draw.AddCircle(mouse, 9 * scale, 0xFFFFFFFF, 24, 1.5f);
@@ -214,22 +234,24 @@ public sealed class ClimaxBar(Plugin plugin)
         var found = false;
         var hit = Vector3.Zero;
         var local = Vector3.Zero;
+        var normal = Vector3.UnitZ;
         nint onActor = 0;
         var best = float.MaxValue;
         Span<nint> bodies = [me, plugin.Dps.PartnerActor];
         foreach (var actor in bodies)
         {
-            if (actor == 0 || !DpsState.Alive(actor) || BodyRegistry.DrawnLalafell(actor)) continue;
+            if (actor == 0 || (licking && actor == me) || !DpsState.Alive(actor) || BodyRegistry.DrawnLalafell(actor)) continue;
             plugin.BodyRegistry.Request(actor);
             if (PoseKit.Body.Body.ForReading(actor) is not { } body || Vector3.Distance(body.RootAt, camera) > 12f) continue;
             if (SkinPick.Under(body, plugin.BodyRegistry, skin, mouse, camera, 12f * scale) is not { } under || under.Depth >= best) continue;
             best = under.Depth;
             hit = body.ToWorld(under.Model);
             local = under.Model;
+            normal = under.Normal;
             onActor = actor;
             found = true;
         }
-        if (!found && Plugin.GameGui.ScreenToWorld(mouse, out var floor, 30f))
+        if (!found && !licking && Plugin.GameGui.ScreenToWorld(mouse, out var floor, 30f))
         {
             hit = floor;
             found = true;
@@ -242,6 +264,12 @@ public sealed class ClimaxBar(Plugin plugin)
         }
         if (!pressed) return;
         Aiming = false;
+        if (licking)
+        {
+            licking = false;
+            plugin.LickClean.Start(local, normal);
+            return;
+        }
         climax.ComeAlone(hit, onActor, local);
     }
 

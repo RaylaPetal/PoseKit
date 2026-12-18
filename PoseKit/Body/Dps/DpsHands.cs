@@ -137,6 +137,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         help = new HelpWriter(this);
         dps.DepthChanged += NoteMouth;
         // Each hand's settings are its owner's (S&G's HandStrokeOf(side, SettingsFor(on))).
+        sync.AddProfileKey("gc", () => config.HandsCrouch ? null : "0", value => partnerCrouches = value != "0");
         sync.AddProfileKey("hl", () => Own(0).Write(), value => partnerSet[0] = HandSet.Parse(value));
         sync.AddProfileKey("hr", () => Own(1).Write(), value => partnerSet[1] = HandSet.Parse(value));
     }
@@ -317,6 +318,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     private void PoseSet(BodyFrame frame, Body body, Hold?[] set, float dt, bool bend = true)
     {
         touched.Clear();
+        // Out of the arms' reach: the legs first (crouched, down on the knees), as S&G's HandsLegs.
+        if (bend) HandsLegs(body, set, dt);
         // Fingering out of the arm's reach: bent forward at the lower back to it, before the arms.
         if (bend) ReachBend(body, set, dt);
         // What a hand blends in from and out to: the arm as the body now has it.
