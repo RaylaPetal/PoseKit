@@ -16,7 +16,7 @@ public sealed class LineUpService : IDisposable
     private readonly Plugin plugin;
     private long? pressedAt;
 
-    // A nudge applied but not yet announced, so holding a button saves the alignment once.
+    // A nudge applied but not yet announced, so holding a button announces it once.
     private bool nudging;
 
     public LineUpService(Plugin plugin)
@@ -38,7 +38,7 @@ public sealed class LineUpService : IDisposable
             Refuse("Start a pose or emote first, then line up.");
             return;
         }
-        if (plugin.BoneAlign.ResolvePartner(localPlayer, out var failure) is not { } partner)
+        if (Pairing.PartnerFinder.Resolve(plugin.PairingState, localPlayer, out var failure) is not { } partner)
         {
             Refuse(failure);
             return;

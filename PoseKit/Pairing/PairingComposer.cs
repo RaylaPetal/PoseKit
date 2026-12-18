@@ -22,7 +22,8 @@ public static class PairingComposer
     private const string CoupleCaptureReplyKeyword = "posekitcouplecapturereply";
     private const string CoupleRelayKeyword = "posekitcoupleplay";
     private const string CoupleAnswerKeyword = "posekitcoupleanswer";
-    private const string BoneAlignKeyword = "posekitalign";
+    /// Body profiles and DPS events (see Body/BodySync). Shared with the listener, which hands the rest to BodySync.
+    public const string BodyKeyword = "posekitbody";
     private const string LineUpKeyword = "posekitlineup";
     private const string LoopSyncKeyword = "posekitloopsync";
     private const string RelayCancelKeyword = "posekitcouplecancel";
@@ -68,9 +69,8 @@ public static class PairingComposer
         $"{CoupleRelayKeyword} " +
         $"{ComposeCapturedStateTail(pose, offset, anchor, penumbra, presetName)}";
 
-    /// Signals that this side started a Bone Align, so simultaneous aligns can tie-break.
-    public static string ComposeBoneAlign() =>
-        $"{BoneAlignKeyword}";
+    /// One body line: "p ..." for a profile, "e verb ..." for an event. Older versions ignore it.
+    public static string ComposeBody(string rest) => $"{BodyKeyword} {rest}";
 
     /// Asks the partner's PoseKit to match this side's loop to theirs on their screen. Carries no times: animation time
     /// isn't shared between clients. Older versions ignore it.

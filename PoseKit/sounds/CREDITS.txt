@@ -1,0 +1,29 @@
+PoseKit's recorded body sounds
+
+SFX: OpenNSFW Sound Pack
+Contributors: @SquishSuccubus, @LehornySFX3D, SundayRecords (FreeSound)
+
+Licensed under the Creative Commons Attribution 4.0 International License
+(https://creativecommons.org/licenses/by/4.0/).
+
+Changes made: each take was mixed to mono, resampled to 44.1 kHz, trimmed, faded at the end and encoded as Ogg Vorbis.
+A man's suck or gag is the same take played slower and lower.
+
+impact_0   SquishSuccubus   Plaps / Sticky Plaps / Sticky Plaps Fast
+impact_1   SquishSuccubus   Plaps / [Designed] Thick Plaps
+impact_2   LehornySFX3D     Plaps / Hard - Dry / Normal
+impact_3   SquishSuccubus   Plaps / Riding Plaps / Riding Plaps - Sloppy
+impact_4   SquishSuccubus   Plaps / Riding Plaps / Riding Plaps - Very Soft
+squelch_0  SquishSuccubus   Wet Sounds / Wet Slides / Wet Slides Fast
+suck_0     SquishSuccubus   Oral / One Shots / Salivary Closed Mouth / Hard
+suck_1     SquishSuccubus   Oral / One Shots / Salivary Open Mouth / Soft
+suck_2     SquishSuccubus   Oral / One Shots / Salivary Closed Mouth / Soft
+gag_0      SquishSuccubus   Oral / Gags / Swallow Fast
+gag_1      SquishSuccubus   Oral / Gags / Open Mouth Fast
+gag_2      SquishSuccubus   Oral / Gags / Wet
+gag_3      SquishSuccubus   Oral / Gags / Low
+gag_4      SquishSuccubus   Oral / One Shots / Gaggy Salivary / Regular
+lick_0     SundayRecords    Licking
+stroke_0   SquishSuccubus   Handjob & Rubbing / Handjob / Handjob Fast
+finger_0   SundayRecords    Fingering
+throb_0    LehornySFX3D     Bodily Functions & Noises / Heart Beats & Cock Throbs / Cock Throb / Normal

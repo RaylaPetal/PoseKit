@@ -10,6 +10,23 @@ public class CharacterPoseConfig
     public List<NamedPose> Presets = new();
 }
 
+/// <summary>One hand's settings in a hand DPS as saved (see <see cref="Body.Dps.HandSet"/> for the meanings and ranges).</summary>
+public class HandStrokeSettings
+{
+    public float Speed { get; set; } = 80f;
+    public float Amount { get; set; } = 0.6f;
+    public int From { get; set; }
+    public int Thumb { get; set; }
+    public float Left { get; set; }
+    public float Up { get; set; }
+    public float Thick { get; set; }
+    public float FingerLeft { get; set; }
+    public float FingerHigh { get; set; }
+    public float FingerForward { get; set; }
+
+    public Body.Dps.HandSet ToSet() => new Body.Dps.HandSet(Speed, Amount, From, Thumb, Left, Up, Thick, FingerLeft, FingerHigh, FingerForward).Clamped();
+}
+
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
@@ -38,18 +55,264 @@ public class Configuration : IPluginConfiguration
     /// The bridge is auto-enabled only the first time SimpleHeels is seen, so turning it off sticks.
     public bool HasOfferedSimpleHeelsBridge { get; set; }
 
-    public PoseKit.Bones.BodyPart BoneAlignSelf { get; set; } = PoseKit.Bones.BodyPart.Penis;
-    public PoseKit.Bones.BodyPart BoneAlignPartner { get; set; } = PoseKit.Bones.BodyPart.Vagina;
+    /// DPS (Body/Dps): bending a partner's shaft into a spot. Off: nothing starts, and a partner's start is ignored.
+    public bool DpsOn { get; set; } = true;
 
-    /// Distance short of contact Bone Align stops at, in yalms.
-    public float BoneAlignGap { get; set; } = 0.02f;
+    /// The DPS row's last choice: this player gives (TOP) or takes (BOT) when the bodies and names don't say.
+    public bool DpsRowTop { get; set; } = true;
 
-    /// Align turns this player to face the partner's way first, on the assumption that couple
-    /// animations are authored with both characters facing the same direction.
-    public bool BoneAlignFaceSameWay { get; set; } = true;
+    /// A knot near the shaft's base that holds inside once pushed in (S&amp;G's defaults: off, 4 cm up, 2.5 cm wide).
+    public bool DpsKnot { get; set; }
+    public float DpsKnotAt { get; set; } = 4f;
+    public float DpsKnotGive { get; set; } = 2.5f;
 
-    /// Auto-align remembered animations while paired. Manual aligns are remembered either way.
-    public bool AutoAlignFromMemory { get; set; } = true;
+    /// This player's own pussy, anus and mouth spots (DpsHole.Encode); empty while as they come (Body/SpotEditor).
+    public string DpsSpotPussy { get; set; } = "";
+    public string DpsSpotAnus { get; set; } = "";
+    public string DpsSpotMouth { get; set; } = "";
+
+    /// Off: the penis is always hard. On: it softens when left alone for <see cref="PenisStaysHard"/> minutes.
+    public bool PenisRests { get; set; }
+    public float PenisStaysHard { get; set; } = 5f;
+
+    /// A soft penis swings as a spring as the body moves (otherwise it only hangs).
+    public bool PenisPhysics { get; set; }
+
+    /// The balls hang toward the ground and swing.
+    public bool BallPhysics { get; set; } = true;
+
+    // The rest of the soft penis and the balls (Body/Dps/PenisSoft, S&G's settings and defaults).
+    /// Kept soft always, touched or used or not.
+    public bool PenisPermaSoft { get; set; }
+    /// After coming this many times it goes soft a while; the balls draw in for three minutes.
+    public bool PenisSoftens { get; set; } = true;
+    public int PenisSoftAfterCums { get; set; } = 1;
+    public bool BallsShrink { get; set; } = true;
+    /// Soft: how far it may swing off where it'd point hard (degrees), and where it's moved to (cm out, cm up).
+    public float PenisSwingUp { get; set; } = 40f;
+    public float PenisSwingDown { get; set; } = 120f;
+    public float PenisSwingSides { get; set; } = 35f;
+    public float PenisSoftOut { get; set; }
+    public float PenisSoftUp { get; set; }
+    /// The most a hard shaft bends off a body, base to tip (degrees).
+    public float PenisBendMost { get; set; } = 60f;
+    /// How much of the way to the ground the balls hang (%), the most off where they'd hang (degrees), lower when soft (cm).
+    public float BallDroop { get; set; } = 85f;
+    public float BallDroopMost { get; set; } = 80f;
+    public float BallLower { get; set; } = 0.6f;
+    /// A pussy or anus opens as wide as what's in it is thick, measured on the skin.
+    public bool HolesFit { get; set; } = true;
+
+    /// This player's hands in a hand DPS (Body/Dps/DpsHands, S&amp;G's HandStroke per hand and its defaults); the partner
+    /// sees them as set here.
+    public HandStrokeSettings HandLeft { get; set; } = new();
+    public HandStrokeSettings HandRight { get; set; } = new();
+
+    // The arm of a DPS hand, on this screen (S&amp;G's Tuning window and its defaults): the elbow out to the side, down and
+    // back, turned (degrees), dropped, how fast it eases; kept against the upper body; kept out of both torsos, the arm
+    // taken this thick for it; how much the collarbone helps; the grip's slant (degrees); the palm off the shaft (cm); how
+    // snug the measured shaft is taken; the fingers wrapped till they touch; let go past this much of the arm's reach (%)
+    // or turned this far away (degrees).
+    public float ArmElbowOut { get; set; } = 1f;
+    public float ArmElbowDown { get; set; } = 0.5f;
+    public float ArmElbowBack { get; set; } = 0.35f;
+    public float ArmElbowTurn { get; set; }
+    public float ArmElbowDrop { get; set; } = 0.3f;
+    public float ArmElbowEase { get; set; } = 6f;
+    public bool ArmSteadyElbows { get; set; }
+    public bool ArmAvoidBody { get; set; }
+    public float ArmClearance { get; set; } = 1f;
+    public float ArmShoulderHelp { get; set; } = 0.12f;
+    public float ArmGripTilt { get; set; } = 15f;
+    public float ArmHandDistance { get; set; }
+    public float ArmPenisFit { get; set; } = 1f;
+    public bool ArmWrapFingers { get; set; } = true;
+    public float ArmLetGoPast { get; set; } = 50f;
+    public float ArmFaceAwayAngle { get; set; } = 100f;
+
+    // Climax and cum (Body/Climax, S&amp;G's defaults). The style and the tip are this player's own and sent to the partner;
+    // showing cum at all, the eyes and the heart are this screen's.
+    public bool CumOn { get; set; } = true;
+    public float CumThickness { get; set; } = 1f;
+    public float CumAmount { get; set; } = 2f;
+    public float CumDistanceMin { get; set; } = 0.30f;
+    public float CumDistanceMax { get; set; } = 1.0f;
+    public float CumRopeThickMin { get; set; } = 0.8f;
+    public float CumRopeThickMax { get; set; } = 1.0f;
+    public bool CumDroplets { get; set; } = true;
+    /// Gobs with fingers, thrown-off droplets and uneven ropes; off: smooth blobs and ropes (S&amp;G's CumSplats).
+    public bool CumSplats { get; set; } = true;
+    public float CumSpread { get; set; } = 0.75f;
+    public float CumColorR { get; set; } = 0xD1 / 255f;
+    public float CumColorG { get; set; } = 0xD1 / 255f;
+    public float CumColorB { get; set; } = 0xD1 / 255f;
+    public bool CumEyesClose { get; set; } = true;
+    /// Where the shots come out, moved from the shaft's end (cm) and turned (degrees); the F ones for the flaccid shaft.
+    public float CumTipAlong { get; set; }
+    public float CumTipUp { get; set; } = 0.5f;
+    public float CumTipSide { get; set; }
+    public float CumTipPitch { get; set; }
+    public float CumTipYaw { get; set; }
+    public float CumTipAlongF { get; set; }
+    public float CumTipUpF { get; set; }
+    public float CumTipSideF { get; set; }
+    public float CumTipPitchF { get; set; }
+    public float CumTipYawF { get; set; }
+    // Fluids (S&G's names and defaults).
+    public bool SquirtOnClimax { get; set; } = true;
+    public bool LactateOnClimax { get; set; }
+    public bool MilkDrips { get; set; }
+    public bool MilkDripsDps { get; set; }
+    public bool PussyDrips { get; set; } = true;
+    public bool BellyFills { get; set; } = true;
+    /// How big a full belly is drawn on this screen (1: S&amp;G's 22% forward, which hardly shows).
+    public float BellyFillSize { get; set; } = 2.5f;
+    public float SquirtThickness { get; set; } = 1f;
+    public float MilkThickness { get; set; } = 1f;
+    public float SquirtAim { get; set; }
+    public float SquirtAimSide { get; set; }
+    public float MilkAim { get; set; }
+    public float MilkAimSide { get; set; }
+    public float SquirtPower { get; set; } = 1f;
+    public float MilkPower { get; set; } = 1f;
+    /// Where squirt and milk come out, clicked on the skin ("x,y,z" in the rest pose; empty: the opening, the nipples).
+    public string SquirtSpot { get; set; } = "";
+    public string MilkSpot { get; set; } = "";
+    public bool ClimaxHeart { get; set; } = true;
+    public bool HeartHideWithUi { get; set; } = true;
+    public float HeartOpacity { get; set; } = 0.8f;
+    public float HeartScale { get; set; } = 1.2f;
+    /// Where the heart was left (screen pixels); negative: not placed yet.
+    public float HeartX { get; set; } = -1f;
+    public float HeartY { get; set; } = -1f;
+
+    public Body.Climax.CumStyle CumStyle() => new Body.Climax.CumStyle(CumThickness, CumAmount, CumDistanceMin, CumDistanceMax, CumRopeThickMin, CumRopeThickMax,
+        CumDroplets, CumSpread, new System.Numerics.Vector3(CumColorR, CumColorG, CumColorB), CumSplats).Clamped();
+
+    public Body.Fluids.FluidSet Fluids() => new Body.Fluids.FluidSet(SquirtOnClimax, LactateOnClimax, MilkDrips, MilkDripsDps, PussyDrips, BellyFills,
+        SquirtThickness, MilkThickness, SquirtAim, SquirtAimSide, MilkAim, MilkAimSide, SquirtPower, MilkPower).Clamped();
+
+    public Body.Fluids.FluidSpots FluidSpots() => new(Body.Fluids.FluidSpots.FromSaved(SquirtSpot), Body.Fluids.FluidSpots.FromSaved(MilkSpot));
+
+    public Body.Climax.TipSet CumTip() => new Body.Climax.TipSet(CumTipAlong, CumTipUp, CumTipSide, CumTipPitch, CumTipYaw,
+        CumTipAlongF, CumTipUpF, CumTipSideF, CumTipPitchF, CumTipYawF).Clamped();
+
+    // Body reactions (Body/Reactions, S&amp;G's defaults): each jiggling part on or off, how strong (1 = 100%) and its style
+    // (index into JiggleStyles: Classic, Jello, Soft, Firm, Bouncy, Heavy). Scalars, not S&amp;G's arrays, so a saved file
+    // never comes back with the wrong length.
+    public bool JiggleBreastsOn { get; set; } = true;
+    public float JiggleBreasts { get; set; } = 1f;
+    public int JiggleBreastsStyle { get; set; }
+    public bool JiggleButtOn { get; set; } = true;
+    public float JiggleButt { get; set; } = 1f;
+    public int JiggleButtStyle { get; set; }
+    public bool JiggleThighsOn { get; set; } = true;
+    public float JiggleThighs { get; set; } = 1f;
+    public int JiggleThighsStyle { get; set; }
+
+    /// The belly swells with depth while being entered (off by default; up to 1000%).
+    public bool BellyOn { get; set; }
+    public float Belly { get; set; } = 3f;
+    public int BellyStyle { get; set; }
+    /// Shaft in (m) where the belly starts to swell, and where it's swollen all the way.
+    public float BellyDepthFrom { get; set; } = 0.02f;
+    public float BellyDepthTo { get; set; } = 0.15f;
+
+    /// The whole body takes each impact: hips jolt, upper body rocks.
+    public bool ReactOn { get; set; } = true;
+    public float ReactStrength { get; set; } = 1.5f;
+
+    /// The jaw drops and the lips open round a shaft in the mouth; MouthJaw is degrees, 18 being 100%.
+    public bool MouthOpens { get; set; } = true;
+    public float MouthJaw { get; set; } = 18f;
+
+    /// The throat bulges deep down, from ThroatDepthFrom to ThroatDepthTo of shaft in the mouth (m).
+    public bool ThroatOn { get; set; } = true;
+    public float ThroatStrength { get; set; } = 1f;
+    public float ThroatDepthFrom { get; set; } = 0.07f;
+    public float ThroatDepthTo { get; set; } = 0.13f;
+
+    /// The pussy and anus open round what's in them, and stay open a while after long use or a climax inside.
+    public bool PussyOpens { get; set; } = true;
+    public float PussyStrength { get; set; } = 1f;
+    public bool PussyGapes { get; set; } = true;
+    public bool ButtholeOpens { get; set; } = true;
+    public float ButtholeStrength { get; set; } = 1f;
+    public bool ButtholeGapes { get; set; } = true;
+
+    /// Reactive faces during a DPS, this strong (0 to 1.5).
+    public bool FacesOn { get; set; } = true;
+    public float FaceStrength { get; set; } = 1f;
+
+    /// This player's mouth on a shaft: the head bobs by itself, so many a minute (10 to 120), between two depths (share of
+    /// the shaft, 0.02 to 0.95).
+    public bool OralBob { get; set; } = true;
+    public float OralBobSpeed { get; set; } = 40f;
+    public float OralBobFrom { get; set; } = 0.15f;
+    public float OralBobTo { get; set; } = 0.6f;
+
+    /// This player's mouth on a pussy or anus: the head licks by itself, so many a minute (10 to 150), each so long (m,
+    /// 0.01 to 0.1), the tongue out, the licks this loud (0 to 2).
+    public bool OralLick { get; set; } = true;
+    public float OralLickSpeed { get; set; } = 50f;
+    public float OralLickLength { get; set; } = 0.04f;
+    public bool OralTongue { get; set; } = true;
+    public float OralLickVolume { get; set; } = 1f;
+
+    /// The licking mouth this much further off the pussy and the anus (cm, -20 to 20; under 0 pressed in closer).
+    public float OralLickGap { get; set; }
+    public float OralRimGap { get; set; }
+
+    /// The sounds of a DPS (Body/Sounds), with Slappy & Grabby's settings and defaults: on at all and how loud (0 to 2, on
+    /// top of the game's own volume). The rest are 0 to 2 too, and how far from the camera each is heard (m, this player's
+    /// alone).
+    public bool BodySoundsOn { get; set; } = true;
+    public float BodySoundVolume { get; set; } = 0.75f;
+
+    /// How far from the camera a sound with no distance of its own is heard, and how soon the room muffles one (m, 5 to 35).
+    public float BodySoundDistance { get; set; } = 15f;
+
+    /// The impacts on this player (on, which set, how loud) and whether sounds on them have a room around them.
+    public bool PlapOn { get; set; } = true;
+    public int PlapSound { get; set; }
+    public float PlapBoost { get; set; } = 1f;
+    public bool RoomEcho { get; set; }
+    /// Recorded takes (the OpenNSFW SFX Pack's) where there are any; off, every sound is made in code.
+    public bool RecordedSounds { get; set; } = true;
+    public float PlapFar { get; set; } = 16f;
+
+    /// This player's voice: 0 as the character is, 1 a woman's, 2 a man's, and which of each; how often (0.1 to 2).
+    public bool MoanOn { get; set; }
+    public int MoanGender { get; set; }
+    public int MoanVoice { get; set; }
+    public int MoanVoiceMale { get; set; }
+    public float MoanVolume { get; set; } = 1f;
+    public float MoanRate { get; set; } = 0.5f;
+    public float MoanFar { get; set; } = 13f;
+
+    /// This player's mouth on a shaft.
+    public bool BjSucks { get; set; } = true;
+    public float BjVolume { get; set; } = 1f;
+    public bool BjGags { get; set; } = true;
+    public float BjGagVolume { get; set; } = 1f;
+    public float MouthFar { get; set; } = 10f;
+
+    /// Strokes and wet holes: this player's alone, whoever makes them.
+    public bool SndStrokeOn { get; set; } = true;
+    public float SndStrokeVolume { get; set; } = 0.1f;
+    public float SndStrokeFar { get; set; } = 8f;
+    public bool SndTitsOn { get; set; } = true;
+    public float SndTitsVolume { get; set; } = 0.1f;
+    public float SndTitsFar { get; set; } = 5f;
+    public bool SndSquelchOn { get; set; } = true;
+    public float SndSquelchVolume { get; set; } = 0.3f;
+    public float SndSquelchFar { get; set; } = 3f;
+    public bool SndFingerOn { get; set; } = true;
+    public float SndFingerVolume { get; set; } = 0.1f;
+    public float SndFingerFar { get; set; } = 5f;
+    public bool SndThrobOn { get; set; } = true;
+    public float SndThrobVolume { get; set; } = 0.8f;
+    public float SndThrobFar { get; set; } = 10f;
 
     /// The small on-screen button that opens the quick library.
     public bool ShowLibraryChip { get; set; } = true;

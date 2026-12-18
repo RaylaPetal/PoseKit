@@ -11,7 +11,7 @@ namespace PoseKit.Windows;
 /// A move/rotate gizmo on the character's root, as an alternative to the live-offset sliders.
 ///
 /// The drawn model sits at the actual position plus the draw offset turned by the drawn facing (see
-/// BoneAlignService.Finish), so the gizmo is placed there and a drag is turned back into an offset in
+/// OffsetEngine), so the gizmo is placed there and a drag is turned back into an offset in
 /// that frame. Edits go through ApplyManualOffset, like the sliders.
 ///
 /// The overlay covers the screen but only takes the mouse while it's over a handle (as of the last

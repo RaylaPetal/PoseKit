@@ -65,7 +65,7 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         if (plugin.PoseLock.IsLocked)
             PresetButtonsPanel.DrawUnlockButton(plugin, "PoseKitLibraryUnlock");
 
-        // The main window's gizmo and Bone Align (with its quick turns), so a pose can be adjusted
+        // The main window's gizmo and quick turns, so a pose can be adjusted
         // without opening it.
         if (PoseKitUi.TintedHeader("Adjust##PoseKitLibraryAdjust", PoseKitUi.HeaderAdjust, ImGuiTreeNodeFlags.DefaultOpen))
         {
@@ -80,8 +80,21 @@ public sealed class QuickLibraryWindow : Window, IDisposable
                 if (ImGui.GetCursorPosX() < x) ImGui.SetCursorPosX(x);
                 PairingPanel.DrawOverrideToggle(plugin, overrideLabel);
             }
-            BoneAlignPanel.Draw(plugin, compact: true);
+            PresetButtonsPanel.DrawQuickTurns(plugin);
             ImGui.Spacing();
+        }
+
+        // The way to the DPS window: a play picks the act from the animation's names, and this is where it's put right.
+        if (plugin.Configuration.DpsOn)
+        {
+            var words = plugin.Dps.Words;
+            using (Dalamud.Interface.Utility.Raii.ImRaii.PushColor(ImGuiCol.Button, ImGui.GetColorU32(ImGuiCol.ButtonActive), words.Length > 0))
+            {
+                if (PoseKitUi.WideButton(words.Length > 0 ? $"DPS: {words}##PoseKitLibraryDps" : "DPS##PoseKitLibraryDps")) plugin.ToggleDps();
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(words.Length > 0 ? "A DPS is running. Open its window to switch the spot or stop it."
+                    : "Open the DPS window: pick whose penis and where it goes for the animation you're playing.");
         }
 
         DrawSearchRow();
@@ -484,7 +497,6 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             ImGui.SetTooltip(entry.PairingSource switch
             {
                 PairingSource.Player => "You set this. Click to change it.",
-                PairingSource.Alignment => "From the body parts you aligned on this animation. Click to change it.",
                 PairingSource.ActWords => "Its name states the act. Click to change it.",
                 PairingSource.ReliableWords => "Read from its name. Click to change it.",
                 PairingSource.Author => "Declared by the mod's author. Click to change it.",
@@ -514,15 +526,6 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         }
         else
         {
-            if (plugin.ContactObservations.TryGet(entry.AnimationKey) is { } measured && measured.Suggestion.TagText() is var suggested)
-            {
-                ImGui.TextColored(PoseKitUi.Muted,
-                    $"Measured: {BodyParts.DisplayName(measured.A)} near {BodyParts.DisplayName(measured.B)}");
-                if (ImGui.Selectable($"Use suggested tag: {suggested}"))
-                    plugin.PairingTags.SetPlayerTag(entry, measured.Suggestion);
-                ImGui.Separator();
-            }
-
             foreach (var (label, state) in TagChoices)
             {
                 if (ImGui.Selectable(label, entry.Pairing == state && entry.PairingSource == PairingSource.Player))

@@ -19,7 +19,7 @@ public static class OffsetNudge
     public static int StepsAfter(long heldMs) =>
         heldMs < RepeatDelayMs ? 1 : 2 + (int)((heldMs - RepeatDelayMs) * RepeatsPerSecond / 1000);
 
-    /// The offset's position already lives in the drawn facing's frame (see BoneAlignService.Finish), so a move is added as
+    /// The offset's position already lives in the drawn facing's frame (see OffsetEngine), so a move is added as
     /// it is. A turn changes that frame, so the position is turned back by as much and the player turns on the spot.
     /// The rotation is kept in one turn, as the slider does.
     /// <param name="gameOffset">The part of the draw offset that is the game's own, which turns along.</param>

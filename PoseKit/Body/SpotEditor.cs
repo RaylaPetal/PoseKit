@@ -1,0 +1,203 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
+using FFXIVClientStructs.FFXIV.Client.Game.Character;
+using PoseKit.Body.Dps;
+using PoseKit.Body.Reading;
+
+namespace PoseKit.Body;
+
+/// <summary>
+/// This player's own pussy, anus and mouth spots and setting them up, as Slappy &amp; Grabby does (its Configure Holes and
+/// UpdateDpsPick): a click on the skin of the own character puts the opening and the way in there, kept against the spot's
+/// bone; sliders nudge the rest. Only these three can be set; hands and breasts are found on the body.
+/// </summary>
+/// <remarks>Adapted from Slappy &amp; Grabby (GPL-3.0, see THIRD-PARTY-NOTICES.md).</remarks>
+public sealed unsafe class SpotEditor(Configuration config, BodyRegistry registry)
+{
+    /// The spots a player can set up.
+    public const int Count = 3;
+
+    private static readonly uint[] Colours = [0xFFB080FF, 0xFF60C0FF, 0xFFFFC060];
+    private static readonly string[] Names = ["pussy", "anus", "mouth"];
+
+    private readonly DpsHole?[] own = new DpsHole?[Count];
+    private readonly string[] read = ["", "", ""];
+    private readonly List<(Vector3 Model, Vector3 Normal, ZoneKind Kind)> skin = [];
+    private nint fadedActor;
+    private int showMask;
+
+    /// The spot waiting for a click, or -1.
+    public int Picking { get; set; } = -1;
+
+    /// How solid this player's character is drawn while spots are being set up, on this screen only (S&amp;G: 30% see-through).
+    public float Solid { get; set; } = 0.7f;
+
+    /// This player's spot as set, or null while it's as it comes. The same instance until it changes.
+    public DpsHole? Own(Spot spot)
+    {
+        var i = (int)spot;
+        if (i is < 0 or >= Count) return null;
+        var text = Saved(i);
+        if (text == read[i]) return own[i];
+        read[i] = text;
+        return own[i] = text.Length > 0 ? DpsHole.Decode(text) : null;
+    }
+
+    /// Keeps a spot as set; one the same as it comes is kept as "not set", so it isn't sent either.
+    public void Set(Spot spot, DpsHole hole)
+    {
+        var text = hole.SameAs(BodySpots.Default(spot)) ? "" : hole.Encode();
+        switch (spot)
+        {
+            case Spot.Pussy: config.DpsSpotPussy = text; break;
+            case Spot.Anus: config.DpsSpotAnus = text; break;
+            case Spot.Mouth: config.DpsSpotMouth = text; break;
+            default: return;
+        }
+        config.Save();
+    }
+
+    public void Clear(Spot spot) => Set(spot, BodySpots.Default(spot));
+
+    /// The settings have this spot open: its points are shown on this player and their character is drawn faded.
+    public void Show(Spot spot) => showMask |= 1 << (int)spot;
+
+    private string Saved(int i) => (i switch { 0 => config.DpsSpotPussy, 1 => config.DpsSpotAnus, _ => config.DpsSpotMouth }) ?? "";
+
+    /// Every frame, after the windows: the markers, the click and the fade.
+    public void Draw()
+    {
+        var shown = showMask;
+        showMask = 0;
+        var me = Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
+        if (me == 0 || BodyRegistry.DrawnLalafell(me))
+        {
+            Picking = -1;
+            return;
+        }
+        // Settings closed or folded: no click is waited for any more.
+        if (Picking >= 0 && (shown & (1 << Picking)) == 0) Picking = -1;
+        Fade(shown != 0 ? me : 0);
+        if (shown == 0 || Body.ForReading(me) is not { } body) return;
+        Markers(body, shown);
+        if (Picking >= 0) Pick(body, (Spot)Picking);
+    }
+
+    /// Puts the character back to solid; also on unload.
+    public void FadeOff() => Fade(0);
+
+    private void Fade(nint actor)
+    {
+        if (Solid >= 0.999f) actor = 0;
+        if (fadedActor != 0 && fadedActor != actor)
+        {
+            if (DpsState.Alive(fadedActor)) ((Character*)fadedActor)->Alpha = 1f;
+            fadedActor = 0;
+        }
+        if (actor == 0) return;
+        // The character's own fade: the game draws its model from it every frame.
+        var character = (Character*)actor;
+        if (MathF.Abs(character->Alpha - Solid) > 0.005f) character->Alpha = Solid;
+        fadedActor = actor;
+    }
+
+    private void Pick(Body body, Spot spot)
+    {
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape))
+        {
+            Picking = -1;
+            return;
+        }
+        var draw = ImGui.GetForegroundDrawList();
+        var mouse = ImGui.GetMousePos();
+        var hint = $"Click your {Names[(int)spot]} on your own character (Esc: cancel)";
+        draw.AddText(mouse + new Vector2(19, 9), 0xE0000000, hint);
+        draw.AddText(mouse + new Vector2(18, 8), 0xFFFFFFFF, hint);
+        if (ImGui.GetIO().WantCaptureMouse) return;
+        if (!body.Read(BodySpots.BoneOf(spot), out var boneAt, out var boneTurn) || !DpsState.CameraPosition(out var camera)) return;
+        if ((SkinUnder(body, mouse, camera) ?? (spot == Spot.Mouth ? FaceUnder(body, mouse, boneAt) : null)) is not { } hit) return;
+        var scale = ImGuiHelpers.GlobalScale;
+        if (Plugin.GameGui.WorldToScreen(body.ToWorld(hit.Model), out var dot))
+        {
+            draw.AddCircleFilled(dot, 5 * scale, 0xE0FFFFFF);
+            draw.AddCircle(dot, 5 * scale, 0xC0000000, 16, 1.5f);
+        }
+        if (!ImGui.IsMouseClicked(ImGuiMouseButton.Left)) return;
+        // Kept against its bone: the place, and the way in (into the skin there).
+        var undo = Quaternion.Inverse(boneTurn);
+        var hole = (Own(spot) ?? BodySpots.Default(spot)).Clone();
+        hole.At = Vector3.Transform(hit.Model - boneAt, undo);
+        hole.Way = Bones.SafeNormal(Vector3.Transform(-hit.Normal, undo), -Vector3.UnitZ);
+        Set(spot, hole);
+        Picking = -1;
+        Plugin.ChatGui.Print($"[PoseKit] Your {Names[(int)spot]} is set.");
+    }
+
+    private (Vector3 Model, Vector3 Normal)? SkinUnder(Body body, Vector2 mouse, Vector3 camera) =>
+        SkinPick.Under(body, registry, skin, mouse, camera, 26 * ImGuiHelpers.GlobalScale) is { } hit ? (hit.Model, hit.Normal) : null;
+
+    /// The mouth has no body skin: the front of the face, where the mouse is over it.
+    private static (Vector3 Model, Vector3 Normal)? FaceUnder(Body body, Vector2 mouse, Vector3 boneAt)
+    {
+        const float step = 0.03f;
+        var centre = boneAt + Vector3.UnitZ * 0.085f;
+        var spot = centre;
+        for (var pass = 0; pass < 3; pass++)
+        {
+            if (!Plugin.GameGui.WorldToScreen(body.ToWorld(spot), out var s0) ||
+                !Plugin.GameGui.WorldToScreen(body.ToWorld(spot + Vector3.UnitX * step), out var sx) ||
+                !Plugin.GameGui.WorldToScreen(body.ToWorld(spot + Vector3.UnitY * step), out var sy))
+            {
+                spot = centre;
+                break;
+            }
+            Vector2 ax = (sx - s0) / step, ay = (sy - s0) / step, need = mouse - s0;
+            var det = ax.X * ay.Y - ax.Y * ay.X;
+            if (MathF.Abs(det) < 1e-3f) break;
+            spot += Vector3.UnitX * ((need.X * ay.Y - need.Y * ay.X) / det) + Vector3.UnitY * ((ax.X * need.Y - ax.Y * need.X) / det);
+        }
+        return Vector3.Distance(spot, centre) < 0.14f ? (spot, Vector3.UnitZ) : null;
+    }
+
+    /// The open spots on this player: the opening, the line in by the middle, and a ring where it heads for.
+    private void Markers(Body body, int mask)
+    {
+        var draw = ImGui.GetForegroundDrawList();
+        var scale = ImGuiHelpers.GlobalScale;
+        for (var i = 0; i < Count; i++)
+        {
+            if ((mask & (1 << i)) == 0) continue;
+            var spot = (Spot)i;
+            if (!BodySpots.World(body, spot, Own(spot) ?? BodySpots.Default(spot), out var at, out _, out var mid, out var inside)) continue;
+            var colour = Colours[i];
+            // Each point on its own: one behind the camera leaves the others drawn.
+            var aSeen = Seen(at, out var a);
+            var mSeen = Seen(mid, out var m);
+            var bSeen = Seen(inside, out var b);
+            if (aSeen && mSeen) draw.AddLine(a, m, colour, 2f);
+            if (mSeen && bSeen) draw.AddLine(m, b, colour, 2f);
+            if (mSeen)
+            {
+                draw.AddCircleFilled(m, 4.5f * scale, colour);
+                draw.AddCircle(m, 4.5f * scale, 0xFF000000, 12, 1.5f);
+            }
+            if (bSeen) draw.AddCircle(b, 5 * scale, colour, 16, 2f);
+            if (aSeen) draw.AddCircleFilled(a, 4 * scale, colour);
+            if (aSeen) Label(a, $"{Names[i]}: start", colour);
+            if (mSeen) Label(m, "middle", colour);
+            if (bSeen) Label(b, "end", colour);
+        }
+
+        static bool Seen(Vector3 world, out Vector2 screen) =>
+            Plugin.GameGui.WorldToScreen(world, out screen, out _) && float.IsFinite(screen.X + screen.Y);
+
+        void Label(Vector2 p, string text, uint colour)
+        {
+            draw.AddText(p + new Vector2(9, -6), 0xE0000000, text);
+            draw.AddText(p + new Vector2(8, -7), colour, text);
+        }
+    }
+}

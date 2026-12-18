@@ -53,12 +53,12 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
     /// Null unless the applied offset is partner-anchored.
     private PartnerTracking? partnerTracking;
 
-    /// The outermost layer of the applied offset: base + partner correction + this.
-    private PoseOffset boneCorrection = PoseOffset.Zero;
+    /// The outermost layer of the applied offset: base + partner correction + this, a DPS line-up's correction.
+    private PoseOffset lineUpCorrection = PoseOffset.Zero;
 
-    public PoseOffset BoneCorrection => boneCorrection;
+    public PoseOffset LineUpCorrection => lineUpCorrection;
 
-    /// Bumped whenever the offset is reset, so an in-progress Bone Align knows to cancel.
+    /// Bumped whenever the offset is reset, so an in-progress line-up or seat placement knows to cancel.
     public int OffsetGeneration { get; private set; }
 
     /// True when an offset is applied through either OffsetEngine or the SimpleHeels bridge.
@@ -80,7 +80,7 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
     private void TriggerNow(PoseIdentifier pose, PoseOffset offset, PresetAnchor? anchor, bool silent)
     {
         partnerTracking = null;
-        boneCorrection = PoseOffset.Zero;
+        lineUpCorrection = PoseOffset.Zero;
         OffsetGeneration++;
         idleCycle = null;
         idleHold = null;
@@ -132,7 +132,7 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
     public void ApplyManualOffset(PoseOffset edited, bool finished = true)
     {
         if (partnerTracking is { } tracking)
-            tracking.BaseOffset = Subtract(Subtract(edited, tracking.LastCorrection), boneCorrection);
+            tracking.BaseOffset = Subtract(Subtract(edited, tracking.LastCorrection), lineUpCorrection);
         ApplyOffset(edited);
         if (finished) FinishManualOffset();
     }
@@ -155,26 +155,26 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
         // A play still stepping to its variant applies its offset at the end, which would undo this.
         if (cyclingTarget is { } target)
             cyclingTarget = (target.Pose, PoseOffset.Zero, PresetAnchor.FromPartner(anchor), true);
-        boneCorrection = PoseOffset.Zero;
+        lineUpCorrection = PoseOffset.Zero;
         OffsetGeneration++;
         ApplyOffset(StartPartnerTracking(anchor, PoseOffset.Zero, silent: true));
         return true;
     }
 
-    /// Replaces (never stacks) the bone-align correction. It's kept separate so it's never saved into
+    /// Replaces (never stacks) the line-up correction. It's kept separate so it's never saved into
     /// a preset.
-    public void SetBoneCorrection(PoseOffset correction)
+    public void SetLineUpCorrection(PoseOffset correction)
     {
-        var withoutOld = Subtract(offsetEngine.DesiredOffset, boneCorrection);
-        boneCorrection = correction;
+        var withoutOld = Subtract(offsetEngine.DesiredOffset, lineUpCorrection);
+        lineUpCorrection = correction;
         ApplyOffset(ComposeOffset(withoutOld, correction));
     }
 
-    /// Pauses partner tracking so Bone Align samples against a fixed offset.
+    /// Pauses partner tracking so a line-up measures against a fixed offset.
     public bool PartnerTrackingPaused { get; set; }
 
-    /// The applied offset without the bone-align correction.
-    public PoseOffset GetOffsetForNewPreset() => Subtract(offsetEngine.DesiredOffset, boneCorrection);
+    /// The applied offset without the line-up correction.
+    public PoseOffset GetOffsetForNewPreset() => Subtract(offsetEngine.DesiredOffset, lineUpCorrection);
 
     /// Also without the partner correction, which the preset's anchor recomputes on replay.
     public PoseOffset GetOffsetForUpdate() =>
@@ -187,7 +187,7 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
         HasAppliedOffset = false;
         idleHold = null;
         partnerTracking = null;
-        boneCorrection = PoseOffset.Zero;
+        lineUpCorrection = PoseOffset.Zero;
         OffsetGeneration++;
     }
 
@@ -201,7 +201,7 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
         idleCycle = null;
         idleHold = null;
         partnerTracking = null;
-        boneCorrection = PoseOffset.Zero;
+        lineUpCorrection = PoseOffset.Zero;
         OffsetGeneration++;
         Played?.Invoke();
         ChatCommand.Execute($"/{emoteCommand} motion");
@@ -616,7 +616,7 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
         if (bridging && Environment.TickCount64 - tracking.LastApplyTick < BridgeReapplyIntervalMs) return;
 
         RecomputePartnerCorrection(tracking, localPlayer, partner);
-        var offset = ComposeOffset(ComposeOffset(tracking.BaseOffset, tracking.LastCorrection), boneCorrection);
+        var offset = ComposeOffset(ComposeOffset(tracking.BaseOffset, tracking.LastCorrection), lineUpCorrection);
 
         // Skip re-applying an unchanged result.
         var current = offsetEngine.DesiredOffset;

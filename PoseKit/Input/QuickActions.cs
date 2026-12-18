@@ -26,11 +26,17 @@ public sealed class QuickActions(Plugin plugin)
         new("Resync", "Resync", () => plugin.EmoteSync.Sync()),
         new("SyncPartner", "Sync with partner", plugin.LoopSync.Press),
         new("LineUp", "Line up", plugin.LineUp.Press),
-        new("BoneAlign", "Bone Align", () => Align(plugin)),
+        new("Dps", "DPS window", plugin.ToggleDps),
         new("ResetOffset", "Reset offset", plugin.ResetOffset),
         new("Unlock", "Unlock movement", plugin.UnlockMovement),
         new("Freecam", "Freecam", plugin.ToggleFreecam),
         new("ClearScreen", "Clear screen", plugin.Screen.Toggle),
+        new("Climax", "Climax (the heart)", () => plugin.Climax.Heart()),
+        new("Cum", "Cum (alone)", () => plugin.Climax.ComeAlone()),
+        new("AimedCum", "Aimed cum", () => plugin.ClimaxHeart.BeginAim()),
+        new("CleanUp", "Clean up cum", () => plugin.Climax.CleanUp()),
+        new("PushOut", "Push out", () => plugin.Fluids.PushOut()),
+        new("ShootMilk", "Shoot milk", () => plugin.Fluids.ShootMilk()),
     ];
 
     public void Tick()
@@ -43,16 +49,6 @@ public sealed class QuickActions(Plugin plugin)
             key => state.IsVirtualKeyValid(key) && state[key]);
         foreach (var id in watcher.Update(down, combos, IsTyping()))
             All.FirstOrDefault(a => a.Id == id)?.Run();
-    }
-
-    /// Bone Align says why it won't start only in its panel, which may be closed.
-    private static void Align(Plugin plugin)
-    {
-        var align = plugin.BoneAlign;
-        if (align.IsAligning) return;
-        align.Start(Bones.AlignRequest.FromConfiguration(plugin.Configuration));
-        if (!align.IsAligning && align.Status.Length > 0)
-            Plugin.ChatGui.PrintError($"[PoseKit] {align.Status}");
     }
 
     /// In the game's chat or another of its text fields, or in one of a plugin's.

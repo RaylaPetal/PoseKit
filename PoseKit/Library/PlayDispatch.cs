@@ -175,6 +175,19 @@ public static class PlayDispatch
         var pairing = plugin.PairingState;
         plugin.PlayVerifier.Queue(mod, option, () => ReapplyOption(plugin, mod, group, option));
         plugin.RecentPlays.Record(pairing.Active && !pairing.SoloPlayEnabled ? pairing.Peer : null, $"{mod.ModDirectory}|{group.Name}|{option.Name}");
+        StartDps(plugin, mod, group, option, trigger);
+    }
+
+    /// A paired play whose name states the act starts the DPS with it. The role this side plays says who gives when the
+    /// bodies don't: a scene's Dom side, or a label such as "Giver".
+    private static void StartDps(Plugin plugin, PoseModInfo mod, PoseModGroup group, PoseModOption option, PoseTriggerHint trigger)
+    {
+        var scene = SceneRoles.TryParse(option.Name, group.Name, mod.ModName, option.Triggers);
+        var roleGives = scene == null ? Body.Dps.DpsActs.RoleGives(option.Name)
+            : scene.Dominant.Trigger == trigger ? Body.Dps.DpsActs.RoleGives(scene.Dominant.Label) ?? true
+            : scene.Other.Trigger == trigger ? Body.Dps.DpsActs.RoleGives(scene.Other.Label) ?? false
+            : null;
+        plugin.Dps.StartFromPlay(option.Name, group.IsImplicit ? "" : group.Name, mod.ModName, roleGives);
     }
 
     /// The slash command (without "/") or the pose's display name.

@@ -5,7 +5,8 @@ using Dalamud.Interface.Utility.Raii;
 
 namespace PoseKit.Windows;
 
-/// <summary>What brings the player and the partner together outside a play: matching the loops, lining up and nudging.</summary>
+/// <summary>What brings the player and the partner together outside a play: matching the loops, lining up, nudging and
+/// the DPS row.</summary>
 public static class TogetherPanel
 {
     public static void Draw(Plugin plugin)
@@ -13,6 +14,7 @@ public static class TogetherPanel
         DrawLoopSync(plugin);
         DrawLineUp(plugin);
         DrawNudges(plugin);
+        DpsPanel.DrawRow(plugin);
     }
 
     private static void DrawLineUp(Plugin plugin)
@@ -87,11 +89,11 @@ public static class TogetherPanel
     }
 
     /// Null when the couple tools can be offered, otherwise why not. Having no partner isn't a reason: the press says so.
-    private static string? LalafellReason(Plugin plugin, string message)
+    internal static string? LalafellReason(Plugin plugin, string message)
     {
         if (Plugin.ObjectTable.LocalPlayer is not { } localPlayer) return null;
         if (Lalafells.Is(localPlayer)) return message;
-        return plugin.BoneAlign.FindPartner(localPlayer) is { } partner && Lalafells.Is(partner) ? message : null;
+        return Pairing.PartnerFinder.Find(plugin.PairingState, localPlayer) is { } partner && Lalafells.Is(partner) ? message : null;
     }
 
     private static void DrawLoopSync(Plugin plugin)

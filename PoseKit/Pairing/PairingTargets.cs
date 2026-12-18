@@ -2,7 +2,7 @@ namespace PoseKit.Pairing;
 
 using Dalamud.Game.ClientState.Objects.SubKinds;
 
-/// <summary>Finds the player character the local player is targeting, for pairing and bone align.</summary>
+/// <summary>Finds the player character the local player is targeting, for pairing and the features that act on one other player.</summary>
 public static class PairingTargets
 {
     /// The target, else the soft target, if it's another player character.

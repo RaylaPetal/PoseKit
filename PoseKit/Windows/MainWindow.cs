@@ -8,7 +8,7 @@ namespace PoseKit.Windows;
 
 /// <summary>
 /// Header with page tabs and tools, then the selected page beside a right rail with Pairing, Live
-/// Offset, Together (loop sync and lining up) and Bone Align.
+/// Offset, Together (loop sync, lining up and the DPS row) and quick turns.
 /// </summary>
 public class MainWindow : Window, IDisposable
 {
@@ -185,8 +185,8 @@ public class MainWindow : Window, IDisposable
         TogetherPanel.Draw(plugin);
 
         ImGui.Spacing();
-        PoseKitUi.SectionHeader("Bone Align");
-        BoneAlignPanel.Draw(plugin);
+        PoseKitUi.SectionHeader("Turn");
+        PresetButtonsPanel.DrawQuickTurns(plugin);
     }
 
     private void DrawPage()

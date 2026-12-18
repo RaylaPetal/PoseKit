@@ -12,7 +12,7 @@ namespace PoseKit.Library;
 /// new animation is running, the render position and facing are moved to the reference, then (in Hips
 /// mode) the animation's hips are snapped onto the reference's recorded hip point.
 ///
-/// Both corrections go into the play's own offset, so partner Bone Align stays a separate layer on
+/// Both corrections go into the play's own offset, so a DPS line-up stays a separate layer on
 /// top. If the game won't start the animation from the seat or bed, the character gets up and the
 /// play is retried once. A preset played while seated gets the same retry without the placement
 /// (<see cref="BeginRetryOnly"/>), since its own anchor already puts it there.
@@ -28,6 +28,9 @@ public sealed class SeatPlacement(Plugin plugin)
     private const long PoseStableMs = 200;
     private const long SnapSettleMs = 300;
     private const long SnapSampleMs = 1200;
+
+    /// Hips farther than this from the seat (yalms) mean the reading is off, not that the seat is far.
+    private const float MaxSnapDistance = 1.0f;
 
     private Phase phase = Phase.Idle;
     private long phaseStartedAt;
@@ -72,7 +75,7 @@ public sealed class SeatPlacement(Plugin plugin)
     /// Placed and running, so the snap mode can be switched.
     public bool IsPlaced => phase is Phase.Placed or Phase.Settling or Phase.Sampling;
 
-    /// Still moving the character; an auto-align waits for this, since it would measure a position
+    /// Still moving the character; a line-up waits for this, since it would measure a position
     /// that's about to change.
     public bool IsMoving => phase is Phase.WaitingForPose or Phase.StandingUp or Phase.Settling or Phase.Sampling;
 
@@ -237,7 +240,7 @@ public sealed class SeatPlacement(Plugin plugin)
     {
         if (reference is not { } seat) { Stop(""); return; }
 
-        // Restore what a stand-up cleared, so saving and alignment memory still see this play.
+        // Restore what a stand-up cleared, so saving and seat memory still see this play.
         plugin.LastPlayedPenumbraContext ??= penumbraContext;
         if (plugin.CurrentPlayContext == null)
             plugin.SetPlayContext(playContext.ModDirectory, playContext.ModName, playContext.Group, playContext.Option,
@@ -296,7 +299,7 @@ public sealed class SeatPlacement(Plugin plugin)
         }
 
         var delta = seatHip - hipSum / hipSamples;
-        if (delta.Length() > BoneAlignService.MaxAlignDistance)
+        if (delta.Length() > MaxSnapDistance)
         {
             Status = $"Snap skipped: the hips were {delta.Length():0.00}y from the {reference.Surface}, too far apart. Position only.";
             return;
@@ -313,18 +316,17 @@ public sealed class SeatPlacement(Plugin plugin)
     }
 
     /// Sets the play's own offset, keeping the player's live-offset edits since the last apply and any
-    /// partner Bone Align correction on top. A Bone Align in progress is cancelled, since it measured
-    /// the position this moves away from.
+    /// line-up correction on top. A line-up in progress is cancelled, since it measured the position this moves
+    /// away from.
     private void ApplyBase(PoseOffset baseOffset, bool keepEdits = true)
     {
-        if (plugin.BoneAlign.IsAligning)
-            plugin.BoneAlign.Cancel($"Alignment cancelled — the pose was moved onto the {reference?.Surface}.");
+        plugin.DpsLineUp.Cancel();
 
         var trigger = plugin.PoseTrigger;
         var edits = keepEdits && appliedBase is { } applied
             ? PoseTrigger.Subtract(trigger.GetOffsetForNewPreset(), applied)
             : PoseOffset.Zero;
-        trigger.ApplyOffset(PoseTrigger.ComposeOffset(PoseTrigger.ComposeOffset(baseOffset, edits), trigger.BoneCorrection));
+        trigger.ApplyOffset(PoseTrigger.ComposeOffset(PoseTrigger.ComposeOffset(baseOffset, edits), trigger.LineUpCorrection));
         appliedBase = baseOffset;
         placedGeneration = trigger.OffsetGeneration;
     }

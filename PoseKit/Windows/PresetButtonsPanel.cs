@@ -219,15 +219,14 @@ public static class PresetButtonsPanel
 
     private static readonly float[] QuickTurnDegrees = [-90f, 180f, 90f];
 
-    /// -90 / 180 / +90 turns around the Self part, added to the bone-align correction.
+    /// -90 / 180 / +90 turns around the hips, added to the line-up correction (kept out of presets, as before).
     public static void DrawQuickTurns(Plugin plugin)
     {
-        var align = plugin.BoneAlign;
         var posing = PoseIdentifier.FromCharacter(Plugin.ObjectTable.LocalPlayer) != null;
         var rotationAvailable = plugin.OffsetEngine.RotationHookResolved;
         var why = !rotationAvailable ? "Rotation offset unavailable — hook didn't resolve this game version."
             : !posing ? "Start a pose or emote first."
-            : align.IsAligning ? "Wait for the current alignment to finish."
+            : plugin.DpsLineUp.Busy ? "Wait for the line-up to finish."
             : "";
 
         var spacing = ImGui.GetStyle().ItemSpacing.X;
@@ -240,13 +239,32 @@ public static class PresetButtonsPanel
                 var degrees = QuickTurnDegrees[i];
                 var label = MathF.Abs(degrees) >= 180f ? $"{MathF.Abs(degrees):0}°" : $"{degrees:+0;-0}°";
                 if (ImGui.Button($"{label}##PoseKitQuickTurn{i}", new Vector2(buttonWidth, 0)))
-                    align.QuickTurn(degrees);
+                    QuickTurn(plugin, degrees * MathF.PI / 180f);
                 if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    ImGui.SetTooltip(why.Length > 0 ? why : $"Turn {MathF.Abs(degrees):0} degrees around your {Bones.BodyParts.DisplayName(plugin.Configuration.BoneAlignSelf).ToLowerInvariant()}.");
+                    ImGui.SetTooltip(why.Length > 0 ? why : $"Turn {MathF.Abs(degrees):0} degrees around your hips.");
             }
         }
         if (!rotationAvailable)
             PoseKitUi.TextWrappedDisabled(why);
+    }
+
+    /// Adds a turn to the line-up correction, with the position change that keeps the hips where they are. The offset's
+    /// position lives in the drawn facing's frame (see OffsetEngine).
+    private static void QuickTurn(Plugin plugin, float turn)
+    {
+        var localPlayer = Plugin.ObjectTable.LocalPlayer;
+        if (localPlayer == null) return;
+        var pivot = Bones.HipPoint.TryGet(localPlayer, out var hips) ? hips : localPlayer.Position;
+        var facing = localPlayer.Rotation + plugin.OffsetEngine.DesiredOffset.Rotation;
+        var arm = pivot - localPlayer.Position;
+        var positionChange = Vector3.Transform(arm, Quaternion.Inverse(Quaternion.CreateFromAxisAngle(Vector3.UnitY, facing + turn)))
+                             - Vector3.Transform(arm, Quaternion.Inverse(Quaternion.CreateFromAxisAngle(Vector3.UnitY, facing)));
+        var previous = plugin.PoseTrigger.LineUpCorrection;
+        plugin.PoseTrigger.SetLineUpCorrection(new PoseOffset
+        {
+            Position = previous.Position + positionChange,
+            Rotation = previous.Rotation + turn,
+        });
     }
 
     private static void SetGizmoMode(Configuration configuration, OffsetGizmoMode mode)

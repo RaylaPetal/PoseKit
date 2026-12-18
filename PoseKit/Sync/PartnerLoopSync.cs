@@ -66,7 +66,7 @@ public sealed class PartnerLoopSync : IDisposable
     public void Press()
     {
         if (Plugin.ObjectTable.LocalPlayer is not { } localPlayer) return;
-        if (plugin.BoneAlign.ResolvePartner(localPlayer, out var failure) is not { } partner)
+        if (Pairing.PartnerFinder.Resolve(plugin.PairingState, localPlayer, out var failure) is not { } partner)
         {
             Refuse(failure);
             return;
@@ -156,8 +156,9 @@ public sealed class PartnerLoopSync : IDisposable
             return;
         }
 
-        // Bone Align restarts both loops and then measures them; a jump in between would spoil the measurement.
-        if (plugin.BoneAlign.IsAligning) return;
+        // A DPS line-up holds both animations at their first frame while it measures; a jump would spoil it. The climax
+        // sequence speeds and holds both loops by the same amount on this screen, so they stay matched without it.
+        if (plugin.DpsLineUp.Busy || plugin.Climax.SequenceOn) return;
 
         switch (keeper.Step(own, theirs, now, out var time))
         {

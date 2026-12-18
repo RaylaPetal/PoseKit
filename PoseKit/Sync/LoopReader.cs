@@ -81,6 +81,79 @@ public static unsafe class LoopReader
         return true;
     }
 
+    /// For the climax sequence (S&amp;G's TimelineBase and its controls): the character's base animation (the control with
+    /// the most weight, the longer one on a tie), where it is and how long, and every control on the body playing an
+    /// animation of that length. The face's and the ears' own little animations are left out: held at another time, they
+    /// came apart from the head. False when nothing plays.
+    public static bool BaseControls(nint actor, List<nint> into, out float time, out float length)
+    {
+        time = length = 0;
+        var skeleton = Body((Character*)actor);
+        if (skeleton == null) return false;
+        var from = into.Count;
+        hkaDefaultAnimationControl* best = null;
+        var bestWeight = -1f;
+        var partials = Math.Min((int)skeleton->PartialSkeletonCount, MaxPartials);
+        for (var p = 0; p < partials; p++)
+            for (var slot = 0; slot < 2; slot++)
+            {
+                var animated = Animated(&skeleton->PartialSkeletons[p], slot);
+                if (animated == null) continue;
+                for (var i = 0; i < animated->AnimationControls.Length; i++)
+                {
+                    var control = animated->AnimationControls[i].Value;
+                    if (!IsControl(control) || control->EaseStatus == hkaDefaultAnimationControl.EaseStatusEnum.EasedOut) continue;
+                    var duration = Duration(control);
+                    if (duration <= 0 || into.IndexOf((nint)control, from) >= 0) continue;
+                    into.Add((nint)control);
+                    if (control->EaseStatus == hkaDefaultAnimationControl.EaseStatusEnum.EasingOut) continue;
+                    var weight = control->hkaAnimationControl.Weight * control->MasterWeight + duration * 0.001f;
+                    if (weight <= bestWeight) continue;
+                    bestWeight = weight;
+                    best = control;
+                }
+            }
+        if (best == null)
+        {
+            into.RemoveRange(from, into.Count - from);
+            return false;
+        }
+        length = Duration(best);
+        time = best->hkaAnimationControl.LocalTime;
+        for (var i = into.Count - 1; i >= from; i--)
+            if (MathF.Abs(Duration((hkaDefaultAnimationControl*)into[i]) - length) >= 0.05f) into.RemoveAt(i);
+        return true;
+    }
+
+    /// A control's playback speed; 0 when it isn't one. Only for a control <see cref="BaseControls"/> gave this tick.
+    public static float SpeedOf(nint control) => control == 0 ? 0f : ((hkaDefaultAnimationControl*)control)->PlaybackSpeed;
+
+    /// Sets a control's playback speed, on this screen only. Unlike <see cref="TrySet"/> this is allowed on the local
+    /// player too: a speed, unlike a jump in time, takes nobody out of step with what others see for long.
+    public static void SetSpeed(nint control, float speed)
+    {
+        if (control != 0 && float.IsFinite(speed) && speed >= 0f) ((hkaDefaultAnimationControl*)control)->PlaybackSpeed = speed;
+    }
+
+    /// Holds a control still at a time (the climax's held frame).
+    public static void Hold(nint control, float seconds)
+    {
+        if (control == 0 || !float.IsFinite(seconds)) return;
+        var c = (hkaDefaultAnimationControl*)control;
+        var duration = Duration(c);
+        if (duration <= 0) return;
+        c->PlaybackSpeed = 0f;
+        c->hkaAnimationControl.LocalTime = seconds % duration;
+    }
+
+    private static float Duration(hkaDefaultAnimationControl* control)
+    {
+        var binding = control->hkaAnimationControl.Binding.ptr;
+        if (!IsPlausible(binding) || !IsPlausible(binding->Animation.ptr)) return 0f;
+        var duration = binding->Animation.ptr->Duration;
+        return float.IsFinite(duration) && duration > 0 ? duration : 0f;
+    }
+
     /// Whether the animation's intro would be its own timeline ("…_start" before "…_loop"), so this one has none inside.
     public static bool HasSeparateIntro(uint timeline) =>
         AnimationReadiness.TimelineKey(timeline).EndsWith("_loop", StringComparison.OrdinalIgnoreCase);

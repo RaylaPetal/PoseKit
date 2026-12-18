@@ -27,9 +27,21 @@ public sealed class ChangelogWindow : Window, IDisposable
             "The arrows below it move you by 1 cm or turn you by 1 degree. Hold one to keep going.",
         ]),
         ("Your own keys", [
-            "Settings > Keys: pick keys for the library, Line up, Bone Align, Resync and more. None are set until you choose them.",
+            "Settings > Keys: pick keys for the library, Line up, Resync and more. None are set until you choose them.",
             "Clear screen (/posekit clear) hides everything PoseKit draws, for pictures. Press it again to bring it back. A new invite or offer brings it back too.",
             "Settings > Server info bar: show whether you're paired. Click it for PoseKit, right-click it for the quick library.",
+        ]),
+        ("Climax and cum", [
+            "During a DPS a heart shows on your screen. Click it and you both come: the animations speed up, hold deep, rest and pick up again.",
+            "Hover the heart for more: Cum (just you), Aimed cum (click where it should land), Settings and Clean up. Drag the heart to move it.",
+            "Cum lands on skin or the floor and stays until you clean it. The sweep emote clears the floor around you.",
+            "Settings > Body > Climax and cum: your colour, amount, distance and where it comes out. /posekit climax and /posekit cum work without the heart, and both can have keys.",
+        ]),
+        ("Squirt, milk and more", [
+            "A body with a pussy squirts when it comes. Milk can come too: turn on \"Breast milk squirt climax\" and the heart gets a Shoot milk button.",
+            "A fingered pussy drips after a while. A hole that was come in drips, and one used for two minutes leaves a rope when pulled out of, then strings.",
+            "Come in the anus and the belly swells. The heart's Push out (or /posekit pushout) pours it out onto the floor.",
+            "Settings > Body > Fluids: what's on, how thick and strong, the aim, and where squirt and milk come out (click your own skin).",
         ]),
         ("With a partner on an older version", [
             "Sync with partner only changes your own screen, and after Line up one of you may have to press Reset. Both work fully once you've both updated.",

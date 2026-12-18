@@ -4,7 +4,7 @@ using PoseKit.Penumbra;
 
 namespace PoseKit.Library;
 
-public enum PairingSource { Default, ReliableWords, Name, IdenticalAnimation, Author, ActWords, Alignment, Player }
+public enum PairingSource { Default, ReliableWords, Name, IdenticalAnimation, Author, ActWords, Player }
 
 /// <summary>One playable mod option in the quick library, flattened from the scan.</summary>
 public sealed class LibraryEntry
@@ -45,15 +45,14 @@ public sealed class LibraryEntry
     /// Nothing but a hint from its name decided the state.
     public bool PairingIsDefault => PairingSource == PairingSource.Default;
 
-    /// The player's tag wins, then what aligning found, words naming the act, the role code, an
+    /// The player's tag wins, then words naming the act, the role code, an
     /// identical animation's code, a literal label, other reliable words and finally whatever its name hints at. Words
     /// can't overrule an author's solo mark: a one-person pose can still be called "Bj Tease".
-    public void ApplySources(CouplePairing? player, CouplePairing? contact, CouplePairing? inherited, WordReading? sharedWords = null)
+    public void ApplySources(CouplePairing? player, CouplePairing? inherited, WordReading? sharedWords = null)
     {
         Words = sharedWords is { } shared && shared.Confidence > OwnWords.Confidence ? shared : OwnWords;
         (Pairing, PairingSource) =
             player is { } set ? (set, PairingSource.Player)
-            : contact is { } aligned ? (aligned, PairingSource.Alignment)
             : Words.Confidence == WordConfidence.Strong && DeclaredState != CouplePairing.Solo ? (Words.State, PairingSource.ActWords)
             : DeclaredState is { } declared ? (declared, PairingSource.Author)
             : inherited is { } identical ? (identical, PairingSource.IdenticalAnimation)
@@ -114,7 +113,7 @@ public static class LibraryIndex
                     OwnWords = words[i],
                     Scene = SceneRoles.TryParse(option.Name, group.Name, mod.ModName, option.Triggers),
                 };
-                entry.ApplySources(null, null, null);
+                entry.ApplySources(null, null);
                 entries.Add(entry);
             }
         }

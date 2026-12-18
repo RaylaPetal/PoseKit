@@ -3,7 +3,8 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 PoseKit is a Dalamud plugin (C#, FFXIV) for posing: Penumbra animation-mod discovery, live render offsets,
-presets with anchors, partner pairing over `/tell`, Bone Align, alignment memory, a quick library UI and a freecam.
+presets with anchors, partner pairing over `/tell`, body features ported from Slappy & Grabby (DPS), a quick library UI
+and a freecam.
 
 ## Build and release
 
@@ -42,10 +43,10 @@ capabilities in `openspec/specs/`). Use the `/opsx:*` commands (explore, propose
 - `OffsetEngine` hooks `SetDrawOffset`/`SetDrawRotation`; the offset position is in the character's *drawn*
   frame (actual rotation + rotation offset), so world deltas must be rotated by the inverse of that facing.
   Optionally bridged to SimpleHeels instead.
-- The applied offset is layered: base (preset/manual) + partner-anchor correction + bone-align correction.
-  Only `PoseTrigger` composes these (`ComposeOffset`/`Subtract`); `GetOffsetForNewPreset` strips the bone layer.
+- The applied offset is layered: base (preset/manual) + partner-anchor correction + line-up correction (a DPS line-up,
+  quick turns). Only `PoseTrigger` composes these (`ComposeOffset`/`Subtract`); `GetOffsetForNewPreset` strips the line-up layer.
   Manual edits must go through `ApplyManualOffset`. `OffsetGeneration` bumps on every reset/new play, and
-  in-flight work (Bone Align, seat placement) cancels when it changes.
+  in-flight work (seat placement) cancels when it changes.
 - Chair sit and doze enter through `AnywherePose` (from Synastry): the emote agent's call (emote 96/88) with the
   game's furniture snap (`ShouldSnap`) suppressed, so the character stays exactly where they stand and everyone sees
   the same spot; getting onto furniture is the game's own `/sit`/`/doze` or a click. Never the untargeted call with
@@ -63,11 +64,12 @@ capabilities in `openspec/specs/`). Use the `/opsx:*` commands (explore, propose
 **Loop sync** (`Sync/PartnerLoopSync.cs`): matches the partner's loop to this player's on this screen only, by writing one
 animation time; it never touches the local player (`LoopReader.TrySet` refuses them) and needs no hook. `LoopMath.cs` holds
 the pure rules (whole-multiple lengths, intros, redraws, at most one correction a second, giving up). It starts from the
-button, the partner's `posekitloopsync`, or a paired play (`SyncLoopsAfterPlay`), and pauses during Bone Align. Resync
+button, the partner's `posekitloopsync`, or a paired play (`SyncLoopsAfterPlay`), and pauses during a DPS line-up. Resync
 (`EmoteSyncCommand`) is the other one: it restarts everyone nearby. `LoopReader` is adapted from Entwine (MIT,
 `THIRD-PARTY-NOTICES.md`, shipped in the plugin zip).
 
-**Lalafells** are left out of loop sync and Line up (`Lalafells.Is`: own or drawn race).
+**Lalafells** are left out of loop sync, Line up and the body features (`Lalafells.Is`: own or drawn race; the body pipeline
+by drawn race).
 
 **Quick controls** (`Input/`): `QuickActions.All` lists what a key can do, each calling its button's method; a new action is
 one line. Keys are saved by ID in `Configuration.QuickKeys`, none by default, and aren't blocked from the game.
@@ -100,7 +102,7 @@ partner) that recomputes the offset on replay. Couple presets carry the partner'
   character carrying the tag), never the text. After an invite, only the peer or the invited character is listened to.
   `StartsWith` order matters for keywords that prefix others. Mod/group/option names travel as hashes
   (`ModDirectoryHash`); offsets are written with 3 decimals to keep lines short.
-- No retries or acks on either path. Over tells, only the capture reply, the Bone Align announcement, the override
+- No retries or acks on either path. Over tells, only the capture reply, the body profile (on pairing and on change), a DPS end that happened by itself, the override
   state on a new pairing, a mod share's connection line and its "not accepting" answer are sent without a click.
 - 3.1.x used a Cloudflare relay (`posekit-relay`); it was deleted with 3.2.0.0 and its code removed. Don't bring back
   a server, for messages or for files: Cloudflare usage is billed against an account shared with Oathbound, and the free
@@ -132,9 +134,9 @@ store link, then a Discord invite) or its name. Listener order: `posekitshareans
 DTLS code). Debug builds have `/posekit p2ptest [MB]`, which sends a random file to the partner and reports how it
 connected.
 
-**Bones** (`Bones/`): `BoneAlignService` samples bones and corrects the bone layer; `AlignmentMemory` persists
-results per animation in `alignments.json`; `AutoAlignCoordinator` re-aligns remembered animations and saves
-hand nudges. `AlignOrigin` (Manual/Memory/Nudge) decides what gets recorded and whether emotes resync.
+**Bones** (`Bones/`): `BoneReader`, `AnimationReadiness`, `HipPoint` and `PlayContext` (variant search, seat memory, dumps).
+Bone Align, alignment memory, auto-align and the contact observer were retired with the DPS (dps-core); a received
+`posekitalign` is ignored.
 
 **Quick library** (`Library/`, `Windows/QuickLibraryWindow.cs`): `LibraryIndex` flattens discovered options;
 `LibraryContextResolver` picks Standing, Seated or Bed context from `SeatReferenceService`; `SeatPlacement` moves
@@ -143,7 +145,7 @@ click path shared with the main window. The main window must keep working as bef
 `LibraryIndex` holds only options with triggers; a mod's trigger-less options (SFX add-ons) are listed separately
 as `LibraryView.SettingsOf` toggles under each mod and applied with `PlayDispatch.ApplyGroupChange`.
 
-**Pairing tags** (`Library/DeclaredTags.cs`, `PairingTagService.cs`): each option's `FxF`, `MxF` or `M/F x F` state comes only from evidence, strongest first: the player's right-click tag, parts recorded by Bone Align (`ContactEvidence`), words naming the act (`NameGuess`, Strong), the author's role code or solo mark, any installed mod's byte-identical animation, a literal label, and other words in its names. The rule: a couple scene is `MxF` unless named acts show no penis is needed (those are `M/F x F`), explicit no-penis acts are `FxF`, and male-only scenes are `MxF`. Author codes are often wrong, which is why act words outrank them. Identical files share their best word reading, and a non-list group's options share a tag. Don't infer from bone tracks: penis tracks appear in F/F animations. `AnimationHasher` identifies animations by `.pap` content in the background, so tags and alignments carry across renumbering and packs. `LibraryBuckets` sorts rows into Fits and Doesn't fit; only a stated solo removes one. `ContactObserver` measures closest parts during paired plays, and its results stay suggestions in the row's menu.
+**Pairing tags** (`Library/DeclaredTags.cs`, `PairingTagService.cs`): each option's `FxF`, `MxF` or `M/F x F` state comes only from evidence, strongest first: the player's right-click tag, words naming the act (`NameGuess`, Strong), the author's role code or solo mark, any installed mod's byte-identical animation, a literal label, and other words in its names. The rule: a couple scene is `MxF` unless named acts show no penis is needed (those are `M/F x F`), explicit no-penis acts are `FxF`, and male-only scenes are `MxF`. Author codes are often wrong, which is why act words outrank them. Identical files share their best word reading, and a non-list group's options share a tag. Don't infer from bone tracks: penis tracks appear in F/F animations. `AnimationHasher` identifies animations by `.pap` content in the background, so tags carry across renumbering and packs. `LibraryBuckets` sorts rows into Fits and Doesn't fit; only a stated solo removes one.
 
 **Scenes** (`Library/SceneRoles.cs`): a name like `(Dom-Confirm/Sub-Sweep)` or `[Sub-Gsit1, Dom-Gsit2]` whose two triggers exist on the option is a scene; anything less clear keeps the queue flow. Play together offers the partner their role through `posekitrole` and plays this side only on `Accepted`; a partner's Swap declines and sends the reversed offer.
 
@@ -154,11 +156,92 @@ as `LibraryView.SettingsOf` toggles under each mod and applied with `PlayDispatc
 There are no categories: the library is the main window's mod → group → option tree, collapsed and filtered to
 the current context.
 
-**Persistence**: settings in `Configuration` (including saved mod download links and the sharing toggles); the plugin config dir also holds `alignments.json`,
-`seat-snap.json`, `pairing-tags.json` (player tags and the file hash cache), `recents.json` and
-`contact-observations.json`. These files save via a temp file, and an unreadable
+**Persistence**: settings in `Configuration` (including saved mod download links and the sharing toggles); the plugin config dir also holds
+`seat-snap.json`, `pairing-tags.json` (player tags and the file hash cache) and `recents.json` (an old `alignments.json` or
+`contact-observations.json` is no longer read and left alone). These files save via a temp file, and an unreadable
 one is renamed to `.bad` on the next save rather than overwritten. `shares/` holds packages in transit only and is
 emptied on load and unload.
+
+**Body** (`Body/`, ported from Slappy & Grabby, GPL-3.0 in `THIRD-PARTY-NOTICES.md`; where PoseKit and S&G differ, S&G's way
+wins, constants included). The plan is `openspec/changes/body-rework-spikes/design.md`, stage by stage.
+- `BoneStage` hooks S&G's render call site (bones written before the original call, objects removed only after it; steps
+  aside while S&G is enabled, off for the session on failure). It starts the first time `BodyPipeline` wants a body.
+- `BodyPipeline` is its one writer: slots in S&G's frame order (`BodySlot`: LineUp, SoftPenis, Hands, OralTits, Bend,
+  BellyJiggle, Faces, MouthHoles, Climax); a later stage registers an `IBodyWriter` into its slot. It applies the
+  frozen-pose rule for every writer (bones last written and not posed again go back to their base first) and moves the
+  hung face/hair skeletons. Bodies must be asked for every frame (`Want`); Lalafells (drawn race) never are.
+- `Reading/`: `MdlReader`/`RaceDeformer` are S&G's; `BodyRegistry` reads each character's skin from their drawn models
+  (Penumbra-resolved paths, attribute/shape masks, other races reshaped by `human.pbd`) in the background, re-read on a
+  change of race, files or masks (checked every 500 ms). Genitals: a shown penis means penis, otherwise pussy; a partner's
+  is what their profile says. `BodySpots` holds the DPS spots with S&G's defaults.
+- `Dps/`: `DpsSessions` (one DPS with the partner; started by a library play whose names state the act (`DpsActs`), the
+  Together panel's DPS row, or the partner; ends at 5 m for 0.6 s, gone 6 s, unpaired, pose changed), `DpsLineUp`
+  (animations held at frame 0, then the offset's line-up layer moved until the bones meet within 1 mm), `PenisSoft`,
+  `DpsHands`, `Oral`, `TitsStroke`, `DpsBend` (+ pure `DpsMath`). `DpsState` carries the links and the
+  `DepthChanged`/`Thrust` events; `DpsSessions.Started/Ended` too. The giver is whose genitals it is, also when licked:
+  `DpsLink.Licks`/`Rim` bend no shaft. `DpsRestart` restarts both animations at the start and 0.5 s after a redraw.
+- Oral (dps-fidelity): `Oral` bobs or licks on S&G's kiss lean (`KissLean`, pure `KissLegs`/`OralMath`); `BodyCrouch` owns
+  how far down each body is and the shared `Legs`, which stay knelt until the character walks. It has three writers:
+  `BeforeHands`, itself, `AfterLeans`; keep their order in `Plugin`.
+- `PenisSoft` runs its own state per body and `Came(actor)` (for the climax stage) softens it. `ShaftCollide` (off bodies) is
+  off as in S&G. `HoleFit` measures an opening on the skin against `BodyRegistry.MeasuredRadius`; the bend and `HoleOpen`
+  share it.
+- Hands (dps-hands): `DpsHands` (+ `.Arm`, `.Finger`; pure `HandMath`, `NaturalArm`, `JointLimits`) is S&G's grip and
+  fingering: the natural arm solve (from Instant Edit, GPL-3.0), fingers wrapped on the measured shaft, fingering shapes on
+  the hips, the bend to reach. `HandSkin` gives it the hand and torso skin. Its `Follow` writer must stay first in the
+  MouthHoles slot (the hand put back on hips that moved). Each hand's `HandSet` travels as profile keys `hl hr`; `ArmSet`
+  is this screen's own. It notes `ShaftTouches`, `DpsState.NoteHand` and `BodyReactions.FingerNote`. `TitsStroke` is still a
+  stand-in, and there's no second hand or hand on oneself (`DpsSessions.TwoHands`).
+- Whose settings: `DpsSessions.WhoseOf` (`BodyWhose`). A partner who sent no profile gets S&G's answer per setting, not the
+  defaults. `SpotEditor` sets this player's pussy, anus and mouth spots by a click on the skin.
+- `Reactions/` (body-reactions): `BodyReactions` turns the bend's `DepthChanged` notes into S&G's impacts and mouth strokes
+  (public `Impact`/`MouthStroke` events for sounds), holds each body's jiggle, hole and mouth state, whose settings apply
+  (`SettingsOf`: the partner's sent profile keys `jg jgs jgd jgr mo ho hg fm` on the partner, own on anyone else) and the
+  inputs later stages feed (`SetBellyFill`, `CameIn`, `FaceDrive`, `Lick`, `ClitNote`). Writers: `Jiggle` (with
+  `BodyReact`), `Faces` (+ `FacePoses` data), `MouthFace` (also `BodySpots.MouthMiddle`), `HoleOpen`. Face-skeleton writes
+  go through `FaceBones`, the face's own frozen-pose memory (the pipeline covers the main pose only). Pure maths in
+  `ReactionMath`.
+- `Sounds/` (body-sounds): `SoundSynth` makes every sound in code (pure; S&G's files must not be copied), `SoundBank` keeps
+  the takes (made in the background), `SoundOut` mixes and plays them (NAudio, WASAPI shared, waveOut as the fallback; follows
+  the game's device except under Wine), `BodySounds` holds S&G's rules for when, how often and how loud. `BodySounds.Play(kind,
+  at, …)` is the way in for new sounds: add to the `BodySound` enum, `SoundSynth.Make` and `Styles`. Profile keys `pl mn bj`.
+  `SoundClips` loads recorded takes instead where there are any (`PoseKit/sounds/kind_style_take.ogg`, cut from the OpenNSFW
+  SFX Pack, CC BY 4.0: credit in `sounds/CREDITS.txt` and the notices must stay; decoded with NVorbis); moans have none and
+  stay made in code. "Recorded sounds" off makes everything in code.
+  `DpsHands` notes each hand with `DpsState.NoteHand`, fingering included; a hand that doesn't is silent.
+- `BodySync`: `posekitbody p <i>/<n> key=value…` (the profile, only non-defaults, in lines of at most 380 characters, applied
+  once all are in; sent on pairing and once a change has held still for a second) and
+  `posekitbody e verb args…`; unknown keys and verbs are ignored, so stages add theirs with `AddProfileKey`/`OnEvent`.
+- `Climax/` (climax-and-cum): `ClimaxService` is the way in (framework thread): `Heart()` starts the sequence in a DPS on
+  both screens (`SequenceMath` parts; `LoopReader.BaseControls`/`SetSpeed`/`Hold` write speed and the held frame on both
+  characters, the local one included, and own speeds go back on every end; `DepthTrack` finds the deepest frame from the
+  bend's notes; `PartnerLoopSync` pauses), `ComeAlone()` is the heart's Cum, `CleanUp`/`CleanAll`. One event per climax:
+  `cx`, `cl <shaft> <body> [aim]`, `cc`; who comes is worked out on each screen (`ClimaxMath.Together`/`Alone`). Writers in the
+  Climax slot, in this order: `CumEyes`, `BodyClimax` (waves; `BodyReactions.Clench`), `ShaftClimax` (throbs).
+- Cum: `Cum` (+ `.Ropes`, `.Keep`, `.Draw`) is S&G's pieces, ropes and kept cum, pure behind `ICumWorld`/`ICumCanvas`;
+  `CumStage` is the game side, a bone writer that must stay between `BodyPipeline` and `StandIns` (the tip as it throbs, the
+  skin as everything left it: `SkinFrame`). `StandIns` is the pool of hidden characters wearing `ModelWriter.Fluid` models
+  (62 blobs and 8 ropes each; S&G's "Splats" shape is a generated gob per blob, `StandInShape.CumSplat`) in a `FluidMaterial` per colour, redirected through a Penumbra temporary collection; `fluids`
+  reuses it. Style and tip travel as profile keys `cs ct`. `Windows/ClimaxHeart.cs` draws the heart (no images), the aimed
+  cum's click (`SkinPick`, shared with `SpotEditor`) and the tip marker; with "Hide with UI" off, `Plugin.ApplyUiHide` stops
+  Dalamud hiding the plugin and `DrawInterface` hides everything but the heart itself.
+- `Fluids/` (fluids): `Fluids` (+ `.Runs` squirt and milk, `.Drips` with the puddles, `.Strings` with hole use and the
+  pull-out rope, `.Flood`) is the cum stage's guest (`IStageGuest`: stepped right after the cum, same bodies read), for the
+  two in the pairing; requests from other threads wait in its queue. Pure rules in `FluidMath`, settings in `FluidSet`/
+  `FluidSpots` (profile keys `fl fs`). Each screen works everything out from the DPS, `BodyClimax.Started` and
+  `ClimaxService.ShaftCame`; only Push out (`fd <hole>`) and Shoot milk (`mk`) are sent. One drip set, string, rope and
+  flood at a time. Stand-ins have a `StandInShape` (cum, squirt, milk, drip), a generated model each, sized as S&G's;
+  puddles and flood pools go into the kept cum (`Cum.AddFloorBlob`), the pull-out mess through `Cum.Throw`.
+- Fluids and cum look are PoseKit's own where S&G's couldn't be made out (behaviour stays S&G's): cum 35% see-through and
+  a little wider on skin, ten kept stand-ins (620 blobs), a landed piece spatters and runs down the skin
+  (`Cum.KeepRunOnSkin`, `SkinFrame.Run`), on the head only face skin takes cum, drips and strings thicker, "Full belly size".
+- `SkinFrame.After` measures what moved or resized each bone after the bone stage (Customize+ reshapes bodies there, every
+  frame) and puts it on the next frame's skin, as S&G's Pre/Post does; without it cum sinks into reshaped thighs.
+  Stand-ins are unlinked from Customize+ (`StandIns.NotThePlayers`), which otherwise treats them as copies of the player.
+- `Windows/DpsWindow.cs` (`/posekit dps`, a quick key, the quick library's button) shows the running DPS and draws
+  `DpsPanel`'s row, the same one the Together panel draws.
+- Debug only: `BoneTest` (`/posekit bonetest [bend]`), `StandInTest` (`/posekit standintest`, `/posekit fluidtest [rrggbb]`) and "Debug: body tests" in
+  the settings (genitals, notes, spot markers, a DPS forced with the target on this screen, each reaction alone).
 
 **Freecam** (`Camera/`): see `PoseKit/Camera/README.md`.
 

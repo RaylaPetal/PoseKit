@@ -33,6 +33,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
+    [PluginService] internal static IGameConfig GameConfig { get; private set; } = null!;
     [PluginService] internal static ISigScanner SigScanner { get; private set; } = null!;
     [PluginService] internal static ITargetManager TargetManager { get; private set; } = null!;
     [PluginService] internal static IContextMenu ContextMenu { get; private set; } = null!;
@@ -52,6 +53,7 @@ public sealed class Plugin : IDalamudPlugin
     private WelcomeWindow WelcomeWindow { get; init; }
     private ChangelogWindow ChangelogWindow { get; init; }
     private ShareWindow ShareWindow { get; init; }
+    private DpsWindow DpsWindow { get; init; }
     private QuickLibraryWindow QuickLibraryWindow { get; init; }
     private LibraryChipWindow LibraryChipWindow { get; init; }
 
@@ -86,7 +88,52 @@ public sealed class Plugin : IDalamudPlugin
     public Sharing.P2pTest P2pTest { get; init; }
     /// The animation speed hook check (shared-pace tasks 1.2 and 1.3): /posekit pacetest.
     public PaceSpike PaceSpike { get; } = new();
+    /// The body rework's bone tests (body-rework-spikes): /posekit bonetest, /posekit standintest.
+    public Body.BoneTest BoneTest { get; init; }
+    public Body.StandInTest StandInTest { get; init; }
+    /// A copy of this player for the body tests, on this screen only.
+    public Body.TestPartner TestPartner { get; init; }
 #endif
+    /// The render hook every body feature writes bones through, and what runs on it (Body/, Body/Dps/).
+    public Body.BoneStage BoneStage { get; init; }
+    public Body.BodyRegistry BodyRegistry { get; } = new();
+    public Body.BodyPipeline BodyPipeline { get; } = new();
+
+    /// The hidden characters fluids are drawn with; last on the bone stage, after everything that draws with them.
+    public Body.StandIns StandIns { get; init; }
+    public Body.Climax.CumStage CumStage { get; init; }
+    public Body.Climax.BodyClimax BodyClimax { get; init; }
+    public Body.Climax.CumEyes CumEyes { get; init; }
+    public Body.Climax.ClimaxService Climax { get; init; }
+    public Windows.ClimaxHeart ClimaxHeart { get; init; }
+    public Body.Fluids.Fluids Fluids { get; init; }
+    public Windows.FluidSpotPick FluidSpotPick { get; init; }
+    public Body.BodySync BodySync { get; init; }
+    public Body.Dps.DpsState DpsState { get; } = new();
+    /// How far down each character is crouched for a DPS (S&amp;G's crouch, Body/Dps/BodyCrouch.cs).
+    public Body.Dps.BodyCrouch BodyCrouch { get; } = new();
+    public Body.Dps.Oral Oral { get; init; }
+    /// The hands on shafts each frame, from the hands writer to the soft penis (Body/Dps/ShaftTouches.cs).
+    public Body.Dps.ShaftTouches ShaftTouches { get; } = new();
+    /// The hands' and torsos' skin for the DPS hands (Body/Dps/HandSkin.cs).
+    public Body.Dps.HandSkin HandSkin { get; init; }
+    /// The hands of a hand DPS: the grip on a shaft, fingering (Body/Dps/DpsHands.cs).
+    public Body.Dps.DpsHands DpsHands { get; init; }
+    /// This player's own DPS spots and setting them up by a click on the skin (Body/SpotEditor.cs).
+    public Body.SpotEditor SpotEditor { get; init; }
+    public Body.Dps.DpsLineUp DpsLineUp { get; init; }
+    public Body.Dps.DpsRestart DpsRestart { get; init; }
+    public Body.Dps.PenisSoft PenisSoft { get; init; }
+    /// Shafts bending off bodies (off but for the Debug panel, as in S&amp;G) and openings measured to fit what's in them.
+    public Body.Dps.ShaftCollide ShaftCollide { get; init; }
+    public Body.Reactions.HoleFit HoleFit { get; init; }
+    public Body.Dps.DpsSessions Dps { get; init; }
+    /// Jiggle, body react, belly, openings, mouth and throat, faces (Body/Reactions), run after the bend.
+    public Body.Reactions.BodyReactions Reactions { get; init; }
+    public Body.Reactions.Faces Faces { get; init; }
+    /// The body's sounds, made by PoseKit and played by it (Body/Sounds).
+    public Body.Sounds.BodySounds BodySounds { get; init; }
+    private bool boneStageTried;
     public PenumbraIpc PenumbraIpc { get; init; }
     public PenumbraPoseScanner PenumbraPoseScanner { get; init; }
     public List<PoseModInfo> DiscoveredPoses { get; private set; } = new();
@@ -102,8 +149,6 @@ public sealed class Plugin : IDalamudPlugin
     public RecentPlays RecentPlays { get; init; }
     public AnimationClaimIndex AnimationClaims { get; } = new();
     public PlayVerifier PlayVerifier { get; init; }
-    public ContactObservations ContactObservations { get; init; }
-    public Bones.ContactObserver ContactObserver { get; init; }
 
     /// Poses claimed by unscanned mods, used only for conflict warnings.
     public Dictionary<PoseIdentifier, List<PenumbraPoseScanner.ExternalPoseClaim>> ExternalPoseClaims { get; private set; } = new();
@@ -123,9 +168,6 @@ public sealed class Plugin : IDalamudPlugin
     /// Mods the partner is offering this side.
     public Sharing.ShareInbox ShareInbox { get; init; }
     public CoupleRelayOutbox CoupleRelayOutbox { get; init; }
-    public Bones.BoneAlignService BoneAlign { get; init; }
-    public Bones.AlignmentMemory AlignmentMemory { get; init; }
-    public Bones.AutoAlignCoordinator AutoAlign { get; init; }
 
     /// The preset loaded into the live-offset editor, so it can be updated in place.
     public NamedPose? LoadedPreset { get; set; }
@@ -170,6 +212,13 @@ public sealed class Plugin : IDalamudPlugin
 #if DEBUG
         TagLatencyProbe = new TagLatencyProbe(SimpleHeelsTags);
 #endif
+        BoneStage = new Body.BoneStage();
+        StandIns = new Body.StandIns(BoneStage, PluginInterface.GetPluginConfigDirectory());
+#if DEBUG
+        BoneTest = new Body.BoneTest(BoneStage);
+        StandInTest = new Body.StandInTest(BoneStage, StandIns);
+        TestPartner = new Body.TestPartner(BoneStage);
+#endif
         AnywherePose = new AnywherePose();
         PoseTrigger = new PoseTrigger(Configuration, OffsetEngine, SimpleHeelsBridge, AnywherePose);
         PoseLock = new PoseLock(Configuration, MovementSuppression, PoseTrigger, FreeCam);
@@ -197,20 +246,76 @@ public sealed class Plugin : IDalamudPlugin
         ShareInbox = new Sharing.ShareInbox(this, ShareNotice, PluginInterface.GetPluginConfigDirectory());
         ShareInbox.OfferArrived += PairingAlerts.Alert;
         CoupleRelayOutbox = new CoupleRelayOutbox(PairingState, PairingListener, PlayPreset);
-        BoneAlign = new Bones.BoneAlignService(Configuration, PairingState, PairingListener, PoseTrigger, OffsetEngine, EmoteSync);
-        AlignmentMemory = new Bones.AlignmentMemory(PluginInterface.GetPluginConfigDirectory());
-        AutoAlign = new Bones.AutoAlignCoordinator(this);
+        BodySync = new Body.BodySync(PairingListener, PairingState);
+        SpotEditor = new Body.SpotEditor(Configuration, BodyRegistry);
+        DpsLineUp = new Body.Dps.DpsLineUp(PoseTrigger, OffsetEngine);
+        HandSkin = new Body.Dps.HandSkin(BodyRegistry);
+        ShaftCollide = new Body.Dps.ShaftCollide(BodyRegistry, DpsState);
+        HoleFit = new Body.Reactions.HoleFit(BodyRegistry, DpsState, () => Configuration.HolesFit);
+        PenisSoft = new Body.Dps.PenisSoft(DpsState, BodyRegistry, Configuration, ShaftTouches, ShaftCollide, BodySync, actor => Dps!.WhoseOf(actor));
+        Dps = new Body.Dps.DpsSessions(this, BodyRegistry, BodyPipeline, DpsState, DpsLineUp, PenisSoft, BodySync, SpotEditor);
+        DpsRestart = new Body.Dps.DpsRestart(DpsState, DpsLineUp);
+        BodyPipeline.Register(Body.BodySlot.LineUp, DpsLineUp);
+        BodyPipeline.Register(Body.BodySlot.LineUp, DpsRestart);
+        BodyCrouch.Attach(DpsState, BodySync, () => Dps.PartnerActor, () => Configuration.DpsOn);
+        Oral = new Body.Dps.Oral(Configuration, DpsState, BodyCrouch, actor => Dps.WhoseOf(actor), () => Reactions!, BodySync)
+        {
+            AnusOf = actor => Dps.HoleOf(actor, Body.Spot.Anus),
+        };
+        // S&G's frame: the crouch of whoever strokes before the soft penis and the hands; then oral, crouch, tits, and
+        // whoever is left on their knees.
+        BodyPipeline.Register(Body.BodySlot.SoftPenis, BodyCrouch.BeforeHands);
+        BodyPipeline.Register(Body.BodySlot.SoftPenis, PenisSoft);
+        DpsHands = new Body.Dps.DpsHands(Configuration, DpsState, BodyRegistry, HandSkin, ShaftTouches, BodyCrouch, actor => Dps.WhoseOf(actor),
+            actor => Dps.Fingered(actor), (actor, spot) => Dps.HoleOf(actor, spot), () => Reactions, BodySync);
+        BodyPipeline.Register(Body.BodySlot.Hands, DpsHands);
+        BodyPipeline.Register(Body.BodySlot.OralTits, Oral);
+        BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch);
+        BodyPipeline.Register(Body.BodySlot.OralTits, new Body.Dps.TitsStroke(DpsState));
+        BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch.AfterLeans);
+        BodyPipeline.Register(Body.BodySlot.Bend, new Body.Dps.DpsBend(DpsState, BodyRegistry, actor => Dps.KnotOf(actor), HoleFit));
+        Reactions = new Body.Reactions.BodyReactions(Configuration, DpsState, () => Dps.PartnerActor, BodySync, BodyPipeline);
+        var faceBones = new Body.Reactions.FaceBones();
+        Faces = new Body.Reactions.Faces(Reactions, faceBones);
+        BodyPipeline.Register(Body.BodySlot.BellyJiggle, new Body.Reactions.Jiggle(Reactions));
+        BodyPipeline.Register(Body.BodySlot.Faces, Faces);
+        // First in its slot: a fingering hand back on the hips it's in, once everything that moves a body has.
+        BodyPipeline.Register(Body.BodySlot.MouthHoles, DpsHands.Follow);
+        BodyPipeline.Register(Body.BodySlot.MouthHoles, new Body.Reactions.MouthFace(Reactions, faceBones));
+        BodyPipeline.Register(Body.BodySlot.MouthHoles, new Body.Reactions.HoleOpen(Reactions, HoleFit));
+        PenisSoft.Reactions = Reactions;
+        BodySounds = new Body.Sounds.BodySounds(Configuration, DpsState, Reactions, Oral, actor => Dps.WhoseOf(actor), BodySync);
+        // The climax: last in the frame. The eyes, the body's waves, then the shaft's throbs; the cum is stepped right after
+        // the pipeline (the tip as it throbs, the skin as everything left it) and drawn by the stand-ins after that.
+        CumStage = new Body.Climax.CumStage(Configuration, BodyRegistry, StandIns, actor => Dps.WhoseOf(actor), BodySync);
+        BodyClimax = new Body.Climax.BodyClimax(Reactions, (actor, side) => DpsHands.ModeOf(actor, side) != 0, BodySounds.MoanImpact);
+        var shaftClimax = new Body.Climax.ShaftClimax(CumStage, Reactions);
+        CumEyes = new Body.Climax.CumEyes(Configuration, Reactions, faceBones, CumStage);
+        BodyPipeline.Register(Body.BodySlot.Climax, CumEyes);
+        BodyPipeline.Register(Body.BodySlot.Climax, BodyClimax);
+        BodyPipeline.Register(Body.BodySlot.Climax, shaftClimax);
+        Climax = new Body.Climax.ClimaxService(BoneStage, DpsState, Dps, BodyRegistry, CumStage, BodyClimax, shaftClimax, CumEyes, PenisSoft, Reactions,
+            BodySounds, BodySync);
+        CumStage.Cum.Throb += (actor, _, _, _) => BodySounds.Throb(actor, CumStage.Tip(actor, out var tip, out _) ? tip : null);
+        Fluids = new Body.Fluids.Fluids(Configuration, BodyRegistry, StandIns, CumStage, DpsState, Dps, Reactions, BodySync, () => Climax.FromHeart);
+        BodyClimax.Started += Fluids.BodyCame;
+        Climax.ShaftCame += Fluids.ShaftCame;
+        Climax.Cleaned += Fluids.Cleaned;
+        ClimaxHeart = new Windows.ClimaxHeart(this);
+        FluidSpotPick = new Windows.FluidSpotPick(this);
+        ApplyUiHide();
+        BoneStage.Add(BodyPipeline);
+        BoneStage.Add(CumStage);
+        BoneStage.Add(StandIns);
         LoopSync = new PartnerLoopSync(this);
         LineUp = new LineUpService(this);
         SeatPlacement = new SeatPlacement(this);
         SeatSnapMemory = new SeatSnapMemory(PluginInterface.GetPluginConfigDirectory());
-        PairingTags = new PairingTagService(PluginInterface.GetPluginConfigDirectory(), AlignmentMemory, PenumbraIpc.TryGetModDirectory, () => PenumbraIpc.TryGetModList()?.Keys);
+        PairingTags = new PairingTagService(PluginInterface.GetPluginConfigDirectory(), PenumbraIpc.TryGetModDirectory, () => PenumbraIpc.TryGetModList()?.Keys);
         if (PairingTags.LoadFailed)
             ChatGui.PrintError("[PoseKit] Couldn't read your pairing tags, so they're off for now. The file is kept as pairing-tags.json.bad.");
         RecentPlays = new RecentPlays(PluginInterface.GetPluginConfigDirectory());
         PlayVerifier = new PlayVerifier(PenumbraIpc);
-        ContactObservations = new ContactObservations(PluginInterface.GetPluginConfigDirectory());
-        ContactObserver = new Bones.ContactObserver(this);
 
         // Reply with this side's own pose state; send nothing when not in a pose.
         PairingListener.PartnerCaptureRequested += (sender, requestId, hint) =>
@@ -263,6 +368,8 @@ public sealed class Plugin : IDalamudPlugin
         WindowSystem.AddWindow(LibraryChipWindow);
         ShareWindow = new ShareWindow(this);
         WindowSystem.AddWindow(ShareWindow);
+        DpsWindow = new DpsWindow(this);
+        WindowSystem.AddWindow(DpsWindow);
         QuickActions = new Input.QuickActions(this);
         InfoBar = new InfoBar(this);
 
@@ -287,6 +394,11 @@ public sealed class Plugin : IDalamudPlugin
                           "/posekit tfc → Toggle freecam.\n" +
                           "/posekit unlock → Let your character move during a PoseKit pose.\n" +
                           "/posekit lineup → Stand on your partner's spot, facing their way, in the pose you're in.\n" +
+                          "/posekit dps → Open the DPS window: what's running, and the spots to start, switch or stop one.\n" +
+                          "/posekit climax → In a DPS, you both come (the heart's click). Otherwise you come.\n" +
+                          "/posekit cum [aim|clean|cleanall] → Come alone, aimed at a click, or clean the cum off you or off your screen.\n" +
+                          "/posekit pushout → Push out what was come in you (the heart's Push out).\n" +
+                          "/posekit milk → Shoot milk (with \"Breast milk squirt climax\" on).\n" +
                           "/posekit sync [delay <seconds>] → Resync nearby players' emotes.\n" +
                           "/posekit sync partner → Match your partner's animation to yours, without restarting either."
         });
@@ -310,7 +422,21 @@ public sealed class Plugin : IDalamudPlugin
         TagLatencyProbe.Dispose();
         P2pTest.Dispose();
         PaceSpike.Dispose();
+        // The stand-in is queued for removal after the next draw, then the stage unhooks and runs what's queued now.
+        BoneTest.Stop();
+        StandInTest.Dispose();
+        TestPartner.Dispose();
 #endif
+        SpotEditor.FadeOff();
+        Climax.Dispose();
+        Dps.Dispose();
+        Body.BodySpots.MouthMiddle = null;
+        DpsLineUp.Cancel();
+        DpsLineUp.Update();
+        BodySync.Dispose();
+        StandIns.Dispose();
+        BoneStage.Dispose();
+        BodySounds.Dispose();
         // Removes any router port mapping a share left open; bounded so unload never hangs on a slow router.
         Sharing.PortMapper.ShutdownAsync().Wait(TimeSpan.FromSeconds(3));
         SimpleHeelsTags.Dispose();
@@ -343,8 +469,6 @@ public sealed class Plugin : IDalamudPlugin
         ShareOutbox.Dispose();
         ShareInbox.Dispose();
         PairingTags.Dispose();
-        AutoAlign.Dispose();
-        BoneAlign.Dispose();
         PairingContextMenu.Dispose();
         PairingInviteNotifier.Dispose();
         PairingListener.Dispose();
@@ -399,14 +523,42 @@ public sealed class Plugin : IDalamudPlugin
         CoupleRelayInbox.Tick();
         CoupleRelayOutbox.Tick();
         PairingTags.Tick();
-        BoneAlign.Tick();
-        AutoAlign.Tick();
         LoopSync.Tick();
-        ContactObserver.Tick();
+        BodySync.Tick();
+        Dps.Tick();
+        DpsRestart.Tick();
+        BodyCrouch.Tick(BodyPipeline);
+#if DEBUG
+        Windows.BodyOralTests.Tick(this);
+#endif
+        Reactions.Tick();
+        Climax.Tick();
+        BodyClimax.Tick(BodyPipeline);
+        CumEyes.Tick(BodyPipeline);
+        {
+            var me = ObjectTable.LocalPlayer;
+            var partner = Dps.PartnerActor;
+            if (partner == 0 && me != null && PairingState.Active) partner = PartnerFinder.Find(PairingState, me)?.Address ?? 0;
+            CumStage.Tick(me?.Address ?? 0, partner, BodyPipeline);
+            Fluids.Tick(me?.Address ?? 0, partner, BodyPipeline);
+        }
+        BodySounds.Tick();
+        ShaftCollide.Tick();
+        HoleFit.Tick();
+        if (BodyPipeline.Active && !BoneStage.Running && !boneStageTried)
+        {
+            boneStageTried = true;
+            BoneStage.Start();
+        }
         PlayVerifier.Tick();
+        StandIns.Tick();
 #if DEBUG
         PaceSpike.Tick();
+        BoneTest.Tick();
+        StandInTest.Tick();
+        TestPartner.Tick();
 #endif
+        BoneStage.Tick();
         QuickActions.Tick();
         Screen.Update(PairingState.PendingInvite, CoupleRelayInbox.Pending,
             ShareInbox.NeedsAnswer && ShareInbox.Current is { } share ? (share.Offer.Id, share.Stage) : null,
@@ -533,12 +685,28 @@ public sealed class Plugin : IDalamudPlugin
         Log.Debug($"[PoseKit] Library index: {LibraryIndex.Count} entries, {LibraryIndex.Count(e => e.IsCouple)} couple.");
     }
 
+    /// The heart can be set to stay when the game's UI is hidden. Dalamud hides everything of a plugin's with it unless
+    /// told not to, so with that setting PoseKit hides the rest itself (<see cref="DrawInterface"/>).
+    public void ApplyUiHide() => PluginInterface.UiBuilder.DisableUserUiHide = Configuration.ClimaxHeart && !Configuration.HeartHideWithUi;
+
     private void DrawInterface()
     {
         if (Screen.Cleared) return;
+        if (GameGui.GameUiHidden)
+        {
+            if (PluginInterface.UiBuilder.DisableUserUiHide) ClimaxHeart.Draw();
+            return;
+        }
         // Before the windows, so the gizmo overlay sits behind them.
         OffsetGizmo.Draw(this);
+#if DEBUG
+        Windows.BodyTestsPanel.DrawMarkers(this);
+#endif
         WindowSystem.Draw();
+        // After the windows: the settings say which spots are open this frame.
+        SpotEditor.Draw();
+        FluidSpotPick.Draw();
+        ClimaxHeart.Draw();
     }
 
     /// Re-applies the preset's mod selection, then triggers the pose.
@@ -740,9 +908,44 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
+        if (string.Equals(splitArgs[0], "dps", StringComparison.OrdinalIgnoreCase))
+        {
+            ToggleDps();
+            return;
+        }
+
         if (string.Equals(splitArgs[0], "lineup", StringComparison.OrdinalIgnoreCase))
         {
             LineUp.Press();
+            return;
+        }
+
+        if (string.Equals(splitArgs[0], "climax", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Climax.Available) Climax.Heart();
+            else ChatGui.Print("[PoseKit] Can't now.");
+            return;
+        }
+
+        if (string.Equals(splitArgs[0], "pushout", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Climax.Available || !Fluids.PushOut()) ChatGui.Print("[PoseKit] Nothing to push out now.");
+            return;
+        }
+
+        if (string.Equals(splitArgs[0], "milk", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Climax.Available || !Fluids.ShootMilk()) ChatGui.Print("[PoseKit] Can't now: turn on \"Breast milk squirt climax\" (Settings, Body, Fluids) and \"Show cum\".");
+            return;
+        }
+
+        if (string.Equals(splitArgs[0], "cum", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Climax.Available) ChatGui.Print("[PoseKit] Can't now.");
+            else if (splitArgs.Length == 2 && string.Equals(splitArgs[1], "aim", StringComparison.OrdinalIgnoreCase)) ClimaxHeart.BeginAim();
+            else if (splitArgs.Length == 2 && string.Equals(splitArgs[1], "clean", StringComparison.OrdinalIgnoreCase)) Climax.CleanUp();
+            else if (splitArgs.Length == 2 && string.Equals(splitArgs[1], "cleanall", StringComparison.OrdinalIgnoreCase)) Climax.CleanAll();
+            else Climax.ComeAlone();
             return;
         }
 
@@ -766,6 +969,30 @@ public sealed class Plugin : IDalamudPlugin
         }
 
 #if DEBUG
+        if (string.Equals(splitArgs[0], "bonetest", StringComparison.OrdinalIgnoreCase))
+        {
+            BoneTest.Command(splitArgs.Length == 2 && string.Equals(splitArgs[1], "bend", StringComparison.OrdinalIgnoreCase)
+                ? Body.BoneTest.Mode.Bend
+                : BoneTest.Active ? null : Body.BoneTest.Mode.Spine);
+            return;
+        }
+
+        if (string.Equals(splitArgs[0], "standintest", StringComparison.OrdinalIgnoreCase))
+        {
+            StandInTest.Command();
+            return;
+        }
+
+        if (string.Equals(splitArgs[0], "fluidtest", StringComparison.OrdinalIgnoreCase))
+        {
+            System.Numerics.Vector3? colour = null;
+            if (splitArgs.Length == 2 && splitArgs[1].TrimStart('#') is { Length: 6 } hex &&
+                uint.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out var rgb))
+                colour = new System.Numerics.Vector3((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f);
+            StandInTest.FluidCommand(colour);
+            return;
+        }
+
         if (string.Equals(splitArgs[0], "pacetest", StringComparison.OrdinalIgnoreCase))
         {
             PaceSpike.Command(splitArgs.Length == 2 && string.Equals(splitArgs[1], "fast", StringComparison.OrdinalIgnoreCase));
@@ -847,6 +1074,7 @@ public sealed class Plugin : IDalamudPlugin
     public void ToggleConfigUi() => ToggleWindow(ConfigWindow);
     public void ToggleMainUi() => ToggleWindow(MainWindow);
     public void ToggleQuickLibrary() => ToggleWindow(QuickLibraryWindow);
+    public void ToggleDps() => ToggleWindow(DpsWindow);
 
     /// Asking for a window while the screen is cleared brings everything back with it open, rather than changing
     /// something the player can't see.

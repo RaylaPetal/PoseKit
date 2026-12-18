@@ -27,11 +27,9 @@ Presets can remember *where* they happened: a spot in the world, a piece of furn
 ### 💞 Pairing
 Pair up with someone to play together: target them and press Pair, or invite them by name. Both of you need PoseKit 3.2 or newer (3.0 works too; 3.1 doesn't).
 
-### 🦴 Bone Align
-Pick a body part on you and one on your partner, press **Align**, and PoseKit aligns the body parts for you.
-
-### 🧠 Alignment Memory
-Once you've aligned an animation, PoseKit remembers it. Next time you play it together, it lines up on its own.
+### 🦴 Body (DPS)
+Play an animation together whose name says what it is, and PoseKit lines you up and bends the penis into its spot, as
+Slappy & Grabby does. The DPS row under Together starts one for any animation. Soft penis and ball physics come with it.
 
 ### 🔄 Emote Sync
 Restart everyone's emotes nearby at the same moment, or use **Sync with partner** to match only your partner's animation to yours without restarting either of you. Animations you play together stay in step on their own.

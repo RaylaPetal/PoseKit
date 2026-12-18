@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace PoseKit.Penumbra;
 
 /// <summary>Which selected options currently claim each pose — shared by the Animations tab's conflict
-/// markers and alignment memory's resolution of hand-typed emotes.</summary>
+/// markers and the play context of hand-typed emotes.</summary>
 public static class ActivePoseMap
 {
     /// Maps each pose to the selected options (in enabled mods only) that replace it. More than one

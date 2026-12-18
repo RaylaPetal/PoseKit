@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Keys;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.Utility;
@@ -247,6 +248,8 @@ public class ConfigWindow : Window, IDisposable
                                      "This shows the rules again before your next share.");
             }
 
+            DrawBody();
+
             PoseKitUi.SectionHeader("Quick Library");
             var neverShowChip = configuration.NeverShowLibraryChip;
             if (ImGui.Checkbox("Never show library chip", ref neverShowChip))
@@ -380,9 +383,67 @@ public class ConfigWindow : Window, IDisposable
             PoseKitUi.TextWrappedDisabled("Questions and bug reports are welcome.");
 #if DEBUG
             DrawTagProbe();
+            BodyTestsPanel.Draw(plugin);
 #endif
         }
         ImGui.EndChild();
+    }
+
+    /// The body features' settings: the DPS, the knot, the soft penis, the balls and the reactions (S&amp;G's defaults).
+    private void DrawBody()
+    {
+        PoseKitUi.SectionHeader("Body");
+        var changed = false;
+        var dpsOn = configuration.DpsOn;
+        if (ImGui.Checkbox("DPS##PoseKitDpsOn", ref dpsOn)) { configuration.DpsOn = dpsOn; changed = true; }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("While paired, a play whose name states the act (vaginal, anal, blowjob, titjob, handjob,\n" +
+                             "licking, fingering, rimming) starts one, and the Together panel's DPS row starts one by hand. Off: neither, and a\n" +
+                             "partner's DPS isn't joined.");
+        using (ImRaii.Disabled(!dpsOn))
+        {
+            var knot = configuration.DpsKnot;
+            if (ImGui.Checkbox("Knot##PoseKitDpsKnot", ref knot)) { configuration.DpsKnot = knot; changed = true; }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Your penis has a knot near its base that holds inside once pushed in.");
+            if (knot)
+            {
+                ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
+                var at = configuration.DpsKnotAt;
+                if (ImGui.SliderFloat("Knot from the base##PoseKitDpsKnotAt", ref at, 0f, 40f, "%.1f cm")) { configuration.DpsKnotAt = at; changed = true; }
+                ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
+                var give = configuration.DpsKnotGive;
+                if (ImGui.SliderFloat("Knot size##PoseKitDpsKnotGive", ref give, 0.5f, 10f, "%.1f cm")) { configuration.DpsKnotGive = give; changed = true; }
+            }
+        }
+        if (dpsOn)
+        {
+            ImGui.TextUnformatted("Your spots");
+            BodySpotsSettings.Draw(plugin.SpotEditor);
+        }
+        var rests = configuration.PenisRests;
+        if (ImGui.Checkbox("Penis softens when left alone##PoseKitPenisRests", ref rests)) { configuration.PenisRests = rests; changed = true; }
+        if (rests)
+        {
+            ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
+            var stays = configuration.PenisStaysHard;
+            if (ImGui.SliderFloat("Stays hard for##PoseKitPenisStays", ref stays, 0.5f, 30f, "%.1f min")) { configuration.PenisStaysHard = stays; changed = true; }
+        }
+        var physics = configuration.PenisPhysics;
+        if (ImGui.Checkbox("Soft penis swings##PoseKitPenisPhysics", ref physics)) { configuration.PenisPhysics = physics; changed = true; }
+        var balls = configuration.BallPhysics;
+        if (ImGui.Checkbox("Balls hang and swing##PoseKitBallPhysics", ref balls)) { configuration.BallPhysics = balls; changed = true; }
+        changed |= PenisSoftSettings.Draw(configuration);
+        changed |= BodyHandsSettings.Draw(configuration, plugin.DpsHands);
+        changed |= BodyCumSettings.Draw(plugin);
+        changed |= BodyFluidSettings.Draw(plugin);
+        ImGui.Spacing();
+        ImGui.TextUnformatted("Reactions during a DPS");
+        changed |= BodyReactionsSettings.Draw(configuration);
+        ImGui.Spacing();
+        ImGui.TextUnformatted("Sounds of a DPS");
+        changed |= BodySoundsSettings.Draw(plugin);
+        PoseKitUi.TextWrappedDisabled("Your partner sees these as you set them. Lalafells are left out.");
+        if (changed) configuration.Save();
     }
 
 #if DEBUG

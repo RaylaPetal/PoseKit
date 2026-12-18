@@ -64,7 +64,8 @@ public sealed class PairingListener : IDisposable
     private const string CoupleCaptureReplyKeyword = "posekitcouplecapturereply";
     private const string CoupleRelayKeyword = "posekitcoupleplay";
     private const string CoupleAnswerKeyword = "posekitcoupleanswer";
-    private const string BoneAlignKeyword = "posekitalign";
+    /// Sent by versions with Bone Align when it started; swallowed so nothing else reads it.
+    private const string RetiredBoneAlignKeyword = "posekitalign";
     private const string LineUpKeyword = "posekitlineup";
     private const string LoopSyncKeyword = "posekitloopsync";
     private const string RoleRelayKeyword = "posekitrole";
@@ -99,7 +100,8 @@ public sealed class PairingListener : IDisposable
     /// The partner withdrew the relay with this name.
     public event Action<PartnerIdentity, string>? RelayCancelReceived;
 
-    public event Action<PartnerIdentity>? PartnerBoneAlignStarted;
+    /// A body line from the partner (the text after "posekitbody "), for BodySync.
+    public event Action<PartnerIdentity, string>? BodyLineReceived;
 
     /// The partner lined up on this player, so this side must not be lined up on them too.
     public event Action<PartnerIdentity>? PartnerLinedUp;
@@ -180,10 +182,11 @@ public sealed class PairingListener : IDisposable
         state.Touch();
     }
 
-    public void AnnounceBoneAlign()
+    /// Sends a body line to the partner. Profiles and events go by whichever path PairingTransport picks.
+    public void SendBody(string rest)
     {
         if (state.Peer is not { } peer) return;
-        PairingTransport.Send(peer, PairingComposer.ComposeBoneAlign());
+        PairingTransport.Send(peer, PairingComposer.ComposeBody(rest));
         state.Touch();
     }
 
@@ -404,11 +407,13 @@ public sealed class PairingListener : IDisposable
             return;
         }
 
-        if (text.StartsWith(BoneAlignKeyword, StringComparison.OrdinalIgnoreCase))
+        if (text.StartsWith(RetiredBoneAlignKeyword, StringComparison.OrdinalIgnoreCase)) return;
+
+        if (text.StartsWith(PairingComposer.BodyKeyword, StringComparison.OrdinalIgnoreCase))
         {
-            if (!state.Active || state.Peer is not { } alignPeer || !alignPeer.Equals(sender)) return;
+            if (!state.Active || state.Peer is not { } bodyPeer || !bodyPeer.Equals(sender)) return;
             state.Touch();
-            PartnerBoneAlignStarted?.Invoke(sender);
+            BodyLineReceived?.Invoke(sender, text[PairingComposer.BodyKeyword.Length..].Trim());
             return;
         }
 
