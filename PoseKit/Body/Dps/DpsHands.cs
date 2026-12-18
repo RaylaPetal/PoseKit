@@ -18,7 +18,7 @@ namespace PoseKit.Body.Dps;
 /// the fingering shapes and FingeringHand) and the hands' pass of Hands.cs (ApplyHandSet's grip and fingering branches,
 /// ShaftGripFromArm, the natural arm loop, PoseFingers, WrapFingers, FingerReachBend, FingerFollow, BlendArm), numbers
 /// unchanged. Left out, as PoseKit has none of them: grabs by mouse, slaps, the test toy, a hand on one's own body, both
-/// hands on one shaft, Customize+'s arm changes cancelled. The frozen-pose rule is the pipeline's, so S&amp;G's own
+/// hands on one shaft. Customize+'s turns on the arm are undone as S&amp;G does (SkinTrack.cs, CancelAfterUs). The frozen-pose rule is the pipeline's, so S&amp;G's own
 /// bookkeeping for it is gone; only the arm's blend from the animation is kept.</remarks>
 public sealed unsafe partial class DpsHands : IBodyWriter
 {
@@ -48,6 +48,9 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         public bool Releasing, Away;
         public float FarFor;
         public long LinkFrame, PosedFrame = -10;
+        /// The hand as posed last frame, before Customize+'s turns were undone (model space).
+        public Matrix4x4 WantedHand;
+        public bool HasWantedHand;
         public double WrongSince = -1;
 
         // The stroke, its owner's.
@@ -353,6 +356,19 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         }
         tubeOn = false;
         var unit = 1f / body.Size;
+        // Customize+ changes the arm and hand after PoseKit. Its turns are undone bone by bone at the end; its sizes and
+        // shifts stay (a profile's bigger hand or longer arm), so the hand is aimed through what they do to it: how it was
+        // drawn last frame against how it was posed.
+        var cancelling = config.ArmCancelChanges && body.LocalChange != null;
+        Matrix4x4 handDelta;
+        if (!cancelling) handDelta = body.ChangeOf(hand);
+        else handDelta = hold.HasWantedHand && body.DrawnLast(hand, out var drawnHand) && Matrix4x4.Invert(hold.WantedHand, out var wantedUndo)
+            ? wantedUndo * drawnHand : Matrix4x4.Identity;
+        if (!float.IsFinite(handDelta.M11) || !float.IsFinite(handDelta.M41)) handDelta = Matrix4x4.Identity;
+        // The hand's size as drawn, for the fingers' thickness.
+        var handGrow = Math.Clamp((new Vector3(handDelta.M11, handDelta.M12, handDelta.M13).Length() + new Vector3(handDelta.M21, handDelta.M22, handDelta.M23).Length() +
+            new Vector3(handDelta.M31, handDelta.M32, handDelta.M33).Length()) / 3, 0.5f, 2f);
+        if (!float.IsFinite(handGrow)) handGrow = 1;
         var palmTarget = shoulder;
         var palmFace = Vector3.UnitZ;
         var fingerWay = -Vector3.UnitY;
@@ -384,7 +400,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             var measured = registry.MeasuredRadius(hold.Giver);
             tubeRadius = (measured > 0 ? measured * arm.PenisFit : PenisRadius) * hold.ShaftScale * unit;
             if (hold.StrokeThick != 0) tubeRadius = MathF.Max(0.004f, tubeRadius + hold.StrokeThick * unit);
-            fingerThickness = FingerThickness * scaleBy;
+            fingerThickness = FingerThickness * scaleBy * handGrow;
             var radial = Bones.SafeNormal(x * GripOffset.X * mirror + y * GripOffset.Y, -x * mirror);
             // Made for where the arm comes from: in front, behind, the side, above.
             var armGrip = ShaftGripFromArm(hold, side, gripPoint, z, x, y, shoulder, out var armRadial, out _, out var armFingers);
@@ -453,6 +469,16 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             fingerWay = Bones.SafeNormal(hold.SmoothFingers - palmFace * Vector3.Dot(hold.SmoothFingers, palmFace), fingerWay);
         }
 
+        // Aimed so the hand as drawn (after Customize+'s sizes) lands there.
+        var tipWanted = finger.Tip;
+        fingerDelta = handDelta;
+        if (Matrix4x4.Invert(handDelta, out var handUndo))
+        {
+            palmTarget = Vector3.Transform(palmTarget, handUndo);
+            palmFace = Bones.SafeNormal(Vector3.TransformNormal(palmFace, handUndo), palmFace);
+            fingerWay = Bones.SafeNormal(Vector3.TransformNormal(fingerWay, handUndo), fingerWay);
+        }
+
         // The shoulder helps a little: the collarbone turns toward where the hand is going, then the arm does the rest.
         var collar = body.Index($"j_sako_{s}");
         if (collar >= 0 && arm.ShoulderHelp > 0 && body.Read(collar, out var collarAt, out _) && body.Read(upper, out var shoulderAt, out _))
@@ -504,6 +530,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         if (natural == null)
         {
             // Not an arm's bones on this skeleton: left as animated.
+            hold.HasWantedHand = false;
             Blend(body, hold, side, upper);
             return;
         }
@@ -578,7 +605,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
                 if (FingerTip(body, side, out var tipNow))
                 {
                     hold.FingerDepth = finger.Depth;
-                    hold.FingerOff = Vector3.Distance(tipNow, finger.Tip) * body.Size;
+                    hold.FingerOff = Vector3.Distance(Vector3.Transform(tipNow, handDelta), tipWanted) * body.Size;
                     hold.FingerIn = !hold.Away && hold.Weight >= 0.9f && hold.FingerOff <= HandMath.FingerInWithin;
                     hold.FingerInFrame = number;
                     if (hold.FingerIn) hold.FingerInAt = now;
@@ -588,13 +615,36 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         }
         tubeOn = false;
         Blend(body, hold, side, upper);
+        // Customize+'s own turns on the arm bones (carried down to the hand and fingers) undone, so the arm is drawn just
+        // as posed here. After the blend, so what's measured next frame is the arm as it really is, and blended in and out
+        // with it: letting go, its turns come back smoothly.
+        if (cancelling)
+        {
+            var w = Bones.SmoothStep(hold.Weight);
+            var tree = body.Subtree(upper);
+            hkQsTransformf[]? plain = null;
+            if (w < 0.999f)
+            {
+                plain = new hkQsTransformf[tree.Length];
+                for (var k = 0; k < tree.Length; k++)
+                    if (Bones.At(body.Pose, tree[k]) is var bone && bone != null) plain[k] = *bone;
+            }
+            hold.HasWantedHand = CancelAfterUs(body, upper, hand, out hold.WantedHand);
+            if (plain != null)
+                for (var k = 0; k < tree.Length; k++)
+                    if (Bones.At(body.Pose, tree[k]) is var bone && bone != null) *bone = Mix(plain[k], *bone, w);
+            // Fingering: where the wrist is against her hips taken again, as set now. Taken before, putting the hand back
+            // on her hips later undid the undoing.
+            if (hold.Finger && hold.FollowFrame == number) FollowNote(body, giver, hold, side);
+        }
+        else hold.HasWantedHand = false;
 
         // For the soft penis (a stroking hand firms it) and the sounds. Heard once the hand is mostly there, not while it's
         // still coming or going.
         if (hold.Releasing || hold.Away) return;
         if (grip) touches.Note(new ShaftTouch(hold.Giver, hold.Owner, side, hold.GripT, true, false));
         if (hold.Weight > 0.5f)
-            dps.NoteHand(new DpsHand(hold.Giver, hold.Owner, side, hold.GripT, hold.Speed, grip ? hold.GripPointWorld : body.ToWorld(finger.Tip),
+            dps.NoteHand(new DpsHand(hold.Giver, hold.Owner, side, hold.GripT, hold.Speed, grip ? hold.GripPointWorld : body.ToWorld(tipWanted),
                 hold.Finger, hold.Finger && FingersInLately(hold), dt));
     }
 

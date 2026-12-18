@@ -69,7 +69,7 @@ public static class BodyFluidSettings
         ImGui.Spacing();
         ImGui.TextColored(PoseKitUi.Accent, "Milk");
         Check("Milk when you come##PoseKitLactateClimax", c.LactateOnClimax, v => c.LactateOnClimax = v,
-            "Milk comes when you come in the climax sequence, and the climax bar's More menu gets Shoot milk.");
+            "Milk comes by itself when you come in the climax sequence. Shoot milk in the climax bar's More menu works either way.");
         Check("Milk drips during a titjob##PoseKitMilkDrips", c.MilkDrips, v => c.MilkDrips = v);
         Check("Milk drips during any DPS##PoseKitMilkDripsDps", c.MilkDripsDps, v => c.MilkDripsDps = v, "After half a minute of any DPS of yours.");
         Percent("Milk thickness##PoseKitMilkThick", c.MilkThickness, FluidSet.ThickLeast, FluidSet.ThickMost, v => c.MilkThickness = v);

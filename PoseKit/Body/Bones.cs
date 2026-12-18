@@ -90,6 +90,23 @@ public static unsafe class Bones
     public static Quaternion Rotation(in hkQsTransformf t) => new(t.Rotation.X, t.Rotation.Y, t.Rotation.Z, t.Rotation.W);
     public static Vector3 Scale(in hkQsTransformf t) => new(t.Scale.X, t.Scale.Y, t.Scale.Z);
 
+    public static Matrix4x4 Matrix(Vector3 at, Quaternion turn, Vector3 scale) =>
+        Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromQuaternion(turn) * Matrix4x4.CreateTranslation(at);
+
+    public static Matrix4x4 Matrix(in hkQsTransformf t) => Matrix(Translation(t), Rotation(t), Scale(t));
+
+    /// A bone's turn and place only (its size taken out).
+    public static Matrix4x4 Rigid(Matrix4x4 m) => Matrix(m.Translation, RigidTurn(m), Vector3.One);
+
+    public static Quaternion RigidTurn(Matrix4x4 m)
+    {
+        var x = SafeNormal(new Vector3(m.M11, m.M12, m.M13), Vector3.UnitX);
+        var y = SafeNormal(new Vector3(m.M21, m.M22, m.M23), Vector3.UnitY);
+        var z = SafeNormal(new Vector3(m.M31, m.M32, m.M33), Vector3.UnitZ);
+        var r = new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1);
+        return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(r));
+    }
+
     /// A bone turned by <paramref name="turn"/> round <paramref name="pivot"/>, and grown by <paramref name="grow"/>.
     public static hkQsTransformf Turned(in hkQsTransformf start, Vector3 pivot, Quaternion turn, float grow = 1f)
     {

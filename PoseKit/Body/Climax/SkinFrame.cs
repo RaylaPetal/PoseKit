@@ -211,6 +211,7 @@ public sealed unsafe class SkinFrame
         var pose = Body.Pose;
         var changed = 0;
         var most = 1f;
+        var which = new System.Text.StringBuilder();
         // Not on a frame the game didn't pose it again: read and drawn are the same then, and nothing would be measured.
         var posedAgain = false;
         for (var b = 0; b < boneOk.Length; b++) posedAgain |= boneOk[b] && !held[b];
@@ -244,6 +245,7 @@ public sealed unsafe class SkinFrame
             fixOk[b] = true;
             if (move.Length() > 0.002f || MathF.Abs(size.X - 1f) + MathF.Abs(size.Y - 1f) + MathF.Abs(size.Z - 1f) > 0.02f)
             {
+                if (!fixSaid) which.Append($" {cloud.BoneNames[b]}(x{MathF.Max(size.X, MathF.Max(size.Y, size.Z)):0.##} {move.Length() * 100f:0.#}cm)");
                 changed++;
                 most = MathF.Max(most, MathF.Max(size.X, MathF.Max(size.Y, size.Z)));
             }
@@ -252,7 +254,7 @@ public sealed unsafe class SkinFrame
         if (changed > 0 && !fixSaid)
         {
             fixSaid = true;
-            Plugin.Log.Information($"[body] skin of {Body.Actor:X}: {changed} bones reshaped after the bone stage (largest x{most:0.00}); cum follows the drawn shape");
+            Plugin.Log.Information($"[body] skin of {Body.Actor:X}: {changed} bones reshaped after the bone stage (largest x{most:0.00}); cum follows the drawn shape:{which}");
         }
     }
 

@@ -32,6 +32,8 @@ public sealed unsafe partial class DpsHands
     private bool tubeOn;
     private Vector3 tubeAt, tubeDir;
     private float tubeRadius, fingerThickness;
+    /// The drawn hand against ours (Customize+), model space.
+    private Matrix4x4 fingerDelta = Matrix4x4.Identity;
 
     private readonly Dictionary<(nint Skeleton, int Upper), ArmRest?> armRests = [];
     private readonly HashSet<int> singleBone = [];
@@ -413,6 +415,7 @@ public sealed unsafe partial class DpsHands
                         points.RemoveAt(k);
                         onB.RemoveAt(k);
                     }
+                var drawn = fingerDelta;
                 // How far the digit is off the shaft (its nearest point; negative: in it) at a curl.
                 float Closest(float t)
                 {
@@ -424,6 +427,8 @@ public sealed unsafe partial class DpsHands
                     {
                         var q = pivotA + Vector3.Transform(points[k] - pivotA, ra);
                         if (onB[k]) q = pivotBNow + Vector3.Transform(q - pivotBNow, rb);
+                        // Where that point of the finger is drawn.
+                        q = Vector3.Transform(q, drawn);
                         closest = MathF.Min(closest, TubeDistance(q) - tubeRadius - thickness);
                     }
                     return closest;
@@ -514,6 +519,67 @@ public sealed unsafe partial class DpsHands
     private static hkQsTransformf Mix(in hkQsTransformf a, in hkQsTransformf b, float t) =>
         Bones.Make(Vector3.Lerp(Bones.Translation(a), Bones.Translation(b), t), Quaternion.Slerp(Bones.Rotation(a), Bones.Rotation(b), t),
             Vector3.Lerp(Bones.Scale(a), Bones.Scale(b), t));
+
+    /// Undoes Customize+'s turns on an arm (each bone's own, carried down the chain); its sizes and shifts stay. Each
+    /// bone under <paramref name="root"/> is set so that, once Customize+ is applied on top, it's drawn turned just as
+    /// posed. The hand as wanted (before this) comes back, to measure where it's drawn. False: not measured yet.
+    private static bool CancelAfterUs(Body body, int root, int handRoot, out Matrix4x4 wantedHand)
+    {
+        wantedHand = Matrix4x4.Identity;
+        var local = body.LocalChange;
+        var pose = body.Pose;
+        if (local == null || root < 0) return false;
+        var parents = pose->Skeleton->ParentIndices;
+        var tree = body.Subtree(root);
+        var wanted = new Dictionary<int, Matrix4x4>(tree.Length);
+        foreach (var index in tree)
+        {
+            if (index >= local.Length || index >= parents.Length) return false;
+            var bone = Bones.At(pose, index);
+            if (bone == null) return false;
+            wanted[index] = Bones.Matrix(*bone);
+        }
+        if (handRoot >= 0 && wanted.TryGetValue(handRoot, out var hand)) wantedHand = hand;
+        // Customize+ works on the bones as they're left: its turns and shifts on a bone, carried down to its children; its
+        // sizes on each bone itself. Measured per bone against its parent,
+        //   drawn (against its parent as drawn) = (its change) x (ours against our parent)
+        // and each bone should be drawn turned and placed just as posed against its posed parent, so it's set to
+        //   (its change undone) x (as posed) x (posed parent undone) x (parent as set)
+        // with its size left as posed (Customize+ then puts its own sizes on top).
+        var written = new Dictionary<int, Matrix4x4>(tree.Length);
+        var sets = new List<(int Index, Vector3 At, Quaternion Turn, Vector3 Scale)>(tree.Length);
+        foreach (var index in tree)
+        {
+            int parent = parents[index];
+            Matrix4x4 parentWanted, parentSet;
+            if (wanted.TryGetValue(parent, out var pw))
+            {
+                parentWanted = Bones.Rigid(pw);
+                if (!written.TryGetValue(parent, out parentSet)) return false;
+            }
+            else
+            {
+                var p = Bones.At(pose, parent);
+                if (p == null) return false;
+                parentSet = parentWanted = Bones.Matrix(Bones.Translation(*p), Quaternion.Normalize(Bones.Rotation(*p)), Vector3.One);
+            }
+            if (!Matrix4x4.Invert(local[index], out var undo) || !Matrix4x4.Invert(parentWanted, out var parentUndo)) return false;
+            var set = undo * Bones.Rigid(wanted[index]) * parentUndo * parentSet;
+            var turn = Bones.RigidTurn(set);
+            var at = set.Translation;
+            if (!float.IsFinite(at.X) || !float.IsFinite(turn.W)) return false;
+            written[index] = Bones.Matrix(at, turn, Vector3.One);
+            var w = wanted[index];
+            sets.Add((index, at, turn, new Vector3(new Vector3(w.M11, w.M12, w.M13).Length(), new Vector3(w.M21, w.M22, w.M23).Length(),
+                new Vector3(w.M31, w.M32, w.M33).Length())));
+        }
+        foreach (var (index, at, turn, scale) in sets)
+        {
+            var target = Bones.At(pose, index);
+            if (target != null) *target = Bones.Make(at, turn, scale);
+        }
+        return true;
+    }
 
     /// An arm (its bones parent first) blended between the animation's and ours, joint by joint: each bone's turn and offset
     /// against its parent blended, then carried down the blended parent. Bone by bone in model space every bone took its own

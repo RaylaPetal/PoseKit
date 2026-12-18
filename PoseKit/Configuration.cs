@@ -121,6 +121,8 @@ public class Configuration : IPluginConfiguration
     public float ArmElbowEase { get; set; } = 6f;
     public bool ArmSteadyElbows { get; set; }
     public bool ArmAvoidBody { get; set; }
+    /// S&amp;G's "Undo Customize+ on the grabbing arm".
+    public bool ArmCancelChanges { get; set; } = true;
     public float ArmClearance { get; set; } = 1f;
     public float ArmShoulderHelp { get; set; } = 0.12f;
     public float ArmGripTilt { get; set; } = 15f;

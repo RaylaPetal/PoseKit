@@ -66,6 +66,78 @@ public sealed unsafe class Body
     internal hkQsTransformf[] Before = [];
     internal int BeforeCount;
 
+    // Every bone as PoseKit left it and as it was drawn after other plugins (S&G's Pre, Post, Delta and LocalDelta).
+    private Matrix4x4[]? left, drawnAll, change, localChange;
+    private const float LocalChangeEase = 0.25f;
+
+    /// Each bone's own change by other plugins against its parent, turns and shifts only (Customize+'s rotation on an
+    /// upper arm, say): the same whatever the pose. Null until measured.
+    public Matrix4x4[]? LocalChange => localChange;
+
+    /// A bone's change in model space from how PoseKit left it to how it was drawn last frame; identity when not measured.
+    public Matrix4x4 ChangeOf(int index) => change != null && index >= 0 && index < change.Length ? change[index] : Matrix4x4.Identity;
+
+    /// Where a bone was drawn last frame, after other plugins.
+    public bool DrawnLast(int index, out Matrix4x4 drawn)
+    {
+        drawn = Matrix4x4.Identity;
+        if (drawnAll == null || index < 0 || index >= drawnAll.Length) return false;
+        drawn = drawnAll[index];
+        return true;
+    }
+
+    /// End of the bone stage: the bones as PoseKit leaves them.
+    internal void NoteLeft()
+    {
+        var count = Math.Min(Pose->ModelPose.Length, Pose->Skeleton->Bones.Length);
+        if (left == null || left.Length != count) left = new Matrix4x4[count];
+        for (var i = 0; i < count; i++) left[i] = Bones.Matrix(Pose->ModelPose[i]);
+    }
+
+    /// After the draw: what other plugins did to each bone since <see cref="NoteLeft"/>. Eased, as in S&amp;G: undoing a
+    /// change by its measure and measuring what that gives went back and forth every frame.
+    internal void NoteDrawn(hkaPose* pose)
+    {
+        if (left == null || pose->ModelInSync == 0) return;
+        if (pose->ModelPose.Length < left.Length)
+        {
+            change = localChange = drawnAll = null;
+            return;
+        }
+        var n = left.Length;
+        var posts = new Matrix4x4[n];
+        var delta = new Matrix4x4[n];
+        for (var i = 0; i < n; i++)
+        {
+            posts[i] = Bones.Matrix(pose->ModelPose[i]);
+            delta[i] = Matrix4x4.Invert(left[i], out var undo) ? undo * posts[i] : Matrix4x4.Identity;
+            if (!float.IsFinite(delta[i].M11) || !float.IsFinite(delta[i].M41)) delta[i] = Matrix4x4.Identity;
+        }
+        var parents = pose->Skeleton->ParentIndices;
+        var local = new Matrix4x4[n];
+        for (var i = 0; i < n; i++)
+        {
+            local[i] = Matrix4x4.Identity;
+            int parent = i < parents.Length ? parents[i] : -1;
+            if (parent < 0 || parent >= n) continue;
+            // Turns and shifts only: sizes don't carry to a bone's children, so with them left in, a child against a
+            // stretched parent comes out skewed.
+            if (!Matrix4x4.Invert(Bones.Rigid(left[parent]), out var leftParentUndo) || !Matrix4x4.Invert(Bones.Rigid(posts[parent]), out var postParentUndo)) continue;
+            var localLeft = Bones.Rigid(left[i]) * leftParentUndo;
+            var localPost = Bones.Rigid(posts[i]) * postParentUndo;
+            if (!Matrix4x4.Invert(localLeft, out var localLeftUndo)) continue;
+            var d = localPost * localLeftUndo;
+            if (float.IsFinite(d.M11) && float.IsFinite(d.M41)) local[i] = d;
+        }
+        if (localChange != null && localChange.Length == n)
+            for (var i = 0; i < n; i++) local[i] = Matrix4x4.Lerp(localChange[i], local[i], LocalChangeEase);
+        if (change != null && change.Length == n)
+            for (var i = 0; i < n; i++) delta[i] = Matrix4x4.Lerp(change[i], delta[i], 0.5f);
+        localChange = local;
+        change = delta;
+        drawnAll = posts;
+    }
+
     internal bool Begin()
     {
         Pose = null;
@@ -79,6 +151,7 @@ public sealed unsafe class Body
             names.Clear();
             subtrees.Clear();
             Last.Clear();
+            left = drawnAll = change = localChange = null;
             for (var i = 0; i < boneCount; i++)
                 if (pose->Skeleton->Bones[i].Name.String is { Length: > 0 } name) names.TryAdd(name, i);
         }
@@ -220,6 +293,7 @@ public sealed unsafe class BodyPipeline : IBoneWriter
             if (!bodies.TryGetValue(actor, out var body)) continue;
             var pose = Bones.Pose((GameObject*)actor, out _);
             if (pose == null || pose != body.Pose) continue;
+            body.NoteDrawn(pose);
             foreach (var key in new List<long>(body.Last.Keys))
             {
                 if (key >> 16 != 0) continue;
@@ -272,6 +346,7 @@ public sealed unsafe class BodyPipeline : IBoneWriter
     {
         var pose = body.Pose;
         if (pose == null) return false;
+        body.NoteLeft();
         // Bones written last frame and not this one keep no memory: they were put back already in Start.
         body.Last.Clear();
         var count = Math.Min(body.BeforeCount, pose->ModelPose.Length);

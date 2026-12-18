@@ -112,8 +112,9 @@ public sealed unsafe partial class Fluids : IStageGuest
     /// A hole of this player's was come in: Push out has something to push.
     public bool CanPushOut => people.TryGetValue(self, out var p) && (p.Filled[0] || p.Filled[1]) && !floodBusy;
 
-    /// Shoot milk is offered: lactate on climax is on.
-    public bool MilkOffered => self != 0 && !BodyRegistry.DrawnLalafell(self) && config.LactateOnClimax && config.CumOn;
+    /// Shoot milk is offered: whenever fluids show. S&amp;G offers it only with milk on a climax turned on, which hid the
+    /// button from anyone who wanted milk by hand and not with every climax.
+    public bool MilkOffered => self != 0 && !BodyRegistry.DrawnLalafell(self) && config.CumOn;
 
     /// Push out: the filled hole (the anus first, if both) opens and pours out, on both screens.
     public bool PushOut()

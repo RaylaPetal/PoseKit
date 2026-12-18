@@ -84,6 +84,7 @@ public static class BodyHandsSettings
             changed |= Tick("Keep the arm out of the body##PoseKitArm", c.ArmAvoidBody, x => c.ArmAvoidBody = x, "The elbow swings around both torsos. Costs a little each frame.");
             using (ImRaii.Disabled(!c.ArmAvoidBody))
                 changed |= Slider("Arm thickness##PoseKitArm", c.ArmClearance, 0.3f, 2.5f, "%.2f", 1f, x => c.ArmClearance = x, "How thick the arm is taken to be for that.");
+            changed |= Tick("Ignore Customize+ turns on the arm##PoseKitArm", c.ArmCancelChanges, x => c.ArmCancelChanges = x, "A Customize+ profile that turns arm or hand bones would otherwise twist the wrist of a reaching hand. Sizes from the profile stay.");
             changed |= Slider("Shoulder help##PoseKitArm", c.ArmShoulderHelp, 0f, 1f, "%.2f", 0.12f, x => c.ArmShoulderHelp = x, "How much the collarbone moves toward what the hand reaches for.");
             changed |= Slider("Grip slant##PoseKitArm", c.ArmGripTilt, 0f, 60f, "%.0f°", 15f, x => c.ArmGripTilt = x, "");
             changed |= Slider("Hand off the penis##PoseKitArm", c.ArmHandDistance, -2f, 2f, "%.1f cm", 0f, x => c.ArmHandDistance = x, "The palm further off the shaft, or below 0 pressed in.");
