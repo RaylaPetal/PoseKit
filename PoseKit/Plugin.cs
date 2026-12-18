@@ -281,6 +281,7 @@ public sealed class Plugin : IDalamudPlugin
         BodyPipeline.Register(Body.BodySlot.Faces, Faces);
         // First in its slot: a fingering hand back on the hips it's in, once everything that moves a body has.
         BodyPipeline.Register(Body.BodySlot.MouthHoles, DpsHands.Follow);
+        BodyPipeline.Register(Body.BodySlot.MouthHoles, DpsHands.Help);
         BodyPipeline.Register(Body.BodySlot.MouthHoles, new Body.Reactions.MouthFace(Reactions, faceBones));
         BodyPipeline.Register(Body.BodySlot.MouthHoles, new Body.Reactions.HoleOpen(Reactions, HoleFit));
         PenisSoft.Reactions = Reactions;

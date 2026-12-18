@@ -16,6 +16,13 @@ public static class BodyOralSettings
     public static bool Draw(Configuration c)
     {
         var changed = false;
+        var helpHands = c.OralHands;
+        if (ImGui.Checkbox("Hands join in when no animation plays##PoseKitOralHands", ref helpHands))
+        {
+            c.OralHands = helpHands;
+            changed = true;
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Oral started from the DPS row while standing: one hand holds the shaft and the other rests on a thigh. Licking, both rest on the thighs.");
         if (ImGui.TreeNode("Head bobbing##PoseKitOralBob"))
         {
             var bob = c.OralBob;

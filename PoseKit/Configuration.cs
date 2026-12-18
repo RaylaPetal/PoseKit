@@ -121,6 +121,8 @@ public class Configuration : IPluginConfiguration
     public float ArmElbowEase { get; set; } = 6f;
     public bool ArmSteadyElbows { get; set; }
     public bool ArmAvoidBody { get; set; }
+    /// PoseKit's own: with no animation playing, the hands of whoever's mouth it is go to the shaft and a thigh.
+    public bool OralHands { get; set; } = true;
     /// S&amp;G's "Undo Customize+ on the grabbing arm".
     public bool ArmCancelChanges { get; set; } = true;
     public float ArmClearance { get; set; } = 1f;

@@ -190,7 +190,9 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   fingering: the natural arm solve (from Instant Edit, GPL-3.0), fingers wrapped on the measured shaft, fingering shapes on
   the hips, the bend to reach. `HandSkin` gives it the hand and torso skin. Its `Follow` writer must stay first in the
   MouthHoles slot (the hand put back on hips that moved). Each hand's `HandSet` travels as profile keys `hl hr`; `ArmSet`
-  is this screen's own. It notes `ShaftTouches`, `DpsState.NoteHand` and `BodyReactions.FingerNote`. `TitsStroke` is still a
+  is this screen's own. Customize+'s turns on the reaching arm are undone as S&G does (`Body.LocalChange`,
+  `CancelAfterUs`). PoseKit's own: in a mouth DPS with no animation (`Mode` Normal), its `Help` writer (second in the
+  MouthHoles slot, after the kneel and lean) holds the shaft's base and rests the other hand on a thigh (`OralHands`). It notes `ShaftTouches`, `DpsState.NoteHand` and `BodyReactions.FingerNote`. `TitsStroke` is still a
   stand-in, and there's no second hand or hand on oneself (`DpsSessions.TwoHands`).
 - Whose settings: `DpsSessions.WhoseOf` (`BodyWhose`). A partner who sent no profile gets S&G's answer per setting, not the
   defaults. `SpotEditor` sets this player's pussy, anus and mouth spots by a click on the skin.
