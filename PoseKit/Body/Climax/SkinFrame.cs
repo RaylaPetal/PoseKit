@@ -405,7 +405,7 @@ public sealed unsafe class SkinFrame
     /// neighbour that's furthest down, until there's none lower (the underside of a breast, the floor side of a thigh).
     public int[] Run(int vertex, int steps)
     {
-        if (!ok || cloud == null || !Point(vertex, out var at, out _)) return [];
+        if (!ok || cloud == null || !Point(vertex, out var at, out var facing)) return [];
         var down = Vector3.Transform(-Vector3.UnitY, Quaternion.Inverse(Body.RootTurn));
         var run = new List<int>();
         var here = vertex;
@@ -415,22 +415,27 @@ public sealed unsafe class SkinFrame
             var best = -1;
             var bestFall = 0.006f;
             var bestAt = at;
+            var bestFacing = facing;
             for (var i = 0; i < lands.Length; i++)
             {
                 if (!lands[i] || i == here || Vector3.DistanceSquared(cloud.Vertices[i].Rest, rest) > 0.045f * 0.045f) continue;
-                if (!Point(i, out var p, out _)) continue;
+                if (!Point(i, out var p, out var pFacing)) continue;
                 var gap = p - at;
                 var far = gap.Length();
                 if (far is < 0.008f or > 0.05f) continue;
+                // Along the skin only: not off an overhang (under a breast, off the chin) to the skin below it, which
+                // drew a line hanging in the air.
+                if (Vector3.Dot(facing, pFacing) < 0.5f || MathF.Abs(Vector3.Dot(gap, facing)) > far * 0.55f) continue;
                 // Mostly down, not sideways: a run doesn't wander round the body.
                 var fall = Vector3.Dot(gap, down);
                 if (fall < far * 0.6f || fall <= bestFall) continue;
-                (best, bestFall, bestAt) = (i, fall, p);
+                (best, bestFall, bestAt, bestFacing) = (i, fall, p, pFacing);
             }
             if (best < 0) break;
             run.Add(best);
             here = best;
             at = bestAt;
+            facing = bestFacing;
         }
         return run.ToArray();
     }

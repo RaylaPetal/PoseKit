@@ -146,6 +146,7 @@ public sealed unsafe class StandIn
         standScale = MathF.Max(skeleton->Transform.Scale.X, 0.01f);
         Array.Clear(put);
         pose = p;
+        whole = skeleton;
         End();
         folds++;
     }
@@ -190,6 +191,7 @@ public sealed unsafe class StandIn
         foldAt = spot;
         standScale = MathF.Max(size, 0.01f);
         pose = p;
+        whole = skeleton;
         Array.Clear(put);
         BegunFrame = pool.Frame;
         WantedAt = Environment.TickCount64;
@@ -257,6 +259,7 @@ public sealed unsafe class StandIn
             var b = Bones.At(pose, bone[k]);
             if (b != null) *b = want[k];
         }
+        WriteTwins();
         wrote = (nint)pose;
         pose = null;
         ended++;
@@ -266,6 +269,48 @@ public sealed unsafe class StandIn
             Plugin.Log.Warning($"[body] stand-in {Key} drawn out of range: {oddWhat}; {oddStepWhat}; {oddGrowWhat}");
         }
         (oddFar, oddStep, oddGrow, lastTube) = (0f, 0f, 0f, -1);
+    }
+
+    /// The head and jaw bones are in the face's and hair's own skeletons too, which the game poses itself; a blob on one
+    /// of those was drawn by that copy: a round gob in the air by the stand-in, swaying with a standing man's head. The
+    /// copies get what the body's bone got.
+    private FFXIVClientStructs.FFXIV.Client.Graphics.Render.Skeleton* whole;
+    private readonly List<(int Partial, int Bone, int K)> twins = [];
+    private readonly List<nint> twinsSeen = [];
+
+    private void WriteTwins()
+    {
+        if (whole == null || whole->PartialSkeletons == null) return;
+        var count = (int)whole->PartialSkeletonCount;
+        var same = twinsSeen.Count == count;
+        for (var part = 1; part < count; part++)
+        {
+            var other = whole->PartialSkeletons[part].GetHavokPose(0);
+            var seen = other == null ? 0 : (nint)other->Skeleton;
+            if (same && twinsSeen[part] != seen) same = false;
+        }
+        if (!same)
+        {
+            twins.Clear();
+            twinsSeen.Clear();
+            twinsSeen.Add(0);
+            for (var part = 1; part < count; part++)
+            {
+                var other = whole->PartialSkeletons[part].GetHavokPose(0);
+                twinsSeen.Add(other == null ? 0 : (nint)other->Skeleton);
+                if (other == null || other->Skeleton == null) continue;
+                for (var i = 0; i < other->Skeleton->Bones.Length; i++)
+                    if (other->Skeleton->Bones[i].Name.String is { } name && Array.IndexOf(StandIns.BoneNames, name) is >= 0 and var k && k < Shape.Bones)
+                        twins.Add((part, i, k));
+            }
+        }
+        foreach (var (part, i, k) in twins)
+        {
+            var other = whole->PartialSkeletons[part].GetHavokPose(0);
+            if (other == null || i >= other->ModelPose.Length) continue;
+            var b = Bones.At(other, i);
+            if (b != null) *b = want[k];
+        }
     }
 
     private float oddFar, oddStep, oddGrow;
@@ -374,6 +419,9 @@ public sealed unsafe class StandIn
         skeletonSeen = 0;
         shownSolid = -1f;
         pose = null;
+        whole = null;
+        twins.Clear();
+        twinsSeen.Clear();
         wrote = 0;
     }
 }
