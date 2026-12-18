@@ -58,7 +58,7 @@ public class Configuration : IPluginConfiguration
     /// DPS (Body/Dps): bending a partner's shaft into a spot. Off: nothing starts, and a partner's start is ignored.
     public bool DpsOn { get; set; } = true;
 
-    /// The DPS row's last choice: this player gives (TOP) or takes (BOT) when the bodies and names don't say.
+    /// The DPS row's last choice: this player's genitals ("Mine") or the partner's when the bodies and names don't say.
     public bool DpsRowTop { get; set; } = true;
 
     /// A knot near the shaft's base that holds inside once pushed in (S&amp;G's defaults: off, 4 cm up, 2.5 cm wide).

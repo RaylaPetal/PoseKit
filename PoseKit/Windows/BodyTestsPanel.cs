@@ -169,11 +169,11 @@ public static unsafe class BodyTestsPanel
         if (ImGui.Button("Shaft comes inside##PoseKitClimaxIn")) climax.TestShaft(who.Address, true);
         ImGui.SameLine();
         if (ImGui.Button("Body comes##PoseKitClimaxBody")) climax.TestBody(who.Address);
-        if (ImGui.Button("Heart##PoseKitClimaxHeart")) climax.Heart();
+        if (ImGui.Button("Climax##PoseKitClimaxHeart")) climax.Heart();
         ImGui.SameLine();
         if (ImGui.Button("Cum alone##PoseKitClimaxAlone")) climax.ComeAlone();
         ImGui.SameLine();
-        if (ImGui.Button("Aimed##PoseKitClimaxAim")) plugin.ClimaxHeart.BeginAim();
+        if (ImGui.Button("Aimed##PoseKitClimaxAim")) plugin.ClimaxBar.BeginAim();
         ImGui.SameLine();
         if (ImGui.Button("Stop sequence##PoseKitClimaxStop")) climax.StopSequence();
         ImGui.SameLine();

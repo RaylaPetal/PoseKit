@@ -108,6 +108,8 @@ public static unsafe class BodySpots
     public static bool IsHand(Spot spot) => spot is Spot.LeftHand or Spot.RightHand;
 
     /// A spot as it comes (set up on one body: near enough on most).
+    private static readonly Vector3 MouthAsItComes = Default(Spot.Mouth).At;
+
     public static DpsHole Default(Spot which) => which switch
     {
         Spot.Pussy => new DpsHole
@@ -151,7 +153,11 @@ public static unsafe class BodySpots
             else if (Cleavage(body, boneTurn, out var cleavage, out _)) spot = cleavage;
         }
         // The mouth: the middle of it as it opens round the shaft, found from its lips wherever they are on this face.
-        if (which == Spot.Mouth && MouthMiddle?.Invoke(body) is { } middle && Vector3.Distance(middle, boneAt) < 0.3f) spot = middle;
+        // Not when its owner clicked where it is: on a face whose lips are found wrong, that click was the only way to put
+        // it right, and it was thrown away here.
+        if (which == Spot.Mouth && Vector3.DistanceSquared(hole.At, MouthAsItComes) < 1e-10f && MouthMiddle?.Invoke(body) is { } middle &&
+            Vector3.Distance(middle, boneAt) < 0.3f)
+            spot = middle;
         var modelWay = Bones.SafeNormal(Vector3.Transform(hole.Way, boneTurn), Vector3.UnitZ);
         // Everything set "left / up / forward" is in the body's own directions there: turned as its bones are turned from
         // how they rest (lying down, bent over, "up" is still toward the head).

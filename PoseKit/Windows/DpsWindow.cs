@@ -33,13 +33,13 @@ public sealed class DpsWindow : Window
         if (dps.Current is { } now)
         {
             ImGui.TextWrapped($"{(now.On ? "With" : "Starting with")} {now.Partner}: {dps.Words}.");
-            PoseKitUi.TextWrappedDisabled($"Started by {dps.StartedBy}. Click another spot to switch, or the lit one to end it.");
+            PoseKitUi.TextWrappedDisabled($"Started by {dps.StartedBy}. Pick something else below and press Switch, or End.");
         }
         else
         {
             ImGui.TextWrapped("No DPS running.");
             PoseKitUi.TextWrappedDisabled("Playing an animation whose name states the act starts one by itself. For any other, play it first, " +
-                                          "then pick here whose penis (TOP yours, BOT your partner's) and where it goes.");
+                                          "then pick below whose and where, and press Start.");
         }
         DpsPanel.DrawRow(plugin);
     }

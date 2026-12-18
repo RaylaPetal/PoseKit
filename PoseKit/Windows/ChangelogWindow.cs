@@ -32,15 +32,15 @@ public sealed class ChangelogWindow : Window, IDisposable
             "Settings > Server info bar: show whether you're paired. Click it for PoseKit, right-click it for the quick library.",
         ]),
         ("Climax and cum", [
-            "During a DPS a heart shows on your screen. Click it and you both come: the animations speed up, hold deep, rest and pick up again.",
-            "Hover the heart for more: Cum (just you), Aimed cum (click where it should land), Settings and Clean up. Drag the heart to move it.",
+            "While you're paired a climax bar shows on your screen. In a DPS, Climax makes you both come: the animations speed up, hold deep, rest and pick up again.",
+            "Its More menu has Cum (just you), Aimed cum (click where it should land), Shoot milk and Push out; Clean up is beside it. Drag the bar by its grip to move it.",
             "Cum lands on skin or the floor and stays until you clean it. The sweep emote clears the floor around you.",
-            "Settings > Body > Climax and cum: your colour, amount, distance and where it comes out. /posekit climax and /posekit cum work without the heart, and both can have keys.",
+            "Settings > Body > Cum and fluids: your colour, amount and distance; where it comes out is under My body. /posekit climax and /posekit cum work without the bar, and both can have keys.",
         ]),
         ("Squirt, milk and more", [
-            "A body with a pussy squirts when it comes. Milk can come too: turn on \"Breast milk squirt climax\" and the heart gets a Shoot milk button.",
+            "A body with a pussy squirts when it comes. Milk can come too: turn on \"Milk when you come\" and the bar's More menu gets Shoot milk.",
             "A fingered pussy drips after a while. A hole that was come in drips, and one used for two minutes leaves a rope when pulled out of, then strings.",
-            "Come in the anus and the belly swells. The heart's Push out (or /posekit pushout) pours it out onto the floor.",
+            "Come in the anus and the belly swells. Push out in the bar's More menu (or /posekit pushout) pours it out onto the floor.",
             "Settings > Body > Fluids: what's on, how thick and strong, the aim, and where squirt and milk come out (click your own skin).",
         ]),
         ("With a partner on an older version", [

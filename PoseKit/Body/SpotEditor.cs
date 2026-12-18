@@ -20,7 +20,8 @@ public sealed unsafe class SpotEditor(Configuration config, BodyRegistry registr
     /// The spots a player can set up.
     public const int Count = 3;
 
-    private static readonly uint[] Colours = [0xFFB080FF, 0xFF60C0FF, 0xFFFFC060];
+    // PoseKit's own: the theme's purple, the presets' teal, the favourites' gold (ABGR).
+    private static readonly uint[] Colours = [0xFFFFA6C7, 0xFFC2D661, 0xFF4DCCFF];
     private static readonly string[] Names = ["pussy", "anus", "mouth"];
 
     private readonly DpsHole?[] own = new DpsHole?[Count];
@@ -113,9 +114,11 @@ public sealed unsafe class SpotEditor(Configuration config, BodyRegistry registr
         }
         var draw = ImGui.GetForegroundDrawList();
         var mouse = ImGui.GetMousePos();
-        var hint = $"Click your {Names[(int)spot]} on your own character (Esc: cancel)";
-        draw.AddText(mouse + new Vector2(19, 9), 0xE0000000, hint);
-        draw.AddText(mouse + new Vector2(18, 8), 0xFFFFFFFF, hint);
+        var hint = $"Pick your {Names[(int)spot]} on your character  ·  Esc cancels";
+        var hintAt = mouse + new Vector2(18, 10);
+        var hintSize = ImGui.CalcTextSize(hint);
+        draw.AddRectFilled(hintAt - new Vector2(8, 4), hintAt + hintSize + new Vector2(8, 4), 0xE0100814, 9f);
+        draw.AddText(hintAt, Colours[(int)spot], hint);
         // A see-through window over the whole screen while it's picked, as the aimed cum has: a click on the game itself
         // doesn't reach here (the dot showed and the click did nothing), and this way it isn't the game's too. Over
         // another window (the settings) it isn't hovered, so nothing is picked through one.
@@ -137,8 +140,9 @@ public sealed unsafe class SpotEditor(Configuration config, BodyRegistry registr
         var scale = ImGuiHelpers.GlobalScale;
         if (Plugin.GameGui.WorldToScreen(body.ToWorld(hit.Model), out var dot))
         {
-            draw.AddCircleFilled(dot, 5 * scale, 0xE0FFFFFF);
-            draw.AddCircle(dot, 5 * scale, 0xC0000000, 16, 1.5f);
+            draw.AddCircle(dot, 7.5f * scale, 0xD0100814, 24, 4f * scale);
+            draw.AddCircle(dot, 7.5f * scale, 0xFFFFFFFF, 24, 2f * scale);
+            draw.AddCircleFilled(dot, 2.5f * scale, 0xFFFFFFFF);
         }
         if (!pressed) return;
         // Kept against its bone: the place, and the way in (into the skin there).
@@ -177,11 +181,13 @@ public sealed unsafe class SpotEditor(Configuration config, BodyRegistry registr
         return Vector3.Distance(spot, centre) < 0.14f ? (spot, Vector3.UnitZ) : null;
     }
 
-    /// The open spots on this player: the opening, the line in by the middle, and a ring where it heads for.
+    /// The open spots on this player, in PoseKit's own marks (own-interface): a ring at the opening, a dotted path to a
+    /// diamond as deep as it goes, and an arrow where it heads for.
     private void Markers(Body body, int mask)
     {
         var draw = ImGui.GetForegroundDrawList();
         var scale = ImGuiHelpers.GlobalScale;
+        const uint dark = 0xD0100814;
         for (var i = 0; i < Count; i++)
         {
             if ((mask & (1 << i)) == 0) continue;
@@ -192,27 +198,58 @@ public sealed unsafe class SpotEditor(Configuration config, BodyRegistry registr
             var aSeen = Seen(at, out var a);
             var mSeen = Seen(mid, out var m);
             var bSeen = Seen(inside, out var b);
-            if (aSeen && mSeen) draw.AddLine(a, m, colour, 2f);
-            if (mSeen && bSeen) draw.AddLine(m, b, colour, 2f);
+            if (aSeen && mSeen) Dots(a, m, colour);
+            if (mSeen && bSeen) Dots(m, b, colour);
+            if (bSeen)
+            {
+                // An arrowhead the way it's going.
+                var from = mSeen ? m : aSeen ? a : b - Vector2.UnitY;
+                var way = b - from;
+                way = way.LengthSquared() > 1e-4f ? Vector2.Normalize(way) : -Vector2.UnitY;
+                var side = new Vector2(-way.Y, way.X);
+                Vector2 tip = b + way * 7 * scale, left = b - way * 3 * scale + side * 5 * scale, right = b - way * 3 * scale - side * 5 * scale;
+                draw.AddTriangleFilled(tip, left, right, colour);
+                draw.AddTriangle(tip, left, right, dark, 1.5f);
+                Tag(b + new Vector2(10, -8) * scale, "direction", colour, false);
+            }
             if (mSeen)
             {
-                draw.AddCircleFilled(m, 4.5f * scale, colour);
-                draw.AddCircle(m, 4.5f * scale, 0xFF000000, 12, 1.5f);
+                var r = 5.5f * scale;
+                Vector2 up = m - Vector2.UnitY * r, rightOf = m + Vector2.UnitX * r, down = m + Vector2.UnitY * r, leftOf = m - Vector2.UnitX * r;
+                draw.AddQuadFilled(up, rightOf, down, leftOf, colour);
+                draw.AddQuad(up, rightOf, down, leftOf, dark, 1.5f);
+                Tag(m + new Vector2(10, -8) * scale, "depth", colour, false);
             }
-            if (bSeen) draw.AddCircle(b, 5 * scale, colour, 16, 2f);
-            if (aSeen) draw.AddCircleFilled(a, 4 * scale, colour);
-            if (aSeen) Label(a, $"{Names[i]}: start", colour);
-            if (mSeen) Label(m, "middle", colour);
-            if (bSeen) Label(b, "end", colour);
+            if (aSeen)
+            {
+                draw.AddCircle(a, 7.5f * scale, dark, 24, 4f * scale);
+                draw.AddCircle(a, 7.5f * scale, colour, 24, 2f * scale);
+                draw.AddCircleFilled(a, 2.5f * scale, colour);
+                Tag(a + new Vector2(12, -9) * scale, Names[i], colour, true);
+            }
         }
 
         static bool Seen(Vector3 world, out Vector2 screen) =>
             Plugin.GameGui.WorldToScreen(world, out screen, out _) && float.IsFinite(screen.X + screen.Y);
 
-        void Label(Vector2 p, string text, uint colour)
+        void Dots(Vector2 from, Vector2 to, uint colour)
         {
-            draw.AddText(p + new Vector2(9, -6), 0xE0000000, text);
-            draw.AddText(p + new Vector2(8, -7), colour, text);
+            var far = Vector2.Distance(from, to);
+            var step = 7f * scale;
+            for (var d = step; d < far - step * 0.5f; d += step)
+                draw.AddCircleFilled(Vector2.Lerp(from, to, d / far), 1.6f * scale, colour, 8);
+        }
+
+        // The spot's name on a dark pill; the other two as plain small words.
+        void Tag(Vector2 p, string text, uint colour, bool pill)
+        {
+            if (pill)
+            {
+                var wide = ImGui.CalcTextSize(text);
+                draw.AddRectFilled(p - new Vector2(6, 2) * scale, p + wide + new Vector2(6, 2) * scale, dark, 8f * scale);
+            }
+            else draw.AddText(p + new Vector2(1, 1), dark, text);
+            draw.AddText(p, colour, text);
         }
     }
 }

@@ -4,7 +4,7 @@ using Dalamud.Interface.Utility.Raii;
 
 namespace PoseKit.Windows;
 
-/// <summary>The DPS row, shared by the Together panel and the DPS window: which spot, and whose penis.</summary>
+/// <summary>Starting a DPS by hand, shared by the Together panel and the DPS window: whose, where, and Start.</summary>
 public static class DpsPanel
 {
     private static readonly (Body.Spot Spot, string Label, string Place)[] DpsSpots =
@@ -13,8 +13,8 @@ public static class DpsPanel
         (Body.Spot.Anus, "Anus", "anus"),
         (Body.Spot.Mouth, "Mouth", "mouth"),
         (Body.Spot.Breasts, "Tits", "breasts"),
-        (Body.Spot.LeftHand, "L hand", "left hand"),
-        (Body.Spot.RightHand, "R hand", "right hand"),
+        (Body.Spot.LeftHand, "Left hand", "left hand"),
+        (Body.Spot.RightHand, "Right hand", "right hand"),
     ];
 
     // The mouth or a hand on the anus instead (a rimjob, fingering it): for this session's clicks only.
@@ -35,8 +35,13 @@ public static class DpsPanel
         return tip + (top ? $"\nWithout a penis: their {place} on your pussy." : $"\nIf they have none: your {place} on their pussy.");
     }
 
-    /// S&amp;G's DPS row: a spot, and TOP (this player's penis goes in the partner's) or BOT (the partner's in this player's).
-    /// For animations whose names don't state the act; library plays that do start one by themselves.
+    // What the row is set to: this session's, following whatever DPS is running until the player changes it.
+    private static Body.Spot rowSpot = Body.Spot.Pussy;
+    private static string followed = "";
+
+    /// Starting a DPS by hand, for animations whose names don't state the act (library plays that do start one by
+    /// themselves): whose genitals, where, and Start; with one running, Switch for another choice and End. PoseKit's own
+    /// layout (own-interface); the choices are S&amp;G's DPS row's.
     public static void DrawRow(Plugin plugin)
     {
         var configuration = plugin.Configuration;
@@ -44,45 +49,78 @@ public static class DpsPanel
         ImGui.Spacing();
         var unavailable = TogetherPanel.LalafellReason(plugin, "DPS isn't available for Lalafells.") ??
                           (plugin.PairingState.Active ? null : "Pair with someone first.");
-        var top = configuration.DpsRowTop;
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var roleWidth = ImGui.CalcTextSize("TOP").X + ImGui.GetStyle().FramePadding.X * 2;
-        var width = (ImGui.GetContentRegionAvail().X - roleWidth - spacing * DpsSpots.Length) / DpsSpots.Length;
-        if (ImGui.Button($"{(top ? "TOP" : "BOT")}##PoseKitDpsRole", new Vector2(roleWidth, 0)))
-        {
-            configuration.DpsRowTop = !top;
-            configuration.Save();
-        }
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(top ? "TOP: your penis goes in your partner. Click for BOT." : "BOT: your partner's penis goes in you. Click for TOP.");
         var current = plugin.Dps.Current;
-        using (ImRaii.Disabled(unavailable != null))
+        // A DPS that started or changed by itself: the row shows it.
+        var running = current is { } c0 ? $"{c0.Spot}|{c0.IGive}|{c0.Anal}|{c0.BothHands}" : "";
+        if (running != followed)
         {
-            foreach (var (spot, label, place) in DpsSpots)
+            followed = running;
+            if (current is { } c1)
             {
-                ImGui.SameLine();
-                var on = current is { } c && c.IGive == top && (c.Spot == spot || (c.BothHands && Body.BodySpots.IsHand(spot))) &&
-                         (!CanBeAnal(spot) || c.Anal == rowAnal);
-                using (ImRaii.PushColor(ImGuiCol.Button, ImGui.GetColorU32(ImGuiCol.ButtonActive), on))
+                rowSpot = c1.Spot;
+                rowAnal = c1.Anal;
+                if (configuration.DpsRowTop != c1.IGive)
                 {
-                    if (ImGui.Button($"{label}##PoseKitDps{spot}", new Vector2(width, 0)))
-                    {
-                        plugin.Dps.StartFromRow(spot, top, rowAnal && CanBeAnal(spot));
-                    }
+                    configuration.DpsRowTop = c1.IGive;
+                    configuration.Save();
                 }
-                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    ImGui.SetTooltip(unavailable ?? (on ? "Click to end it." : DpsTip(spot, place, top)));
             }
         }
-        ImGui.Checkbox("Mouth or hand on the anus##PoseKitDpsAnal", ref rowAnal);
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("The mouth or a hand goes on the anus instead of the penis or pussy. Click the running one to switch it over.");
+        var mine = configuration.DpsRowTop;
+        var label = ImGui.CalcTextSize("Where").X + ImGui.GetStyle().ItemSpacing.X * 2;
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(PoseKitUi.Muted, "Whose");
+        ImGui.SameLine(label);
+        if (ImGui.RadioButton("Mine##PoseKitDpsMine", mine) && !mine) SetMine(true);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Yours is the one being used: your penis in them, or you being licked or fingered.");
+        ImGui.SameLine();
+        if (ImGui.RadioButton("My partner's##PoseKitDpsTheirs", !mine) && mine) SetMine(false);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Theirs is the one being used: their penis in you, or them being licked or fingered.");
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(PoseKitUi.Muted, "Where");
+        ImGui.SameLine(label);
+        var place = "";
+        // A group: what doesn't fit on the line goes on under the first, not back at the window's edge.
+        ImGui.BeginGroup();
+        foreach (var (spot, name, where) in DpsSpots)
+        {
+            if (spot == rowSpot) place = where;
+            if (spot != DpsSpots[0].Spot) PoseKitUi.SameLineIfFits(ImGui.CalcTextSize(name).X + 28f);
+            if (PoseKitUi.PillTab($"{name}##PoseKitDps{spot}", spot == rowSpot)) rowSpot = spot;
+        }
+        var canAnal = CanBeAnal(rowSpot);
+        if (canAnal)
+        {
+            ImGui.Checkbox("On the anus##PoseKitDpsAnal", ref rowAnal);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("The mouth or hand goes on the anus (a rimjob, fingering it) instead.");
+        }
+        ImGui.EndGroup();
+        var anal = rowAnal && canAnal;
+        PoseKitUi.TextWrappedDisabled(DpsTip(rowSpot, place, mine));
+
+        var same = current is { } c && c.IGive == mine && (c.Spot == rowSpot || (c.BothHands && Body.BodySpots.IsHand(rowSpot))) && (!canAnal || c.Anal == anal);
+        using (ImRaii.Disabled(unavailable != null || same))
+        {
+            if (ImGui.Button($"{(current == null ? "Start" : "Switch")}##PoseKitDpsStart", new Vector2(110 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0)))
+                plugin.Dps.StartFromRow(rowSpot, mine, anal);
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(unavailable ?? (same ? "That's the one running." : current == null ? "Start it with what's picked above." : "Change the running one to what's picked above."));
         if (current is { } now)
         {
-            if (ImGui.Button("Stop##PoseKitDpsStop")) plugin.Dps.End("you ended it");
+            ImGui.SameLine();
+            if (PoseKitUi.DangerButton("End##PoseKitDpsStop")) plugin.Dps.End("you ended it");
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            PoseKitUi.TextWrappedDisabled(now.On ? $"DPS with {now.Partner}." : $"Starting a DPS with {now.Partner}...");
+            ImGui.TextColored(PoseKitUi.Muted, now.On ? $"Running with {now.Partner}" : $"Starting with {now.Partner}...");
+        }
+
+        void SetMine(bool value)
+        {
+            configuration.DpsRowTop = value;
+            configuration.Save();
         }
     }
 }

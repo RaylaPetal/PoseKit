@@ -389,60 +389,92 @@ public class ConfigWindow : Window, IDisposable
         ImGui.EndChild();
     }
 
-    /// The body features' settings: the DPS, the knot, the soft penis, the balls and the reactions (S&amp;G's defaults).
+    /// The body features' settings in PoseKit's own sections (own-interface): DPS, My body, On screen, Hands and mouth,
+    /// Reactions, Cum and fluids, Sounds. The values and their ranges are Slappy &amp; Grabby's.
     private void DrawBody()
     {
         PoseKitUi.SectionHeader("Body");
+        PoseKitUi.TextWrappedDisabled("Your partner sees these as you set them. Lalafells are left out.");
         var changed = false;
-        var dpsOn = configuration.DpsOn;
-        if (ImGui.Checkbox("DPS##PoseKitDpsOn", ref dpsOn)) { configuration.DpsOn = dpsOn; changed = true; }
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("While paired, a play whose name states the act (vaginal, anal, blowjob, titjob, handjob,\n" +
-                             "licking, fingering, rimming) starts one, and the Together panel's DPS row starts one by hand. Off: neither, and a\n" +
-                             "partner's DPS isn't joined.");
-        using (ImRaii.Disabled(!dpsOn))
+        var width = 150 * ImGuiHelpers.GlobalScale;
+
+        if (ImGui.CollapsingHeader("DPS##PoseKitBodyDps"))
         {
-            var knot = configuration.DpsKnot;
-            if (ImGui.Checkbox("Knot##PoseKitDpsKnot", ref knot)) { configuration.DpsKnot = knot; changed = true; }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Your penis has a knot near its base that holds inside once pushed in.");
-            if (knot)
+            var dpsOn = configuration.DpsOn;
+            if (ImGui.Checkbox("Bodies meet while paired (DPS)##PoseKitDpsOn", ref dpsOn)) { configuration.DpsOn = dpsOn; changed = true; }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("While paired, a play whose name states the act (vaginal, anal, blowjob, titjob, handjob,\n" +
+                                 "licking, fingering, rimming) starts one, and the DPS window starts one by hand. Off: neither, and a\n" +
+                                 "partner's DPS isn't joined.");
+            using (ImRaii.Disabled(!dpsOn))
             {
-                ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
-                var at = configuration.DpsKnotAt;
-                if (ImGui.SliderFloat("Knot from the base##PoseKitDpsKnotAt", ref at, 0f, 40f, "%.1f cm")) { configuration.DpsKnotAt = at; changed = true; }
-                ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
-                var give = configuration.DpsKnotGive;
-                if (ImGui.SliderFloat("Knot size##PoseKitDpsKnotGive", ref give, 0.5f, 10f, "%.1f cm")) { configuration.DpsKnotGive = give; changed = true; }
+                if (ImGui.Button("Open the DPS window##PoseKitBodyDpsOpen")) plugin.ToggleDps();
             }
         }
-        if (dpsOn)
+
+        if (ImGui.CollapsingHeader("My body##PoseKitBodyMine"))
         {
-            ImGui.TextUnformatted("Your spots");
-            BodySpotsSettings.Draw(plugin.SpotEditor);
+            ImGui.TextColored(PoseKitUi.Accent, "Penis");
+            using (ImRaii.Disabled(!configuration.DpsOn))
+            {
+                var knot = configuration.DpsKnot;
+                if (ImGui.Checkbox("Knot##PoseKitDpsKnot", ref knot)) { configuration.DpsKnot = knot; changed = true; }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Your penis has a knot near its base that holds inside once pushed in.");
+                if (knot)
+                {
+                    ImGui.SetNextItemWidth(width);
+                    var at = configuration.DpsKnotAt;
+                    if (ImGui.SliderFloat("Knot from the base##PoseKitDpsKnotAt", ref at, 0f, 40f, "%.1f cm")) { configuration.DpsKnotAt = at; changed = true; }
+                    ImGui.SetNextItemWidth(width);
+                    var give = configuration.DpsKnotGive;
+                    if (ImGui.SliderFloat("Knot size##PoseKitDpsKnotGive", ref give, 0.5f, 10f, "%.1f cm")) { configuration.DpsKnotGive = give; changed = true; }
+                }
+            }
+            var rests = configuration.PenisRests;
+            if (ImGui.Checkbox("Softens when left alone##PoseKitPenisRests", ref rests)) { configuration.PenisRests = rests; changed = true; }
+            if (rests)
+            {
+                ImGui.SetNextItemWidth(width);
+                var stays = configuration.PenisStaysHard;
+                if (ImGui.SliderFloat("Stays hard for##PoseKitPenisStays", ref stays, 0.5f, 30f, "%.1f min")) { configuration.PenisStaysHard = stays; changed = true; }
+            }
+            var physics = configuration.PenisPhysics;
+            if (ImGui.Checkbox("Swings while soft##PoseKitPenisPhysics", ref physics)) { configuration.PenisPhysics = physics; changed = true; }
+            var balls = configuration.BallPhysics;
+            if (ImGui.Checkbox("Balls hang and swing##PoseKitBallPhysics", ref balls)) { configuration.BallPhysics = balls; changed = true; }
+            changed |= PenisSoftSettings.Draw(configuration);
+            changed |= BodyCumSettings.Draw(plugin, BodyCumSettings.Part.Tip);
+            if (configuration.DpsOn)
+            {
+                ImGui.Spacing();
+                ImGui.TextColored(PoseKitUi.Accent, "Where things are on you");
+                PoseKitUi.TextWrappedDisabled("Open one to see it marked on your character, and pick it there if PoseKit has it wrong.");
+                BodySpotsSettings.Draw(plugin.SpotEditor);
+            }
         }
-        var rests = configuration.PenisRests;
-        if (ImGui.Checkbox("Penis softens when left alone##PoseKitPenisRests", ref rests)) { configuration.PenisRests = rests; changed = true; }
-        if (rests)
+
+        if (ImGui.CollapsingHeader("On screen##PoseKitBodyScreen"))
+            changed |= BodyCumSettings.Draw(plugin, BodyCumSettings.Part.Bar);
+
+        if (ImGui.CollapsingHeader("Hands and mouth##PoseKitBodyHandsMouth"))
         {
-            ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
-            var stays = configuration.PenisStaysHard;
-            if (ImGui.SliderFloat("Stays hard for##PoseKitPenisStays", ref stays, 0.5f, 30f, "%.1f min")) { configuration.PenisStaysHard = stays; changed = true; }
+            changed |= BodyHandsSettings.Draw(configuration, plugin.DpsHands);
+            changed |= BodyOralSettings.Draw(configuration);
         }
-        var physics = configuration.PenisPhysics;
-        if (ImGui.Checkbox("Soft penis swings##PoseKitPenisPhysics", ref physics)) { configuration.PenisPhysics = physics; changed = true; }
-        var balls = configuration.BallPhysics;
-        if (ImGui.Checkbox("Balls hang and swing##PoseKitBallPhysics", ref balls)) { configuration.BallPhysics = balls; changed = true; }
-        changed |= PenisSoftSettings.Draw(configuration);
-        changed |= BodyHandsSettings.Draw(configuration, plugin.DpsHands);
-        changed |= BodyCumSettings.Draw(plugin);
-        changed |= BodyFluidSettings.Draw(plugin);
-        ImGui.Spacing();
-        ImGui.TextUnformatted("Reactions during a DPS");
-        changed |= BodyReactionsSettings.Draw(configuration);
-        ImGui.Spacing();
-        ImGui.TextUnformatted("Sounds of a DPS");
-        changed |= BodySoundsSettings.Draw(plugin);
-        PoseKitUi.TextWrappedDisabled("Your partner sees these as you set them. Lalafells are left out.");
+
+        if (ImGui.CollapsingHeader("Reactions##PoseKitBodyReactions"))
+            changed |= BodyReactionsSettings.Draw(configuration);
+
+        if (ImGui.CollapsingHeader("Cum and fluids##PoseKitBodyFluids"))
+        {
+            changed |= BodyCumSettings.Draw(plugin, BodyCumSettings.Part.Cum);
+            ImGui.Spacing();
+            changed |= BodyFluidSettings.Draw(plugin);
+        }
+
+        if (ImGui.CollapsingHeader("Sounds##PoseKitBodySounds"))
+            changed |= BodySoundsSettings.Draw(plugin);
+
         if (changed) configuration.Save();
     }
 

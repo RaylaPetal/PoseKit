@@ -105,7 +105,7 @@ public sealed class Plugin : IDalamudPlugin
     public Body.Climax.BodyClimax BodyClimax { get; init; }
     public Body.Climax.CumEyes CumEyes { get; init; }
     public Body.Climax.ClimaxService Climax { get; init; }
-    public Windows.ClimaxHeart ClimaxHeart { get; init; }
+    public Windows.ClimaxBar ClimaxBar { get; init; }
     public Body.Fluids.Fluids Fluids { get; init; }
     public Windows.FluidSpotPick FluidSpotPick { get; init; }
     public Body.BodySync BodySync { get; init; }
@@ -301,7 +301,7 @@ public sealed class Plugin : IDalamudPlugin
         BodyClimax.Started += Fluids.BodyCame;
         Climax.ShaftCame += Fluids.ShaftCame;
         Climax.Cleaned += Fluids.Cleaned;
-        ClimaxHeart = new Windows.ClimaxHeart(this);
+        ClimaxBar = new Windows.ClimaxBar(this);
         FluidSpotPick = new Windows.FluidSpotPick(this);
         ApplyUiHide();
         BoneStage.Add(BodyPipeline);
@@ -395,9 +395,9 @@ public sealed class Plugin : IDalamudPlugin
                           "/posekit unlock → Let your character move during a PoseKit pose.\n" +
                           "/posekit lineup → Stand on your partner's spot, facing their way, in the pose you're in.\n" +
                           "/posekit dps → Open the DPS window: what's running, and the spots to start, switch or stop one.\n" +
-                          "/posekit climax → In a DPS, you both come (the heart's click). Otherwise you come.\n" +
+                          "/posekit climax → In a DPS, you both come (the climax bar's Climax). Otherwise you come.\n" +
                           "/posekit cum [aim|clean|cleanall] → Come alone, aimed at a click, or clean the cum off you or off your screen.\n" +
-                          "/posekit pushout → Push out what was come in you (the heart's Push out).\n" +
+                          "/posekit pushout → Push out what was come in you (the climax bar's Push out).\n" +
                           "/posekit milk → Shoot milk (with \"Breast milk squirt climax\" on).\n" +
                           "/posekit sync [delay <seconds>] → Resync nearby players' emotes.\n" +
                           "/posekit sync partner → Match your partner's animation to yours, without restarting either."
@@ -694,7 +694,7 @@ public sealed class Plugin : IDalamudPlugin
         if (Screen.Cleared) return;
         if (GameGui.GameUiHidden)
         {
-            if (PluginInterface.UiBuilder.DisableUserUiHide) ClimaxHeart.Draw();
+            if (PluginInterface.UiBuilder.DisableUserUiHide) ClimaxBar.Draw();
             return;
         }
         // Before the windows, so the gizmo overlay sits behind them.
@@ -706,7 +706,7 @@ public sealed class Plugin : IDalamudPlugin
         // After the windows: the settings say which spots are open this frame.
         SpotEditor.Draw();
         FluidSpotPick.Draw();
-        ClimaxHeart.Draw();
+        ClimaxBar.Draw();
     }
 
     /// Re-applies the preset's mod selection, then triggers the pose.
@@ -942,7 +942,7 @@ public sealed class Plugin : IDalamudPlugin
         if (string.Equals(splitArgs[0], "cum", StringComparison.OrdinalIgnoreCase))
         {
             if (!Climax.Available) ChatGui.Print("[PoseKit] Can't now.");
-            else if (splitArgs.Length == 2 && string.Equals(splitArgs[1], "aim", StringComparison.OrdinalIgnoreCase)) ClimaxHeart.BeginAim();
+            else if (splitArgs.Length == 2 && string.Equals(splitArgs[1], "aim", StringComparison.OrdinalIgnoreCase)) ClimaxBar.BeginAim();
             else if (splitArgs.Length == 2 && string.Equals(splitArgs[1], "clean", StringComparison.OrdinalIgnoreCase)) Climax.CleanUp();
             else if (splitArgs.Length == 2 && string.Equals(splitArgs[1], "cleanall", StringComparison.OrdinalIgnoreCase)) Climax.CleanAll();
             else Climax.ComeAlone();

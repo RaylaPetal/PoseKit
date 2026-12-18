@@ -48,7 +48,6 @@ public static class BodyReactionsSettings
                 (from, to) => { c.ThroatDepthFrom = from; c.ThroatDepthTo = to; }, "Your throat starts to swell this deep and is all the way out this deep.");
             ImGui.TreePop();
         }
-        changed |= BodyOralSettings.Draw(c);
         if (ImGui.TreeNode("Anus##PoseKitReactAnus"))
         {
             changed |= Hole("Anus", c.ButtholeOpens, c.ButtholeStrength, c.ButtholeGapes,

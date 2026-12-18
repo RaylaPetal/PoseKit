@@ -215,16 +215,16 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
 - `Climax/` (climax-and-cum): `ClimaxService` is the way in (framework thread): `Heart()` starts the sequence in a DPS on
   both screens (`SequenceMath` parts; `LoopReader.BaseControls`/`SetSpeed`/`Hold` write speed and the held frame on both
   characters, the local one included, and own speeds go back on every end; `DepthTrack` finds the deepest frame from the
-  bend's notes; `PartnerLoopSync` pauses), `ComeAlone()` is the heart's Cum, `CleanUp`/`CleanAll`. One event per climax:
+  bend's notes; `PartnerLoopSync` pauses), `ComeAlone()` is the bar's Cum, `CleanUp`/`CleanAll`. One event per climax:
   `cx`, `cl <shaft> <body> [aim]`, `cc`; who comes is worked out on each screen (`ClimaxMath.Together`/`Alone`). Writers in the
   Climax slot, in this order: `CumEyes`, `BodyClimax` (waves; `BodyReactions.Clench`), `ShaftClimax` (throbs).
 - Cum: `Cum` (+ `.Ropes`, `.Keep`, `.Draw`) is S&G's pieces, ropes and kept cum, pure behind `ICumWorld`/`ICumCanvas`;
   `CumStage` is the game side, a bone writer that must stay between `BodyPipeline` and `StandIns` (the tip as it throbs, the
   skin as everything left it: `SkinFrame`). `StandIns` is the pool of hidden characters wearing `ModelWriter.Fluid` models
   (62 blobs and 8 ropes each; S&G's "Splats" shape is a generated gob per blob, `StandInShape.CumSplat`) in a `FluidMaterial` per colour, redirected through a Penumbra temporary collection; `fluids`
-  reuses it. Style and tip travel as profile keys `cs ct`. `Windows/ClimaxHeart.cs` draws the heart (no images), the aimed
+  reuses it. Style and tip travel as profile keys `cs ct`. `Windows/ClimaxBar.cs` draws the climax bar, the aimed
   cum's click (`SkinPick`, shared with `SpotEditor`) and the tip marker; with "Hide with UI" off, `Plugin.ApplyUiHide` stops
-  Dalamud hiding the plugin and `DrawInterface` hides everything but the heart itself.
+  Dalamud hiding the plugin and `DrawInterface` hides everything but the bar itself.
 - `Fluids/` (fluids): `Fluids` (+ `.Runs` squirt and milk, `.Drips` with the puddles, `.Strings` with hole use and the
   pull-out rope, `.Flood`) is the cum stage's guest (`IStageGuest`: stepped right after the cum, same bodies read), for the
   two in the pairing; requests from other threads wait in its queue. Pure rules in `FluidMath`, settings in `FluidSet`/
@@ -238,6 +238,11 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
 - `SkinFrame.After` measures what moved or resized each bone after the bone stage (Customize+ reshapes bodies there, every
   frame) and puts it on the next frame's skin, as S&G's Pre/Post does; without it cum sinks into reshaped thighs.
   Stand-ins are unlinked from Customize+ (`StandIns.NotThePlayers`), which otherwise treats them as copies of the player.
+- The body features' interface is PoseKit's own (own-interface): the climax bar instead of S&G's heart, the DPS row as
+  whose / where / Start, the spot markers (ring, dotted path, diamond, arrow) and the Body settings' sections (DPS, My body,
+  On screen, Hands and mouth, Reactions, Cum and fluids, Sounds). Behaviour, ranges and defaults stay S&G's; don't bring
+  its look or wording back ("heart", "TOP/BOT"), except the word DPS. `Configuration` keeps its `Heart…` names so saved
+  settings carry over.
 - `Windows/DpsWindow.cs` (`/posekit dps`, a quick key, the quick library's button) shows the running DPS and draws
   `DpsPanel`'s row, the same one the Together panel draws.
 - Debug only: `BoneTest` (`/posekit bonetest [bend]`), `StandInTest` (`/posekit standintest`, `/posekit fluidtest [rrggbb]`) and "Debug: body tests" in

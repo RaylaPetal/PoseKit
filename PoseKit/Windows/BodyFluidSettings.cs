@@ -45,45 +45,43 @@ public static class BodyFluidSettings
             if (ImGui.Button(pick.Picking == what ? $"Click your skin…##PoseKitFluidPick{what}" : $"{label}##PoseKitFluidPick{what}")) pick.Picking = pick.Picking == what ? 0 : what;
             ImGui.SameLine();
             using (ImRaii.Disabled(saved.Length == 0))
-                if (ImGui.Button($"Clear##PoseKitFluidClear{what}"))
+                if (ImGui.Button($"Reset##PoseKitFluidClear{what}"))
                 {
                     clear();
                     changed = true;
                 }
             ImGui.SameLine();
-            ImGui.TextDisabled(saved.Length == 0 ? "as it comes" : "set");
+            ImGui.TextDisabled(saved.Length == 0 ? "automatic" : "picked");
         }
 
-        using var tree = ImRaii.TreeNode("Fluids##PoseKitFluids");
-        if (!tree) return changed;
         plugin.FluidSpotPick.Show();
         PoseKitUi.TextWrappedDisabled("Yours, as your partner sees them too. Nothing shows with \"Show cum\" off.");
 
-        ImGui.TextUnformatted("Pussy");
-        Check("Pussy squirt climax##PoseKitSquirtClimax", c.SquirtOnClimax, v => c.SquirtOnClimax = v, "A body with a pussy and no penis shown squirts when it comes.");
-        Check("Pussy drip##PoseKitPussyDrips", c.PussyDrips, v => c.PussyDrips = v, "A pussy fingered for half a minute drips while the fingers stay.");
-        Percent("Pussy liquid thickness##PoseKitSquirtThick", c.SquirtThickness, FluidSet.ThickLeast, FluidSet.ThickMost, v => c.SquirtThickness = v);
-        Percent("Squirt power##PoseKitSquirtPower", c.SquirtPower, FluidSet.PowerLeast, FluidSet.PowerMost, v => c.SquirtPower = v);
+        ImGui.TextColored(PoseKitUi.Accent, "Squirt");
+        Check("Squirt when you come##PoseKitSquirtClimax", c.SquirtOnClimax, v => c.SquirtOnClimax = v, "A body with a pussy and no penis shown squirts when it comes.");
+        Check("Drip when fingered##PoseKitPussyDrips", c.PussyDrips, v => c.PussyDrips = v, "A pussy fingered for half a minute drips while the fingers stay.");
+        Percent("Squirt thickness##PoseKitSquirtThick", c.SquirtThickness, FluidSet.ThickLeast, FluidSet.ThickMost, v => c.SquirtThickness = v);
+        Percent("Squirt strength##PoseKitSquirtPower", c.SquirtPower, FluidSet.PowerLeast, FluidSet.PowerMost, v => c.SquirtPower = v);
         Degrees("Squirt down / up##PoseKitSquirtAim", c.SquirtAim, v => c.SquirtAim = v);
         Degrees("Squirt left / right##PoseKitSquirtSide", c.SquirtAimSide, v => c.SquirtAimSide = v);
-        Spot("Pick where squirting comes out", 1, c.SquirtSpot, () => c.SquirtSpot = "");
+        Spot("Pick where squirt comes out", 1, c.SquirtSpot, () => c.SquirtSpot = "");
 
         ImGui.Spacing();
-        ImGui.TextUnformatted("Breasts");
-        Check("Breast milk squirt climax##PoseKitLactateClimax", c.LactateOnClimax, v => c.LactateOnClimax = v,
-            "Milk comes when you come in the climax sequence, and the heart gets a Shoot milk button.");
-        Check("Drip milk during titjob##PoseKitMilkDrips", c.MilkDrips, v => c.MilkDrips = v);
-        Check("Drip milk during penetration##PoseKitMilkDripsDps", c.MilkDripsDps, v => c.MilkDripsDps = v, "After half a minute of any DPS of yours.");
+        ImGui.TextColored(PoseKitUi.Accent, "Milk");
+        Check("Milk when you come##PoseKitLactateClimax", c.LactateOnClimax, v => c.LactateOnClimax = v,
+            "Milk comes when you come in the climax sequence, and the climax bar's More menu gets Shoot milk.");
+        Check("Milk drips during a titjob##PoseKitMilkDrips", c.MilkDrips, v => c.MilkDrips = v);
+        Check("Milk drips during any DPS##PoseKitMilkDripsDps", c.MilkDripsDps, v => c.MilkDripsDps = v, "After half a minute of any DPS of yours.");
         Percent("Milk thickness##PoseKitMilkThick", c.MilkThickness, FluidSet.ThickLeast, FluidSet.ThickMost, v => c.MilkThickness = v);
-        Percent("Milk power##PoseKitMilkPower", c.MilkPower, FluidSet.PowerLeast, FluidSet.PowerMost, v => c.MilkPower = v);
+        Percent("Milk strength##PoseKitMilkPower", c.MilkPower, FluidSet.PowerLeast, FluidSet.PowerMost, v => c.MilkPower = v);
         Degrees("Milk down / up##PoseKitMilkAim", c.MilkAim, v => c.MilkAim = v);
         Degrees("Milk left / right##PoseKitMilkSide", c.MilkAimSide, v => c.MilkAimSide = v);
         Spot("Pick where milk comes out", 2, c.MilkSpot, () => c.MilkSpot = "");
 
         ImGui.Spacing();
-        ImGui.TextUnformatted("Anus");
-        Check("Belly fills up##PoseKitBellyFills", c.BellyFills, v => c.BellyFills = v,
-            "Come in your butthole, your belly swells with it, a bit more each time, till you push it out (the heart's Push out) or it goes down by itself.");
+        ImGui.TextColored(PoseKitUi.Accent, "Belly");
+        Check("Belly swells when filled##PoseKitBellyFills", c.BellyFills, v => c.BellyFills = v,
+            "Cum in your anus makes your belly swell, a bit more each time, till you push it out (Push out, in the climax bar's\nMore menu) or it goes down by itself.");
         var bellySize = c.BellyFillSize * 100f;
         ImGui.SetNextItemWidth(220f);
         if (ImGui.SliderFloat("Full belly size##PoseKitBellyFillSize", ref bellySize, 100f, 600f, "%.0f%%"))
@@ -91,7 +89,7 @@ public static class BodyFluidSettings
             c.BellyFillSize = Math.Clamp(bellySize / 100f, 1f, 6f);
             c.Save();
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("How big a full belly is on this screen, yours and your partner's. 100% is Slappy & Grabby's size, which is small.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("How big a full belly is on this screen, yours and your partner's. 100% is small.");
         return changed;
     }
 }

@@ -19,7 +19,7 @@ public static class BodySpotsSettings
         var any = false;
         foreach (var (spot, name) in Spots)
         {
-            using var node = ImRaii.TreeNode($"{name} spot##PoseKitSpot{spot}");
+            using var node = ImRaii.TreeNode($"{name}##PoseKitSpot{spot}");
             if (!node) continue;
             any = true;
             editor.Show(spot);
@@ -27,35 +27,37 @@ public static class BodySpotsSettings
         }
         if (!any) return;
         ImGui.SetNextItemWidth(160 * scale);
-        var solid = editor.Solid * 100f;
-        if (ImGui.SliderFloat("How solid you're drawn##PoseKitSpotSolid", ref solid, 10f, 100f, "%.0f%%")) editor.Solid = solid / 100f;
+        var through = (1f - editor.Solid) * 100f;
+        if (ImGui.SliderFloat("See-through while editing##PoseKitSpotSolid", ref through, 0f, 90f, "%.0f%%")) editor.Solid = 1f - through / 100f;
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Only here, and only while a spot is open, to see the points inside you.");
     }
 
     private static void DrawSpot(SpotEditor editor, Spot spot, string name, float scale)
     {
         var picking = editor.Picking == (int)spot;
-        if (ImGui.Button($"{(picking ? "Click it on you... (Esc)" : "Click where it is")}###PoseKitSpotPick{spot}", new Vector2(190 * scale, 0)))
+        if (ImGui.Button($"{(picking ? "Picking... (Esc cancels)" : "Pick on my character")}###PoseKitSpotPick{spot}", new Vector2(190 * scale, 0)))
             editor.Picking = picking ? -1 : (int)spot;
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip($"Then click your {name} on your own character: its start is put there.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip($"Then click your {name} on your own character: its opening is put there.");
         ImGui.SameLine();
-        if (ImGui.Button($"Clear##PoseKitSpotClear{spot}")) editor.Clear(spot);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Back to how it comes.");
+        if (ImGui.Button($"Reset##PoseKitSpotClear{spot}")) editor.Clear(spot);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Back to where PoseKit finds it by itself.");
 
         var hole = (editor.Own(spot) ?? BodySpots.Default(spot)).Clone();
         var changed = false;
 
-        ImGui.TextDisabled("Start (the opening)");
+        ImGui.TextColored(PoseKitUi.Accent, "Opening");
         var inOut = hole.InOut * 100f;
         if (Slider("In / out", "InOut", ref inOut, -5f, 5f)) hole.InOut = inOut / 100f;
         Vector("Start", ref hole.StartBy, 5f, 5f, 5f);
 
-        ImGui.TextDisabled("Middle (as deep as it goes; past it, it's pushed into itself)");
+        ImGui.TextColored(PoseKitUi.Accent, "Depth");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("As deep as it goes: past this point, what's in it is pushed into itself.");
         var along = hole.MidAlong * 100f;
-        if (Slider("How far to the end", "MidAlong", ref along, 5f, 95f, "%.0f%%")) hole.MidAlong = along / 100f;
+        if (Slider("How far along", "MidAlong", ref along, 5f, 95f, "%.0f%%")) hole.MidAlong = along / 100f;
         Vector("Mid", ref hole.Mid, 15f, 15f, 15f);
 
-        ImGui.TextDisabled(spot == Spot.Mouth ? "End (where it heads for, from the neck)" : "End (where it heads for, from the spine's middle)");
+        ImGui.TextColored(PoseKitUi.Accent, "Direction");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(spot == Spot.Mouth ? "Where it heads for inside, measured from the neck." : "Where it heads for inside, measured from the middle of the spine.");
         Vector("Inside", ref hole.Inside, 15f, 25f, 20f);
 
         if (changed) editor.Set(spot, hole);

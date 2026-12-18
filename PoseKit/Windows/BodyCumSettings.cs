@@ -11,8 +11,12 @@ namespace PoseKit.Windows;
 /// Ranges are Slappy &amp; Grabby's.</summary>
 public static class BodyCumSettings
 {
-    /// Draws them; true when one changed.
-    public static bool Draw(Plugin plugin)
+    /// Where a part of them is drawn in the settings (own-interface): the bar under On screen, the tip under My body, the
+    /// rest under Cum and fluids.
+    public enum Part { Bar, Cum, Tip }
+
+    /// Draws one part; true when a setting changed.
+    public static bool Draw(Plugin plugin, Part part)
     {
         var c = plugin.Configuration;
         var changed = false;
@@ -42,26 +46,28 @@ public static class BodyCumSettings
             changed = true;
         }
 
-        using var tree = ImRaii.TreeNode("Climax and cum##PoseKitCum");
-        if (!tree) return changed;
-
-        var heart = Check("Climax heart##PoseKitHeart", c.ClimaxHeart, v => c.ClimaxHeart = v,
-            "A heart on the screen during a DPS: click it and you both come. Its buttons: Cum (you alone), Aimed cum, Settings, Clean up.\n" +
-            "Off, the quick keys and /posekit climax, /posekit cum do the same.");
-        using (ImRaii.Disabled(!heart))
+        if (part == Part.Bar)
         {
-            ImGui.SameLine();
-            if (Check("Hide with UI##PoseKitHeartHide", c.HeartHideWithUi, v => c.HeartHideWithUi = v)) { }
-            Percent("Heart size##PoseKitHeartSize", c.HeartScale, 50, 200, v => c.HeartScale = v);
-            Percent("Heart opacity##PoseKitHeartOpacity", c.HeartOpacity, 10, 100, v => c.HeartOpacity = v);
+            var bar = Check("Climax bar##PoseKitHeart", c.ClimaxHeart, v => c.ClimaxHeart = v,
+                "A small bar on the screen while you're paired: Climax (both of you, in a DPS), Cum or Squirt, Aimed cum, Clean up,\n" +
+                "Push out and the DPS window. Drag it by its grip. Off, the quick keys and /posekit climax, /posekit cum do the same.");
+            using (ImRaii.Disabled(!bar))
+            {
+                Check("Hide it with the game's UI##PoseKitHeartHide", c.HeartHideWithUi, v => c.HeartHideWithUi = v,
+                    "Off: the bar stays when you hide the game's interface, and the rest of PoseKit hides without it.");
+                Percent("Size##PoseKitHeartSize", c.HeartScale, 50, 200, v => c.HeartScale = v);
+                Percent("Opacity##PoseKitHeartOpacity", c.HeartOpacity, 10, 100, v => c.HeartOpacity = v);
+            }
+            plugin.ApplyUiHide();
+            return changed;
         }
-        plugin.ApplyUiHide();
+        if (part == Part.Tip) return Tip();
 
         var on = Check("Show cum##PoseKitCumOn", c.CumOn, v => c.CumOn = v, "Off: shafts still throb, and nothing flies, lands or stays, from anyone. On your screen only.");
         using (ImRaii.Disabled(!on))
             Check("Eyes close when cum lands on them##PoseKitCumEyes", c.CumEyesClose, v => c.CumEyesClose = v);
 
-        if (ImGui.TreeNode("How you come##PoseKitCumStyle"))
+        if (ImGui.TreeNode("Your cum's look##PoseKitCumStyle"))
         {
             var colour = new Vector3(c.CumColorR, c.CumColorG, c.CumColorB);
             ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
@@ -115,42 +121,47 @@ public static class BodyCumSettings
             ImGui.TreePop();
         }
 
-        if (ImGui.TreeNode("Where it comes out##PoseKitCumTip"))
-        {
-            plugin.ClimaxHeart.ShowTip();
-            PoseKitUi.TextWrappedDisabled("The pink dot is where the shots come out, its line the way they go. Shown while this is open.");
-            var me = Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
-            var flaccid = me != 0 && plugin.BodyRegistry.PenisModeOf(me) == PenisMode.Flaccid;
-            ImGui.TextUnformatted(flaccid ? "Soft shaft" : "Hard shaft");
-            if (flaccid)
-            {
-                Slide("Along##PoseKitTipAlongF", c.CumTipAlongF, -5f, 5f, "%.1f cm", v => c.CumTipAlongF = v);
-                Slide("Down / up##PoseKitTipUpF", c.CumTipUpF, -3f, 3f, "%.1f cm", v => c.CumTipUpF = v);
-                Slide("Left / right##PoseKitTipSideF", c.CumTipSideF, -3f, 3f, "%.1f cm", v => c.CumTipSideF = v);
-                Slide("Aim down / up##PoseKitTipPitchF", c.CumTipPitchF, -180f, 180f, "%.0f°", v => c.CumTipPitchF = v);
-                Slide("Aim left / right##PoseKitTipYawF", c.CumTipYawF, -180f, 180f, "%.0f°", v => c.CumTipYawF = v);
-                if (ImGui.Button("Reset##PoseKitTipResetF"))
-                {
-                    c.CumTipAlongF = c.CumTipUpF = c.CumTipSideF = c.CumTipPitchF = c.CumTipYawF = 0;
-                    changed = true;
-                }
-            }
-            else
-            {
-                Slide("Along##PoseKitTipAlong", c.CumTipAlong, -5f, 5f, "%.1f cm", v => c.CumTipAlong = v);
-                Slide("Down / up##PoseKitTipUp", c.CumTipUp, -3f, 3f, "%.1f cm", v => c.CumTipUp = v);
-                Slide("Left / right##PoseKitTipSide", c.CumTipSide, -3f, 3f, "%.1f cm", v => c.CumTipSide = v);
-                Slide("Aim down / up##PoseKitTipPitch", c.CumTipPitch, -180f, 180f, "%.0f°", v => c.CumTipPitch = v);
-                Slide("Aim left / right##PoseKitTipYaw", c.CumTipYaw, -180f, 180f, "%.0f°", v => c.CumTipYaw = v);
-                if (ImGui.Button("Reset##PoseKitTipReset"))
-                {
-                    c.CumTipAlong = c.CumTipSide = c.CumTipPitch = c.CumTipYaw = 0;
-                    c.CumTipUp = 0.5f;
-                    changed = true;
-                }
-            }
-            ImGui.TreePop();
-        }
         return changed;
+
+        bool Tip()
+        {
+            if (ImGui.TreeNode("Where cum comes out##PoseKitCumTip"))
+            {
+                plugin.ClimaxBar.ShowTip();
+                PoseKitUi.TextWrappedDisabled("The dot on your character is where the shots come out, its line the way they go. Shown while this is open.");
+                var me = Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
+                var flaccid = me != 0 && plugin.BodyRegistry.PenisModeOf(me) == PenisMode.Flaccid;
+                ImGui.TextUnformatted(flaccid ? "Soft shaft" : "Hard shaft");
+                if (flaccid)
+                {
+                    Slide("Along##PoseKitTipAlongF", c.CumTipAlongF, -5f, 5f, "%.1f cm", v => c.CumTipAlongF = v);
+                    Slide("Down / up##PoseKitTipUpF", c.CumTipUpF, -3f, 3f, "%.1f cm", v => c.CumTipUpF = v);
+                    Slide("Left / right##PoseKitTipSideF", c.CumTipSideF, -3f, 3f, "%.1f cm", v => c.CumTipSideF = v);
+                    Slide("Aim down / up##PoseKitTipPitchF", c.CumTipPitchF, -180f, 180f, "%.0f°", v => c.CumTipPitchF = v);
+                    Slide("Aim left / right##PoseKitTipYawF", c.CumTipYawF, -180f, 180f, "%.0f°", v => c.CumTipYawF = v);
+                    if (ImGui.Button("Reset##PoseKitTipResetF"))
+                    {
+                        c.CumTipAlongF = c.CumTipUpF = c.CumTipSideF = c.CumTipPitchF = c.CumTipYawF = 0;
+                        changed = true;
+                    }
+                }
+                else
+                {
+                    Slide("Along##PoseKitTipAlong", c.CumTipAlong, -5f, 5f, "%.1f cm", v => c.CumTipAlong = v);
+                    Slide("Down / up##PoseKitTipUp", c.CumTipUp, -3f, 3f, "%.1f cm", v => c.CumTipUp = v);
+                    Slide("Left / right##PoseKitTipSide", c.CumTipSide, -3f, 3f, "%.1f cm", v => c.CumTipSide = v);
+                    Slide("Aim down / up##PoseKitTipPitch", c.CumTipPitch, -180f, 180f, "%.0f°", v => c.CumTipPitch = v);
+                    Slide("Aim left / right##PoseKitTipYaw", c.CumTipYaw, -180f, 180f, "%.0f°", v => c.CumTipYaw = v);
+                    if (ImGui.Button("Reset##PoseKitTipReset"))
+                    {
+                        c.CumTipAlong = c.CumTipSide = c.CumTipPitch = c.CumTipYaw = 0;
+                        c.CumTipUp = 0.5f;
+                        changed = true;
+                    }
+                }
+                ImGui.TreePop();
+            }
+            return changed;
+        }
     }
 }

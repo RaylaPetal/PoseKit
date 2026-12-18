@@ -45,7 +45,7 @@ internal static class PoseKitUi
     public static readonly Vector4 Muted = new(0.56f, 0.52f, 0.64f, 1f);
 
     // Surfaces, darkest to lightest: window, card, input field.
-    private static readonly Vector4 WindowBg = new(0.065f, 0.055f, 0.085f, 0.98f);
+    internal static readonly Vector4 WindowBg = new(0.065f, 0.055f, 0.085f, 0.98f);
     private static readonly Vector4 CardBg = new(0.095f, 0.080f, 0.125f, 1f);
     private static readonly Vector4 CardBorder = new(0.43f, 0.32f, 0.58f, 0.40f);
     private static readonly Vector4 FieldBg = new(0.15f, 0.12f, 0.20f, 1f);
