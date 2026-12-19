@@ -104,6 +104,15 @@ public sealed partial class Cum
         if (actor != 0 && cleanNear.Count < 64) cleanNear.Enqueue((actor, at, within));
     }
 
+    /// Whether any kept cum lies on that body within so far of a spot (world). The stepping thread.
+    public bool KeptNear(ICumWorld world, nint actor, Vector3 at, float within)
+    {
+        if (!keptGroups.TryGetValue($"b{world.OwnerOf(actor)}", out var group)) return false;
+        foreach (var b in group.Blobs)
+            if (b.OnSkin && world.SkinSpot(actor, b.Vertex, b.Around, out var spot, out _, out _) && Vector3.Distance(spot, at) <= within) return true;
+        return false;
+    }
+
     /// The floor wiped within so far of a spot (the sweep). Any thread.
     public void CleanFloor(Vector3 at, float within) => cleanFloors.Enqueue((at, within));
 

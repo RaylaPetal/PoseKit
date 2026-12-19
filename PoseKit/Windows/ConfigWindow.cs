@@ -460,6 +460,9 @@ public class ConfigWindow : Window, IDisposable
         {
             changed |= BodyHandsSettings.Draw(configuration, plugin.DpsHands);
             changed |= BodyOralSettings.Draw(configuration);
+            ImGui.Spacing();
+            ImGui.TextColored(PoseKitUi.Accent, "Between the breasts");
+            changed |= BodyHandsSettings.DrawTits(configuration);
         }
 
         if (ImGui.CollapsingHeader("Reactions##PoseKitBodyReactions"))

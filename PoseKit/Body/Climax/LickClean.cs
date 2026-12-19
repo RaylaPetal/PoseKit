@@ -24,6 +24,7 @@ public sealed unsafe class LickClean : IBodyWriter
         public bool Mine, Still, CleanGo, Ending;
         public float Weight, Phase, CleanFor, Held;
         public int Missed, NoBody, Wipes;
+        public bool Low;
     }
 
     private readonly BodyCrouch crouch;
@@ -63,6 +64,9 @@ public sealed unsafe class LickClean : IBodyWriter
     public bool Offered => dps.PartnerActor is var partner && partner != 0 && Me != 0 && !BodyRegistry.DrawnLalafell(Me) && !BodyRegistry.DrawnLalafell(partner) && stage().OnBody(partner);
 
     public bool Going => run != null;
+
+    /// For the helping hands: who licks whom now, and whether the spot is below their hips. None with the pose taken.
+    public (nint Licker, nint On, bool Low)? Helping => run is { Still: false, Ending: false } r ? (r.Licker, r.On, r.Low) : null;
 
     /// This player licks the partner clean round a spot on their skin (their model space, with the way the skin faces).
     public void Start(Vector3 local, Vector3 normal)
@@ -126,6 +130,7 @@ public sealed unsafe class LickClean : IBodyWriter
             return;
         }
         var spot = on.ToWorld(r.Local);
+        r.Low = !on.Read("j_kosi", out var hipsAt, out _) || r.Local.Y < hipsAt.Y;
         if (!r.Mine && !r.CleanGo && r.Held > GivesUp) r.Ending = true;
         if (r.Still)
         {

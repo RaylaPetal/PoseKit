@@ -35,6 +35,36 @@ public static class DpsPanel
         return tip + (top ? $"\nWithout a penis: their {place} on your pussy." : $"\nIf they have none: your {place} on their pussy.");
     }
 
+    // A hand on yourself: on the anus instead, for this session's clicks.
+    private static bool selfAnal;
+
+    /// PoseKit's own row for S&amp;G's hand DPS with nobody targeted: each of this player's hands on themselves, with or
+    /// without a partner. A hand that's on the partner stays there.
+    private static void DrawSelf(Plugin plugin)
+    {
+        var dps = plugin.Dps;
+        var label = ImGui.CalcTextSize("Where").X + ImGui.GetStyle().ItemSpacing.X * 2;
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(PoseKitUi.Muted, "Self");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Your own hand on yourself: stroking, or fingering if you have no penis. Works alone too.");
+        ImGui.SameLine(label);
+        ImGui.BeginGroup();
+        for (var side = 0; side < 2; side++)
+        {
+            if (side == 1) ImGui.SameLine();
+            var on = dps.SelfHand(side) != 0;
+            if (PoseKitUi.PillTab($"{(side == 0 ? "Left hand" : "Right hand")}##PoseKitDpsSelf{side}", on))
+                dps.SetSelfHand(side, on ? 0 : selfAnal ? 2 : 1);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(on ? "Take it off." : "Put this hand on yourself.");
+        }
+        ImGui.SameLine();
+        if (ImGui.Checkbox("On the anus##PoseKitDpsSelfAnal", ref selfAnal))
+            for (var side = 0; side < 2; side++)
+                if (dps.SelfHand(side) != 0) dps.SetSelfHand(side, selfAnal ? 2 : 1);
+        ImGui.EndGroup();
+    }
+
     // What the row is set to: this session's, following whatever DPS is running until the player changes it.
     private static Body.Spot rowSpot = Body.Spot.Pussy;
     private static string followed = "";
@@ -100,7 +130,7 @@ public static class DpsPanel
         var anal = rowAnal && canAnal;
         PoseKitUi.TextWrappedDisabled(DpsTip(rowSpot, place, mine));
 
-        var same = current is { } c && c.IGive == mine && (c.Spot == rowSpot || (c.BothHands && Body.BodySpots.IsHand(rowSpot))) && (!canAnal || c.Anal == anal);
+        var same = current is { } c && c.IGive == mine && c.Spot == rowSpot && !c.BothHands && (!canAnal || c.Anal == anal);
         using (ImRaii.Disabled(unavailable != null || same))
         {
             if (ImGui.Button($"{(current == null ? "Start" : "Switch")}##PoseKitDpsStart", new Vector2(110 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0)))
@@ -116,6 +146,8 @@ public static class DpsPanel
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(PoseKitUi.Muted, now.On ? $"Running with {now.Partner}" : $"Starting with {now.Partner}...");
         }
+
+        DrawSelf(plugin);
 
         void SetMine(bool value)
         {

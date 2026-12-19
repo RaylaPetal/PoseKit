@@ -101,6 +101,9 @@ public static unsafe class BodySpots
     /// Each character's breasts' cleavage as read from their skin (against j_sebo_c), when a titjob has read it.
     public static readonly ConcurrentDictionary<nint, Vector3> CleavageFromSkin = new();
 
+    /// How much deeper in between them the shaft sits, as their owner set it (m; less: out in front), while a titjob runs.
+    public static readonly ConcurrentDictionary<nint, float> CleavageSunk = new();
+
     /// The mouth's middle opened wide round the shaft (model space), from the mouth posing (Reactions/MouthFace); null when
     /// the face hasn't the bones for it. Read-only, so markers can use it outside the pipeline.
     public static Func<Body, Vector3?>? MouthMiddle;
@@ -151,6 +154,14 @@ public static unsafe class BodySpots
         {
             if (CleavageFromSkin.TryGetValue(body.Actor, out var fromSkin)) spot = boneAt + Vector3.Transform(fromSkin, boneTurn);
             else if (Cleavage(body, boneTurn, out var cleavage, out _)) spot = cleavage;
+            // Deeper in between them, or further out, as its owner set it: along the chest's own front.
+            if (CleavageSunk.TryGetValue(body.Actor, out var sunk) && sunk != 0f)
+            {
+                var up = Bones.SafeNormal(Vector3.Transform(hole.Way, boneTurn), Vector3.UnitY);
+                var front = spot - boneAt;
+                front -= up * Vector3.Dot(front, up);
+                if (front.LengthSquared() > 1e-6f) spot -= Vector3.Normalize(front) * sunk;
+            }
         }
         // The mouth: the middle of it as it opens round the shaft, found from its lips wherever they are on this face.
         // Not when its owner clicked where it is: on a face whose lips are found wrong, that click was the only way to put

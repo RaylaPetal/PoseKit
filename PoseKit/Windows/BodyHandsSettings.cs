@@ -98,6 +98,18 @@ public static class BodyHandsSettings
         return changed;
     }
 
+    /// The titjob's own settings (S&amp;G's, with its ranges); true when something changed.
+    public static bool DrawTits(Configuration c)
+    {
+        var changed = false;
+        changed |= Slider("Breast movement##PoseKitTitsMove", c.TitsMove * 100f, 0f, 200f, "%.0f%%", 50f, x => c.TitsMove = x / 100f, "How far the breasts go up and down the shaft.");
+        changed |= Tick("Mirror##PoseKitTitsMirror", c.TitsMirror, x => c.TitsMirror = x, "The right breast goes up as the left goes down.");
+        changed |= Tick("Crouch to the shaft##PoseKitTitsCrouch", c.TitsCrouch, x => c.TitsCrouch = x, "With no animation playing, you go down to the shaft as it starts.");
+        changed |= Slider("Body bob##PoseKitTitsBob", c.TitsBob * 100f, 0f, 300f, "%.0f%%", 25f, x => c.TitsBob = x / 100f, "How much the torso rocks with each stroke.");
+        changed |= Slider("Depth##PoseKitTitsDepth", c.TitsDepth * 100f, -10f, 4f, "%.1f cm", 0f, x => c.TitsDepth = x / 100f, "How deep between the breasts the shaft sits; less puts it out in front.");
+        return changed;
+    }
+
     private static bool Tick(string label, bool value, Action<bool> set, string tip)
     {
         var changed = ImGui.Checkbox(label, ref value);

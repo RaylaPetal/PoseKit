@@ -58,7 +58,7 @@ public sealed unsafe partial class DpsHands
     private static Quaternion ReferenceTurn(in hkQsTransformf t) => Quaternion.Normalize(Bones.Rotation(t));
 
     /// The palm's facing (model space), from the knuckles: out of the palm, the way the fingers curl.
-    private static bool PalmNormal(Body body, int side, out Vector3 normal, out Vector3 fingers, out Vector3 palmCentre)
+    internal static bool PalmNormal(Body body, int side, out Vector3 normal, out Vector3 fingers, out Vector3 palmCentre)
     {
         normal = fingers = palmCentre = default;
         var s = BodyIk.SideName[side];

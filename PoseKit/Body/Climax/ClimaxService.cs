@@ -133,7 +133,12 @@ public sealed class ClimaxService : IDisposable
 
     /// The heart's Cum: this player comes alone, the DPS going on as it was. With an aim, every shot is thrown to land
     /// there (on <paramref name="aimOn"/>'s skin at <paramref name="aimLocal"/> in their own space, or on the floor).
-    public bool ComeAlone(Vector3? aimAt = null, nint aimOn = 0, Vector3 aimLocal = default)
+    public bool ComeAlone(Vector3? aimAt = null, nint aimOn = 0, Vector3 aimLocal = default) => ComeAlone(aimAt, aimOn, aimLocal, false);
+
+    /// Between a pair of breasts, coming waits while they go quicker (the titjob's); null: none of that.
+    public Func<nint, Action, bool>? ComeLater { get; set; }
+
+    private bool ComeAlone(Vector3? aimAt, nint aimOn, Vector3 aimLocal, bool waited)
     {
         var me = Me;
         if (!Available || Coming(me)) return false;
@@ -141,6 +146,9 @@ public sealed class ClimaxService : IDisposable
         var (shaftWay, bodyComes) = ClimaxMath.Alone(link, link?.Giver == me, registry.HasPenis(me));
         if (shaftWay == 0 && !bodyComes) return false;
         var aimed = shaftWay == 1 && aimAt is { } at;
+        // The partner is told now either way: their screen waits by itself too.
+        if (!waited) SendAlone(me, shaftWay, bodyComes, aimed, aimAt, aimOn, aimLocal);
+        if (!waited && shaftWay != 0 && ComeLater?.Invoke(me, () => ComeAlone(aimAt, aimOn, aimLocal, true)) == true) return true;
         FromHeart = true;
         try
         {
@@ -153,9 +161,14 @@ public sealed class ClimaxService : IDisposable
             FromHeart = false;
         }
         aloneBeats.Add((me, Now, 0));
-        // With or without a DPS: two paired players just standing see each other's cum too.
+        return true;
+    }
+
+    // With or without a DPS: two paired players just standing see each other's cum too.
+    private void SendAlone(nint me, int shaftWay, bool bodyComes, bool aimed, Vector3? aimAt, nint aimOn, Vector3 aimLocal)
+    {
         var partner = dps.PartnerActor;
-        if (partner == 0) return true;
+        if (partner == 0) return;
         if (aimed)
         {
             // On the sender (1), on the receiver (2), or a spot in the world (0).
@@ -164,7 +177,6 @@ public sealed class ClimaxService : IDisposable
             sync.SendEvent("cl", shaftWay.ToString(), bodyComes ? "1" : "0", who.ToString(), N(p.X), N(p.Y), N(p.Z));
         }
         else sync.SendEvent("cl", shaftWay.ToString(), bodyComes ? "1" : "0");
-        return true;
     }
 
     /// Clean up: the cum on this player's body gone, on both screens.
@@ -210,6 +222,15 @@ public sealed class ClimaxService : IDisposable
         var partner = dps.PartnerActor;
         if (!Available || partner == 0 || BodyRegistry.DrawnLalafell(partner) || args.Length < 2) return;
         if (!int.TryParse(args[0], out var shaftWay) || shaftWay is < 0 or > 2) return;
+        PartnerAloneNow(partner, shaftWay, args, false);
+    }
+
+    private void PartnerAloneNow(nint partner, int shaftWay, string[] args, bool waited)
+    {
+        if (!waited && shaftWay != 0 && ComeLater?.Invoke(partner, () =>
+            {
+                if (dps.PartnerActor == partner && Available) PartnerAloneNow(partner, shaftWay, args, true);
+            }) == true) return;
         FromHeart = true;
         try
         {

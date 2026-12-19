@@ -35,7 +35,7 @@ public sealed unsafe partial class DpsHands
         int reachSide = -1, firstSide = -1;
         for (var side = 0; side < 2; side++)
         {
-            if (set[side] is not { Releasing: false, Help: 0 } hold) continue;
+            if (set[side] is not { Releasing: false, Help: 0 } hold || hold.Giver == actor) continue;
             var world = hold.Finger ? hold.FingerReachFrame >= number - 2 ? hold.FingerReachWorld : Vector3.Zero : hold.GripPointWorld;
             if (world == Vector3.Zero) continue;
             var s = BodyIk.SideName[side];

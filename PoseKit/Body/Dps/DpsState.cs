@@ -58,6 +58,10 @@ public sealed unsafe class DpsState
 
     public IReadOnlyList<DpsLink> Links { get; private set; } = [];
 
+    /// Hands on their owner's own body (S&amp;G's hand DPS on yourself): kept apart from the links, which are always between
+    /// two characters. Replaced, never changed.
+    public IReadOnlyList<(nint Actor, int Side, bool Anal)> SelfHands { get; set; } = [];
+
     /// Each depth note: every frame a shaft is bent toward a spot (render thread, which is the framework thread).
     public event Action<DpsDepth>? DepthChanged;
 

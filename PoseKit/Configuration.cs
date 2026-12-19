@@ -123,6 +123,13 @@ public class Configuration : IPluginConfiguration
     public bool ArmAvoidBody { get; set; }
     /// PoseKit's own: with no animation playing, the hands of whoever's mouth it is go to the shaft and a thigh.
     public bool OralHands { get; set; } = true;
+    // The titjob, S&G's: how far the breasts go (0-2), how much the torso bobs (0-3), how much deeper the shaft sits (m),
+    // the right breast the other way, and going down to the shaft as it starts.
+    public float TitsMove { get; set; } = 0.5f;
+    public float TitsBob { get; set; } = 0.25f;
+    public float TitsDepth { get; set; }
+    public bool TitsMirror { get; set; }
+    public bool TitsCrouch { get; set; } = true;
     /// S&amp;G's "Crouch and kneel to reach" (off there unless ticked; on here).
     public bool HandsCrouch { get; set; } = true;
     /// S&amp;G's "Undo Customize+ on the grabbing arm".

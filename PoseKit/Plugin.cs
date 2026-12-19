@@ -114,6 +114,9 @@ public sealed class Plugin : IDalamudPlugin
     public Body.Dps.BodyCrouch BodyCrouch { get; } = new();
     public Body.Dps.Oral Oral { get; init; }
     public Body.Climax.LickClean LickClean { get; init; }
+    public Body.Climax.RubClean RubClean { get; init; }
+    public Body.Climax.MouthCum MouthCum { get; init; }
+    public Body.Dps.TitsStroke TitsStroke { get; init; }
     /// The hands on shafts each frame, from the hands writer to the soft penis (Body/Dps/ShaftTouches.cs).
     public Body.Dps.ShaftTouches ShaftTouches { get; } = new();
     /// The hands' and torsos' skin for the DPS hands (Body/Dps/HandSkin.cs).
@@ -274,8 +277,13 @@ public sealed class Plugin : IDalamudPlugin
         // After the oral, before the crouch: its lean has the legs this frame.
         LickClean = new Body.Climax.LickClean(BodyCrouch, DpsState, Dps, Oral, () => Reactions!, () => CumStage!, BodySync);
         BodyPipeline.Register(Body.BodySlot.OralTits, LickClean);
+        DpsHands.LickHelp = () => LickClean.Helping;
+        RubClean = new Body.Climax.RubClean(DpsState, Dps, () => CumStage!, () => Fluids!, BodySync);
+        DpsHands.WipeHelp = () => RubClean.Helping;
+        MouthCum = new Body.Climax.MouthCum(DpsState, Dps, () => Reactions!, () => Fluids!, () => BodySounds!, BodySync);
         BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch);
-        BodyPipeline.Register(Body.BodySlot.OralTits, new Body.Dps.TitsStroke(DpsState));
+        TitsStroke = new Body.Dps.TitsStroke(Configuration, DpsState, BodyCrouch, BodyRegistry, actor => Dps.WhoseOf(actor), BodySync);
+        BodyPipeline.Register(Body.BodySlot.OralTits, TitsStroke);
         BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch.AfterLeans);
         BodyPipeline.Register(Body.BodySlot.Bend, new Body.Dps.DpsBend(DpsState, BodyRegistry, actor => Dps.KnotOf(actor), HoleFit));
         Reactions = new Body.Reactions.BodyReactions(Configuration, DpsState, () => Dps.PartnerActor, BodySync, BodyPipeline);
@@ -299,13 +307,18 @@ public sealed class Plugin : IDalamudPlugin
         BodyPipeline.Register(Body.BodySlot.Climax, CumEyes);
         BodyPipeline.Register(Body.BodySlot.Climax, BodyClimax);
         BodyPipeline.Register(Body.BodySlot.Climax, shaftClimax);
+        BodyPipeline.Register(Body.BodySlot.Climax, MouthCum);
         Climax = new Body.Climax.ClimaxService(BoneStage, DpsState, Dps, BodyRegistry, CumStage, BodyClimax, shaftClimax, CumEyes, PenisSoft, Reactions,
             BodySounds, BodySync);
         CumStage.Cum.Throb += (actor, _, _, _) => BodySounds.Throb(actor, CumStage.Tip(actor, out var tip, out _) ? tip : null);
         Fluids = new Body.Fluids.Fluids(Configuration, BodyRegistry, StandIns, CumStage, DpsState, Dps, Reactions, BodySync, () => Climax.FromHeart);
         BodyClimax.Started += Fluids.BodyCame;
         Climax.ShaftCame += Fluids.ShaftCame;
+        Climax.ShaftCame += MouthCum.ShaftCame;
+        Climax.Cleaned += MouthCum.Cleaned;
         Climax.Cleaned += Fluids.Cleaned;
+        TitsStroke.Coming = actor => Climax.Coming(actor);
+        Climax.ComeLater = TitsStroke.ComeLater;
         ClimaxBar = new Windows.ClimaxBar(this);
         FluidSpotPick = new Windows.FluidSpotPick(this);
         ApplyUiHide();
@@ -532,6 +545,7 @@ public sealed class Plugin : IDalamudPlugin
         BodySync.Tick();
         Dps.Tick();
         DpsRestart.Tick();
+        TitsStroke.Tick();
         BodyCrouch.Tick(BodyPipeline);
 #if DEBUG
         Windows.BodyOralTests.Tick(this);
@@ -539,6 +553,8 @@ public sealed class Plugin : IDalamudPlugin
         Reactions.Tick();
         Climax.Tick();
         LickClean.Tick(BodyPipeline);
+        RubClean.Tick(BodyPipeline);
+        MouthCum.Tick(BodyPipeline);
         BodyClimax.Tick(BodyPipeline);
         CumEyes.Tick(BodyPipeline);
         {

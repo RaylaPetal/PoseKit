@@ -193,8 +193,11 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   is this screen's own. Customize+'s turns on the reaching arm are undone as S&G does (`Body.LocalChange`,
   `CancelAfterUs`). A hand out of reach brings the legs down and bends the back (`DpsHands.Legs.cs`, S&G's HandsLegs;
   `HandsCrouch`, profile key `gc`, on by default and only with no animation). PoseKit's own: in a mouth DPS with no animation (`Mode` Normal), its `Help` writer (second in the
-  MouthHoles slot, after the kneel and lean) holds the shaft's base and rests the other hand on a thigh (`OralHands`). It notes `ShaftTouches`, `DpsState.NoteHand` and `BodyReactions.FingerNote`. `TitsStroke` is still a
-  stand-in, and there's no second hand or hand on oneself (`DpsSessions.TwoHands`).
+  MouthHoles slot, after the kneel and lean) holds the shaft's base and rests the other hand on a thigh (`OralHands`). It notes `ShaftTouches`, `DpsState.NoteHand` and `BodyReactions.FingerNote`. `TitsStroke` is S&G's
+  titjob (build-up before coming via `ClimaxService.ComeLater`, skin-read cleavage, crouch to the shaft; profile key `tj`).
+  Both hands go on one shaft (`HandMath.StrokeGripAt` two), and `DpsState.SelfHands` (event `sh <side> <0|1|2>`, the DPS
+  row's Self) is a hand on oneself, kept out of `Links`, which are always between two characters; S&G's solo climax
+  build-up isn't ported.
 - Whose settings: `DpsSessions.WhoseOf` (`BodyWhose`). A partner who sent no profile gets S&G's answer per setting, not the
   defaults. `SpotEditor` sets this player's pussy, anus and mouth spots by a click on the skin.
 - `Reactions/` (body-reactions): `BodyReactions` turns the bend's `DepthChanged` notes into S&G's impacts and mouth strokes
@@ -232,6 +235,12 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   (`ClimaxBar.BeginLick`), the kiss lean to it with a lick's nod (a writer in OralTits right after `Oral`), and
   `Cum.CleanNear` round the spot. Events `lk <spot> <normal>`, `lkc` (the mouth is there: clean), `lkx` (couldn't reach).
   In an emote or a DPS there's no lean, the cum just goes.
+- `RubClean` (own): "Wipe off", the same with a hand (`DpsHands.WipeHelp`, helper kind 4), smears through
+  `Fluids.Smear` then `WipeOff`; one event `rb <spot> <normal>`, both screens run the same timeline.
+- `MouthCum` (own): a shaft that came in a mouth leaves cum on the lips (`Fluids.Mouth.cs`) and the bar offers Swallow
+  and Spit (events `sw`, `sp`); last writer in the Climax slot.
+- `ClimaxBar` is a round hub with a ring of buttons that opens under the mouse (not a heart); a new action is one
+  line in its `petals` list.
 - `Fluids/` (fluids): `Fluids` (+ `.Runs` squirt and milk, `.Drips` with the puddles, `.Strings` with hole use and the
   pull-out rope, `.Flood`) is the cum stage's guest (`IStageGuest`: stepped right after the cum, same bodies read), for the
   two in the pairing; requests from other threads wait in its queue. Pure rules in `FluidMath`, settings in `FluidSet`/

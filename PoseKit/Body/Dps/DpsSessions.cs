@@ -88,6 +88,75 @@ public sealed unsafe class DpsSessions : IDisposable
         }
         sync.OnEvent("start", OnPartnerStart);
         sync.OnEvent("end", OnPartnerEnd);
+        sync.OnEvent("sh", OnPartnerSelf);
+    }
+
+    // ---------------------------------------------------------------- a hand on oneself
+
+    // Per side: 0 off, 1 on the front, 2 on the anus. S&amp;G's hand DPS with nobody targeted; needs no partner.
+    private readonly int[] ownSelf = new int[2], partnerSelf = new int[2];
+    private nint selfToldTo;
+
+    /// This player's own hand on themselves: 0 off, 1 the front (stroking, or fingering with no penis), 2 the anus.
+    public int SelfHand(int side) => ownSelf[side & 1];
+
+    /// S&amp;G's DpsCommand for a hand with nobody targeted: pressed again it stops.
+    public void SetSelfHand(int side, int way)
+    {
+        side &= 1;
+        way = Math.Clamp(way, 0, 2);
+        if (way != 0)
+        {
+            if (Plugin.ObjectTable.LocalPlayer is not { } me) return;
+            if (!Config.DpsOn)
+            {
+                Refuse("DPS is turned off in the settings.");
+                return;
+            }
+            if (Lalafells.Is(me))
+            {
+                Refuse("DPS isn't available for Lalafells.");
+                return;
+            }
+            if (way == 1 && !HasShaftBones(me.Address) && Fingered(me.Address) != true)
+            {
+                Refuse("Your body has no shaft bones (it needs a body mod with them).");
+                return;
+            }
+        }
+        if (ownSelf[side] == way) return;
+        ownSelf[side] = way;
+        sync.SendEvent("sh", side.ToString(), way.ToString());
+    }
+
+    private void OnPartnerSelf(string[] args)
+    {
+        if (args.Length < 2 || !int.TryParse(args[0], out var side) || side is < 0 or > 1 || !int.TryParse(args[1], out var way) || way is < 0 or > 2) return;
+        partnerSelf[side] = way;
+    }
+
+    private void SetSelfHands(nint me)
+    {
+        // A new partner (or the same one back): told what this player's hands are at; theirs start from nothing.
+        if (partnerSentFor != selfToldTo)
+        {
+            selfToldTo = partnerSentFor;
+            Array.Clear(partnerSelf);
+            if (partnerSentFor != 0)
+                for (var side = 0; side < 2; side++)
+                    if (ownSelf[side] != 0) sync.SendEvent("sh", side.ToString(), ownSelf[side].ToString());
+        }
+        if (!Config.DpsOn || me == 0) Array.Clear(ownSelf);
+        var list = new List<(nint, int, bool)>(2);
+        for (var side = 0; side < 2; side++)
+        {
+            if (me != 0 && ownSelf[side] != 0) list.Add((me, side, ownSelf[side] == 2));
+            if (partnerSentFor != 0 && Config.DpsOn && partnerSelf[side] != 0) list.Add((partnerSentFor, side, partnerSelf[side] == 2));
+        }
+        if (list.Count == 0 && state.SelfHands.Count == 0) return;
+        var same = list.Count == state.SelfHands.Count;
+        for (var i = 0; same && i < list.Count; i++) same = list[i] == state.SelfHands[i];
+        if (!same) state.SelfHands = list;
     }
 
     public void Dispose() => End("", tell: false, say: false);
@@ -144,9 +213,8 @@ public sealed unsafe class DpsSessions : IDisposable
         return BodyRegistry.DrawnFemale(giver) && shown != true;
     }
 
-    /// What the hands writer (DpsHands) can do: finger, but not stroke with both hands at once, so that isn't started. The
-    /// sessions, lines and links handle both already.
-    private static readonly bool Fingering = true, TwoHands = false;
+    /// What the hands writer (DpsHands) can do: finger, and stroke with both hands at once.
+    private static readonly bool Fingering = true, TwoHands = true;
 
     /// For words only (asked before the models are read): fingered, or not known yet and drawn as a woman.
     private bool FingeredInWords(nint giver) => Fingered(giver) ?? (giver != 0 && BodyRegistry.DrawnFemale(giver) && !BodyRegistry.DrawnLalafell(giver));
@@ -426,6 +494,7 @@ public sealed unsafe class DpsSessions : IDisposable
         if (partnerSentFor != 0) registry.SetSentMode(partnerSentFor, partner.Mode);
 
         lineUp.Update();
+        SetSelfHands(me?.Address ?? 0);
         if (me == null)
         {
             End("", tell: false, say: false);

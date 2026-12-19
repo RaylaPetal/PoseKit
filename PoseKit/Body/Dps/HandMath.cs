@@ -60,11 +60,15 @@ public static class HandMath
     }
 
     /// Where along the shaft one stroking hand is, that far into its stroke: never down against the body (its middle half
-    /// a hand and a bit from the base). S&amp;G's StrokeGripAt for one hand.
-    public static float StrokeGripAt(double phase, float shaftLength, float amount)
+    /// a hand and a bit from the base). S&amp;G's StrokeGripAt. Both hands on the one shaft (<paramref name="two"/>): the
+    /// left one's strokes stop a hand's width short of the bottom, the right's a hand's width short of the top, so they're
+    /// never on top of each other.
+    public static float StrokeGripAt(double phase, float shaftLength, float amount, bool two = false, int side = 0)
     {
         var lowest = Math.Clamp(0.065f / MathF.Max(shaftLength, 0.05f), GripMin + 0.03f, 0.6f);
-        return StrokeGrip(phase, lowest, amount);
+        var handWidth = Math.Clamp(0.09f / MathF.Max(shaftLength, 0.05f), 0.12f, 0.45f);
+        if (two && side == 1) return MathF.Max(lowest, StrokeGrip(phase, lowest + handWidth, amount) - handWidth);
+        return StrokeGrip(phase, two ? MathF.Min(lowest + handWidth, 0.9f) : lowest, amount);
     }
 
     /// A stroke's phase a frame on, at so many a minute (10 to 240).

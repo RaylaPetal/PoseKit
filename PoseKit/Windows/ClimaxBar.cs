@@ -14,11 +14,11 @@ using PoseKit.Body.Reading;
 namespace PoseKit.Windows;
 
 /// <summary>
-/// The climax bar: a small strip in PoseKit's theme, shown while paired, during a DPS, while coming, and while this
-/// player has cum to clean off or something to push out. Its main button is Climax in a DPS (the sequence for both) and
-/// Cum or Squirt otherwise; More holds coming alone, the aimed cum, milk, Push out and Clean all; then Clean up, the DPS
-/// window and the settings. The running DPS is named over the buttons, with the build-up and the wait as a line. Moved
-/// by its grip. Also the aimed cum's click and the tip's marker.
+/// The climax bar: a round hub in PoseKit's theme, shown while paired, during a DPS, while coming, and while this
+/// player has cum to clean off or something to push out. The hub is Climax in a DPS (the sequence for both) and Cum or
+/// Squirt otherwise, with the build-up and the wait as a ring round it; under the mouse a ring of round buttons opens
+/// with whatever applies now (coming alone, the aimed cum, milk, Push out, Swallow and Spit, Lick clean and Wipe off,
+/// Clean up, the DPS window, the settings). Dragged by the hub. Also the aimed cum's click and the tip's marker.
 /// </summary>
 /// <remarks>PoseKit's own control (own-interface): what the buttons do is Slappy &amp; Grabby's climax heart (GPL-3.0, see
 /// THIRD-PARTY-NOTICES.md: ClimaxHeart.cs, CumAim.cs), none of its look. The settings keep their "Heart" names in
@@ -26,7 +26,6 @@ namespace PoseKit.Windows;
 public sealed class ClimaxBar(Plugin plugin)
 {
     private readonly List<(Vector3 Model, Vector3 Normal, ZoneKind Kind)> skin = [];
-    private Vector2 size = new(260, 40);
     private bool dragged, showTip;
 
     /// Waiting for the click that says where the aimed cum goes.
@@ -40,10 +39,18 @@ public sealed class ClimaxBar(Plugin plugin)
     public void BeginLick()
     {
         if (!plugin.Climax.Available || !plugin.LickClean.Offered || plugin.LickClean.Going) return;
+        wiping = false;
         Aiming = licking = true;
     }
 
-    private bool licking;
+    private bool licking, wiping;
+
+    /// Wipe off: click the spot on the partner, then this player's hand rubs the cum off there.
+    public void BeginWipe()
+    {
+        if (!plugin.Climax.Available || !plugin.LickClean.Offered || plugin.RubClean.Going || plugin.LickClean.Going) return;
+        Aiming = licking = wiping = true;
+    }
 
     public void BeginAim()
     {
@@ -77,122 +84,158 @@ public sealed class ClimaxBar(Plugin plugin)
 
     // ---------------------------------------------------------------- the bar
 
+    private bool open;
+    private double openUntil;
+
+    /// PoseKit's own: a round hub with the main action in it and a ring of round buttons that opens round it under the
+    /// mouse. The hub is what's dragged; a ring round it fills with the build-up or runs out with the wait.
     private void Bar(nint me, bool inDps)
     {
         var config = plugin.Configuration;
         var climax = plugin.Climax;
         var fluids = plugin.Fluids;
+        var penis = climax.HasPenis(me);
+        var pussy = !penis && fluids.HasPussy(me);
+        var coming = climax.Coming(me);
+        var wait = climax.WaitLeft;
+        var toCome = climax.ToCome;
+        var cleaning = plugin.LickClean.Going || plugin.RubClean.Going;
+
+        // The ring's buttons: only what applies now, so there are never more than fit.
+        var petals = new List<(string Id, FontAwesomeIcon Icon, string Text, string Name, string Tip, bool Enabled, Action Do)>();
+        if (inDps && (penis || pussy))
+            petals.Add(("Alone", FontAwesomeIcon.Tint, "", pussy ? "Squirt alone" : "Cum alone", "Only you, without the build-up.", !coming, () => climax.ComeAlone()));
+        if (penis) petals.Add(("Aim", FontAwesomeIcon.Crosshairs, "", "Aimed cum", "Click where it's to go, then you come.", !coming, BeginAim));
+        if (fluids.MilkOffered) petals.Add(("Milk", FontAwesomeIcon.Shower, "", "Shoot milk", "Milk from your breasts.", true, () => fluids.ShootMilk()));
+        if (fluids.CanPushOut) petals.Add(("Push", FontAwesomeIcon.SignOutAlt, "", "Push out", "Push out what was come in you.", true, () => fluids.PushOut()));
+        if (plugin.MouthCum.Offered)
+        {
+            petals.Add(("Swallow", FontAwesomeIcon.AngleDoubleDown, "", "Swallow", "Swallow the cum in your mouth.", true, plugin.MouthCum.Swallow));
+            petals.Add(("Spit", FontAwesomeIcon.AngleDoubleUp, "", "Spit", "Let it out: it runs down your chin.", true, plugin.MouthCum.Spit));
+        }
+        if (plugin.LickClean.Offered)
+        {
+            petals.Add(("Lick", FontAwesomeIcon.GrinTongue, "", "Lick clean", "Click a spot on your partner and lick the cum off there.", !cleaning && !coming, BeginLick));
+            petals.Add(("Wipe", FontAwesomeIcon.HandPaper, "", "Wipe off", "Click a spot on your partner and rub the cum off there with your hand.", !cleaning && !coming, BeginWipe));
+        }
+        petals.Add(("Clean", FontAwesomeIcon.Broom, "", "Clean up", climax.Dirty ? "Wipe the cum off yourself." : "Nothing on you to clean.", climax.Dirty, climax.CleanUp));
+        if (climax.AnyCum) petals.Add(("CleanAll", FontAwesomeIcon.TrashAlt, "", "Clean everything", "Everyone and the floor, on your screen.", true, climax.CleanAll));
+        if (config.DpsOn) petals.Add(("Dps", FontAwesomeIcon.None, "DPS", "DPS", "The DPS window: what's running, and starting or switching one by hand.", true, plugin.ToggleDps));
+        petals.Add(("Settings", FontAwesomeIcon.Cog, "", "Settings", "Open the settings.", true, plugin.ToggleConfigUi));
+
+        // The size setting's own default (120%) is the game's text size.
+        var fontScale = Math.Clamp(config.HeartScale, 0.5f, 2f) / 1.2f;
+        var s = ImGuiHelpers.GlobalScale * fontScale;
+        float hubR = 27f * s, petalR = 15f * s;
+        // Wide enough that the buttons never touch, however many there are.
+        var ringR = MathF.Max(hubR + 7f * s + petalR, (petalR + 2.5f * s) / MathF.Sin(MathF.PI / Math.Max(petals.Count, 3)));
+        var outer = ringR + petalR + 3f * s;
+
         var view = ImGui.GetMainViewport();
-        var at = new Vector2(config.HeartX, config.HeartY);
-        if (at.X < 0 || at.Y < 0) at = view.Size * new Vector2(0.62f, 0.55f);
-        at = Vector2.Clamp(at, Vector2.Zero, Vector2.Max(view.Size - size, Vector2.Zero));
-        ImGui.SetNextWindowPos(view.Pos + at, ImGuiCond.Always);
+        var corner = new Vector2(config.HeartX, config.HeartY);
+        if (corner.X < 0 || corner.Y < 0) corner = view.Size * new Vector2(0.62f, 0.55f);
+        corner = Vector2.Clamp(corner, Vector2.Zero, Vector2.Max(view.Size - new Vector2(hubR * 2), Vector2.Zero));
+        var centre = view.Pos + corner + new Vector2(hubR);
+
+        // Open under the mouse, and a moment after it leaves so a slip doesn't close it.
+        var time = ImGui.GetTime();
+        if (Vector2.Distance(ImGui.GetMousePos(), centre) <= (open ? outer : hubR)) openUntil = time + 0.35;
+        open = time < openUntil && !Aiming && !dragged;
+        var half = (open ? outer : hubR) + 3f * s;
+
+        ImGui.SetNextWindowPos(centre - new Vector2(half), ImGuiCond.Always);
+        ImGui.SetNextWindowSize(new Vector2(half * 2), ImGuiCond.Always);
         const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing |
-            ImGuiWindowFlags.NoNav | ImGuiWindowFlags.AlwaysAutoResize;
+            ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollWithMouse;
         using var theme = PoseKitUi.PushTheme();
         using var alpha = ImRaii.PushStyle(ImGuiStyleVar.Alpha, Math.Clamp(config.HeartOpacity, 0.1f, 1f));
-        using var look = ImRaii.PushColor(ImGuiCol.WindowBg, PoseKitUi.WindowBg).Push(ImGuiCol.Border, PoseKitUi.AccentMuted);
-        using var edge = ImRaii.PushStyle(ImGuiStyleVar.WindowRounding, 9f).Push(ImGuiStyleVar.WindowBorderSize, 1f);
+        using var pad = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+        var said = "";
         if (ImGui.Begin("##PoseKitClimaxBar", flags))
         {
-            // The size setting's own default (120%) is this bar at the game's text size.
-            ImGui.SetWindowFontScale(Math.Clamp(config.HeartScale, 0.5f, 2f) / 1.2f);
-            var penis = climax.HasPenis(me);
-            var pussy = !penis && fluids.HasPussy(me);
-            var coming = climax.Coming(me);
-            var wait = climax.WaitLeft;
-            var toCome = climax.ToCome;
+            ImGui.SetWindowFontScale(fontScale);
+            var draw = ImGui.GetWindowDrawList();
+            var bg = ImGui.GetColorU32(PoseKitUi.WindowBg);
+            var accent = ImGui.GetColorU32(PoseKitUi.Accent);
+            var muted = ImGui.GetColorU32(PoseKitUi.AccentMuted);
+            var white = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 1f));
+            var dim = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.35f));
 
-            if (inDps || climax.SequenceOn)
-            {
-                var words = plugin.Dps.Words is { Length: > 0 } w ? char.ToUpperInvariant(w[0]) + w[1..] : "DPS";
-                ImGui.TextUnformatted(words);
-                var state = climax.SequenceOn ? climax.PartName : wait > 0f ? "Catching breath" : "";
-                if (state.Length > 0)
+            if (open)
+                for (var i = 0; i < petals.Count; i++)
                 {
-                    ImGui.SameLine();
-                    ImGui.TextColored(PoseKitUi.Muted, state);
+                    var petal = petals[i];
+                    var angle = -MathF.PI / 2 + MathF.PI * 2 * i / petals.Count;
+                    var at = centre + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * ringR;
+                    ImGui.SetCursorScreenPos(at - new Vector2(petalR));
+                    var pressed = ImGui.InvisibleButton($"##PoseKitBar{petal.Id}", new Vector2(petalR * 2)) && petal.Enabled;
+                    var over = ImGui.IsItemHovered() && Vector2.Distance(ImGui.GetMousePos(), at) <= petalR;
+                    draw.AddCircleFilled(at, petalR, over && petal.Enabled ? muted : bg, 32);
+                    draw.AddCircle(at, petalR, over && petal.Enabled ? accent : muted, 32, 1.2f * s);
+                    if (petal.Text.Length > 0)
+                    {
+                        var box = ImGui.CalcTextSize(petal.Text) * 0.82f;
+                        draw.AddText(ImGui.GetFont(), ImGui.GetFontSize() * 0.82f, at - box / 2, petal.Enabled ? white : dim, petal.Text);
+                    }
+                    else
+                    {
+                        using var icons = ImRaii.PushFont(UiBuilder.IconFont);
+                        var glyph = petal.Icon.ToIconString();
+                        draw.AddText(at - ImGui.CalcTextSize(glyph) / 2, petal.Enabled ? white : dim, glyph);
+                    }
+                    if (over)
+                    {
+                        said = petal.Name;
+                        ImGui.SetTooltip($"{petal.Name}\n{petal.Tip}");
+                    }
+                    if (pressed && over) petal.Do();
                 }
-                // The build-up filling, or the wait running out.
-                var part = toCome >= 0f ? 1f - toCome : wait > 0f ? wait : -1f;
-                if (part >= 0f)
-                {
-                    using var bar = ImRaii.PushColor(ImGuiCol.PlotHistogram, toCome >= 0f ? PoseKitUi.Accent : PoseKitUi.AccentMuted);
-                    ImGui.ProgressBar(part, new Vector2(MathF.Max(size.X - ImGui.GetStyle().WindowPadding.X * 2, 60f), 4f * ImGuiHelpers.GlobalScale), "");
-                }
-            }
 
-            ImGuiComponents.IconButton("##PoseKitBarGrip", FontAwesomeIcon.GripVertical);
-            if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 2f))
-            {
-                dragged = true;
-                at += ImGui.GetIO().MouseDelta;
-                config.HeartX = at.X;
-                config.HeartY = at.Y;
-            }
-            if (ImGui.IsItemDeactivated() && dragged)
-            {
-                dragged = false;
-                config.Save();
-            }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Drag to move the bar.");
-
-            // The main button: both of you in a DPS, yourself otherwise.
-            ImGui.SameLine();
+            // The hub: both of you in a DPS, yourself otherwise.
             var main = inDps ? "Climax" : pussy ? "Squirt" : "Cum";
             var canMain = (penis || pussy) && !coming && !climax.SequenceOn && wait <= 0f;
-            using (ImRaii.Disabled(!canMain))
-            using (ImRaii.PushColor(ImGuiCol.Button, PoseKitUi.Accent * new Vector4(0.62f, 0.62f, 0.62f, 1f)))
+            ImGui.SetCursorScreenPos(centre - new Vector2(hubR));
+            ImGui.InvisibleButton("##PoseKitBarHub", new Vector2(hubR * 2));
+            var onHub = ImGui.IsItemHovered();
+            if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 3f))
             {
-                if (ImGui.Button($"{main}##PoseKitBarMain")) climax.Heart();
+                dragged = true;
+                corner += ImGui.GetIO().MouseDelta;
+                config.HeartX = corner.X;
+                config.HeartY = corner.Y;
             }
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip(climax.SequenceOn ? "The climax is on its way." : wait > 0f ? "Not yet: catching breath." :
-                    inDps ? "Both of you build up and come together." : pussy ? "You squirt." : penis ? "You come." : "Nothing to come with.");
-
-            ImGui.SameLine();
-            if (ImGui.Button("More##PoseKitBarMore")) ImGui.OpenPopup("##PoseKitBarMoreMenu");
-            if (ImGui.BeginPopup("##PoseKitBarMoreMenu"))
+            if (ImGui.IsItemDeactivated())
             {
-                if (inDps && (penis || pussy) && ImGui.MenuItem(pussy ? "Squirt alone" : "Cum alone", "", false, !coming)) climax.ComeAlone();
-                if (penis && ImGui.MenuItem("Aimed cum...", "", false, !coming)) BeginAim();
-                if (fluids.MilkOffered && ImGui.MenuItem("Shoot milk")) fluids.ShootMilk();
-                if (ImGui.MenuItem("Push out", "", false, fluids.CanPushOut)) fluids.PushOut();
-                ImGui.Separator();
-                if (ImGui.MenuItem("Clean everyone and the floor", "", false, climax.AnyCum)) climax.CleanAll();
-                ImGui.EndPopup();
+                if (dragged) config.Save();
+                else if (onHub && canMain) climax.Heart();
+                dragged = false;
             }
-
-            ImGui.SameLine();
-            // Only while there's cum on the partner to lick off.
-            if (plugin.LickClean.Offered)
+            draw.AddCircleFilled(centre, hubR, onHub && canMain ? muted : bg, 48);
+            draw.AddCircle(centre, hubR, canMain ? accent : muted, 48, 1.6f * s);
+            // The build-up filling, or the wait running out.
+            var part = toCome >= 0f ? 1f - toCome : wait > 0f ? wait : -1f;
+            if (part > 0.002f)
             {
-                using (ImRaii.Disabled(plugin.LickClean.Going || coming))
-                {
-                    if (ImGui.Button("Lick clean##PoseKitBarLick")) BeginLick();
-                }
-                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Click a spot on your partner and lick the cum off there.");
-                ImGui.SameLine();
+                draw.PathArcTo(centre, hubR + 3.5f * s, -MathF.PI / 2, -MathF.PI / 2 + MathF.PI * 2 * Math.Clamp(part, 0f, 1f), 48);
+                draw.PathStroke(toCome >= 0f ? accent : white, ImDrawFlags.None, 3f * s);
             }
-            using (ImRaii.Disabled(!climax.Dirty))
-            {
-                if (ImGui.Button("Clean up##PoseKitBarClean")) climax.CleanUp();
-            }
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(climax.Dirty ? "Wipe the cum off yourself." : "Nothing on you to clean.");
-
-            if (config.DpsOn)
-            {
-                ImGui.SameLine();
-                if (PoseKitUi.ToggleButton("DPS##PoseKitBarDps", inDps)) plugin.ToggleDps();
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip("The DPS window: what's running, and starting or switching one by hand.");
-            }
-
-            ImGui.SameLine();
-            if (ImGuiComponents.IconButton("##PoseKitBarSettings", FontAwesomeIcon.Cog)) plugin.ToggleConfigUi();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Settings");
-            size = ImGui.GetWindowSize();
+            var label = ImGui.CalcTextSize(main);
+            draw.AddText(centre - label / 2, canMain ? white : dim, main);
+            if (onHub && !dragged)
+                ImGui.SetTooltip((climax.SequenceOn ? "The climax is on its way." : wait > 0f ? "Not yet: catching breath." :
+                    inDps ? "Both of you build up and come together." : pussy ? "You squirt." : penis ? "You come." : "Nothing to come with.") +
+                    "\nDrag to move. The rest opens round it.");
         }
         ImGui.End();
+
+        // Under it: the button under the mouse, else what the climax is at.
+        var line = said.Length > 0 ? said : climax.SequenceOn ? climax.PartName : wait > 0f ? "Catching breath" : "";
+        if (line.Length == 0) return;
+        var fore = ImGui.GetForegroundDrawList();
+        var text = ImGui.CalcTextSize(line);
+        var below = centre + new Vector2(-text.X / 2, half + 2f * s);
+        fore.AddText(below + Vector2.One, 0xC0000000, line);
+        fore.AddText(below, 0xFFFFFFFF, line);
     }
 
     // ---------------------------------------------------------------- aimed
@@ -204,13 +247,13 @@ public sealed class ClimaxBar(Plugin plugin)
         var climax = plugin.Climax;
         if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ImGui.IsMouseClicked(ImGuiMouseButton.Right) || climax.Coming(me))
         {
-            Aiming = licking = false;
+            Aiming = licking = wiping = false;
             return;
         }
         var scale = ImGuiHelpers.GlobalScale;
         var draw = ImGui.GetForegroundDrawList();
         var mouse = ImGui.GetMousePos();
-        var hint = licking ? "Click the cum on your partner (Esc: cancel)" : "Click where to aim (Esc: cancel)";
+        var hint = licking ? wiping ? "Click the cum to wipe off your partner (Esc: cancel)" : "Click the cum on your partner (Esc: cancel)" : "Click where to aim (Esc: cancel)";
         draw.AddText(mouse + new Vector2(19, 9), 0xE0000000, hint);
         draw.AddText(mouse + new Vector2(18, 8), 0xFFFFFFFF, hint);
         draw.AddCircle(mouse, 9 * scale, 0xFFFFFFFF, 24, 1.5f);
@@ -267,7 +310,9 @@ public sealed class ClimaxBar(Plugin plugin)
         if (licking)
         {
             licking = false;
-            plugin.LickClean.Start(local, normal);
+            if (wiping) plugin.RubClean.Start(local, normal);
+            else plugin.LickClean.Start(local, normal);
+            wiping = false;
             return;
         }
         climax.ComeAlone(hit, onActor, local);

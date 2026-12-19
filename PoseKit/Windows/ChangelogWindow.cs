@@ -12,39 +12,46 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.4.0.0";
+    public const string ChangelogId = "3.5.0.9";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
-        ("Stay in step", [
-            "Sync with partner matches your partner's animation to yours without restarting either of you. It's in the main window under Together, or /posekit sync partner.",
-            "Animations you play together are now matched and kept in step on their own, even when your partner is redrawn. You can turn this off in Settings > Pairing.",
-            "It works when both animations are the same length, or one is exactly two, three or more times as long as the other.",
-            "Resync still restarts everyone's emotes nearby.",
+        ("Testing builds", [
+            "These notes cover the 3.5 testing builds. The body features are new and still being tested, so expect rough edges, and tell us what looks wrong.",
+            "Both of you need the same testing build to see each other's side of it.",
         ]),
-        ("Line up anytime", [
-            "Line up puts you on your partner's spot, facing their way, in the pose you're already in. Use the button under Together, or /posekit lineup.",
-            "The arrows below it move you by 1 cm or turn you by 1 degree. Hold one to keep going.",
+        ("DPS: bodies that meet", [
+            "A DPS lines the two of you up and makes the bodies react: the shaft bends into the spot, holes open, bellies and breasts move, and there are sounds.",
+            "It starts by itself when an animation's name states the act. Or start one by hand: the DPS window (/posekit dps, or DPS in the round menu) has whose, where, and Start.",
+            "Hands stroke or finger, mouths suck or lick, and with no animation playing the characters kneel, lean and reach by themselves.",
+            "New: both hands can go on one shaft (start the other hand while one is on), and the Self row puts your own hand on yourself, alone or paired.",
+            "New: between the breasts is now the full thing, with its own settings under Settings > Body > Hands and mouth.",
         ]),
-        ("Your own keys", [
-            "Settings > Keys: pick keys for the library, Line up, Resync and more. None are set until you choose them.",
-            "Clear screen (/posekit clear) hides everything PoseKit draws, for pictures. Press it again to bring it back. A new invite or offer brings it back too.",
-            "Settings > Server info bar: show whether you're paired. Click it for PoseKit, right-click it for the quick library.",
+        ("The round menu", [
+            "While you're paired a round button shows on your screen. Click it to climax together in a DPS, or to come by yourself outside one. Drag it to move it.",
+            "Hold the mouse over it and a ring of buttons opens round it: come alone, aimed cum, milk, Push out, cleaning, the DPS window and the settings. Only what you can use right now is shown.",
+            "The ring round the button fills as the climax builds.",
         ]),
-        ("Climax and cum", [
-            "While you're paired a climax bar shows on your screen. In a DPS, Climax makes you both come: the animations speed up, hold deep, rest and pick up again.",
-            "Its More menu has Cum (just you), Aimed cum (click where it should land), Shoot milk and Push out; Clean up is beside it. Drag the bar by its grip to move it.",
-            "Cum lands on skin or the floor and stays until you clean it. The sweep emote clears the floor around you.",
-            "Settings > Body > Cum and fluids: your colour, amount and distance; where it comes out is under My body. /posekit climax and /posekit cum work without the bar, and both can have keys.",
+        ("Cum, and what to do with it", [
+            "Cum lands on skin or the floor and stays until it's cleaned. Aimed cum goes where you click.",
+            "Lick clean: click a spot on your partner and your character leans or kneels to it and licks it off.",
+            "New: Wipe off does the same with a hand, smearing it round before it's gone.",
+            "New: after a shaft comes in your mouth a little shows on your lips, and Swallow and Spit appear in the ring. Swallow clears it; Spit lets it run down your chin.",
+            "Clean up wipes you off. Clean everything clears everyone and the floor on your screen.",
         ]),
         ("Squirt, milk and more", [
-            "A body with a pussy squirts when it comes. Milk can come too: turn on \"Milk when you come\" and the bar's More menu gets Shoot milk.",
-            "A fingered pussy drips after a while. A hole that was come in drips, and one used for two minutes leaves a rope when pulled out of, then strings.",
-            "Come in the anus and the belly swells. Push out in the bar's More menu (or /posekit pushout) pours it out onto the floor.",
-            "Settings > Body > Fluids: what's on, how thick and strong, the aim, and where squirt and milk come out (click your own skin).",
+            "A body with a pussy squirts when it comes. Turn on \"Milk when you come\" for milk, or use Shoot milk in the ring.",
+            "A hole that was come in drips, and a belly come in swells. Push out pours it onto the floor.",
+            "Settings > Body > Cum and fluids has your colour, amount, and where things come out.",
         ]),
-        ("With a partner on an older version", [
-            "Sync with partner only changes your own screen, and after Line up one of you may have to press Reset. Both work fully once you've both updated.",
+        ("Your body", [
+            "Settings > Body > My body: if PoseKit has a spot on you wrong, open it there and click the right place on your own skin.",
+            "Lalafells are left out of all body features.",
+            "If you also run Slappy & Grabby, PoseKit's body features step aside while it's enabled.",
+        ]),
+        ("Also since 3.4", [
+            "Sync with partner keeps two animations in step, and Line up puts you on your partner's spot in the pose you're in.",
+            "Settings > Keys: pick keys for the library, Line up, the climax and more.",
         ]),
     ];
 

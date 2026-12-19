@@ -378,6 +378,7 @@ public sealed unsafe partial class Fluids : IStageGuest
         while (asked.TryDequeue(out var ask)) ask(now);
         StepCover(now);
         StepLeaks(now);
+        StepMouth(now);
         if (!config.CumOn)
         {
             Forget();
@@ -399,7 +400,7 @@ public sealed unsafe partial class Fluids : IStageGuest
         if (pullHole >= 0) StepPullRope(now);
         StepFlood(now);
         going |= StepPools(now);
-        busy = going || leaks.Count > 0 || DripBusy || StringOn || pullHole >= 0 || floodHole >= 0 || floodWaiting.Count > 0;
+        busy = going || leaks.Count > 0 || DripBusy || StringOn || pullHole >= 0 || floodHole >= 0 || floodWaiting.Count > 0 || lipsDue.Count > 0;
     }
 
     /// Everything that's out now gone (a zone change, show cum off); what's kept on the floor is the cum's to clear.

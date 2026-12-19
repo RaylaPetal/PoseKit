@@ -17,8 +17,8 @@ namespace PoseKit.Body.Dps;
 /// <remarks>Adapted from Slappy &amp; Grabby (GPL-3.0, see THIRD-PARTY-NOTICES.md): HandDps.cs (UpdateHandDps, the strokes,
 /// the fingering shapes and FingeringHand) and the hands' pass of Hands.cs (ApplyHandSet's grip and fingering branches,
 /// ShaftGripFromArm, the natural arm loop, PoseFingers, WrapFingers, FingerReachBend, FingerFollow, BlendArm), numbers
-/// unchanged. Left out, as PoseKit has none of them: grabs by mouse, slaps, the test toy, a hand on one's own body, both
-/// hands on one shaft. Customize+'s turns on the arm are undone as S&amp;G does (SkinTrack.cs, CancelAfterUs). The frozen-pose rule is the pipeline's, so S&amp;G's own
+/// unchanged. Left out, as PoseKit has none of them: grabs by mouse, slaps, the test toy and the
+/// climax built up by one's own hand (SoloClimax.cs). Customize+'s turns on the arm are undone as S&amp;G does (SkinTrack.cs, CancelAfterUs). The frozen-pose rule is the pipeline's, so S&amp;G's own
 /// bookkeeping for it is gone; only the arm's blend from the animation is kept.</remarks>
 public sealed unsafe partial class DpsHands : IBodyWriter
 {
@@ -40,8 +40,12 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     {
         public int Side;
         public nint Owner, Giver;
-        /// A hand that helps a mouth by itself (PoseKit's own): 0 none, 1 holding the shaft's base, 2 resting on a thigh.
+        /// A hand that helps a mouth by itself (PoseKit's own): 0 none, 1 holding the shaft's base, 2 resting on a thigh,
+        /// 3 on the waist.
         public int Help;
+        // A wiping hand (Help 4): the spot on the giver (their model space), the way the skin faces, how far round the rub is.
+        public Vector3 SpotLocal, SpotNormal;
+        public float Rub;
         public int Thigh = -1;
         public (nint, int) Key => (Owner, Help != 0 ? Side + 2 : Side);
         /// Fingering (no shaft), and the pussy (0) or the anus (1).
@@ -245,10 +249,15 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     /// S&amp;G's UpdateHandDps: each hand link's hold taken, kept or let go, and its stroke moved on.
     private void TakeHolds(BodyFrame frame, float dt)
     {
-        foreach (var link in dps.Links)
+        // Hands on a partner's, then each one's own on themselves (a hand already on someone stays there).
+        var asked = new List<(nint Giver, nint Receiver, int Side, bool Anal)>();
+        foreach (var l in dps.Links)
+            if (BodySpots.IsHand(l.Spot) && l.Giver != l.Receiver) asked.Add((l.Giver, l.Receiver, l.Spot == Spot.LeftHand ? 0 : 1, l.Anal));
+        foreach (var (actor, selfSide, selfAnal) in dps.SelfHands)
+            if (!asked.Exists(x => x.Receiver == actor && x.Side == selfSide)) asked.Add((actor, actor, selfSide, selfAnal));
+        foreach (var link in asked)
         {
-            if (!BodySpots.IsHand(link.Spot) || link.Giver == link.Receiver) continue;
-            var side = link.Spot == Spot.LeftHand ? 0 : 1;
+            var side = link.Side;
             var key = (link.Receiver, side);
             var which = link.Anal ? 1 : 0;
             // The anus: fingered whatever's in front. Else by what the giver shows; not known yet, the hand waits.
@@ -281,6 +290,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
                 // Not while a DPS is in that hole, and only where the spot is found.
                 var spot = which == 1 ? Spot.Anus : Spot.Pussy;
                 if (HoleTaken(link.Giver, which) || !BodySpots.World(giver, spot, holeOf(link.Giver, spot), out _, out _, out _, out _)) continue;
+                // The other hand is in there already: this one does nothing.
+                if (Other(link.Receiver, side) is { Finger: true } other && other.Giver == link.Giver && other.FingerWhich == which) continue;
             }
             else
             {
@@ -290,11 +301,17 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             }
             if (holds.Count > 16) holds.Clear();
             holds[key] = hold = new Hold { Side = side, Owner = link.Receiver, Giver = link.Giver, Finger = fingers, FingerWhich = which, Size = size, LinkFrame = number };
+            // The second hand on a shaft the first already strokes: a little behind it.
+            if (Other(link.Receiver, side) is { } first && first.Giver == link.Giver) hold.Phase = first.Phase - 0.9;
             Stroke(hold, dt);
         }
         foreach (var hold in holds.Values)
             if (hold.Help == 0 && hold.LinkFrame != number) hold.Releasing = true;
     }
+
+    /// The owner's other hand, when it's in a hand DPS too and not letting go.
+    private Hold? Other(nint owner, int side) =>
+        holds.TryGetValue((owner, 1 - side), out var other) && other is { Help: 0, Releasing: false } ? other : null;
 
     private void Stroke(Hold hold, float dt)
     {
@@ -302,7 +319,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         hold.Speed = set.Speed;
         hold.Amount = set.Amount;
         hold.Phase = HandMath.Advance(hold.Phase, dt, set.Speed);
-        hold.GripT = hold.Finger ? HandMath.FingerStroke(hold.Phase) : HandMath.StrokeGripAt(hold.Phase, hold.ShaftLength, set.Amount);
+        hold.GripT = hold.Finger ? HandMath.FingerStroke(hold.Phase) : HandMath.StrokeGripAt(hold.Phase, hold.ShaftLength, set.Amount,
+            Other(hold.Owner, hold.Side) is { Finger: false } other && other.Giver == hold.Giver, hold.Side);
         // Moved off the shaft or, fingering, off her pussy: each its own, so a shaft's don't carry over.
         hold.StrokeNudge = hold.Finger ? new Vector2(set.FingerLeft, set.FingerForward) : new Vector2(set.Left, set.Up);
         hold.FingerHigh = hold.Finger ? set.FingerHigh : 0f;
@@ -388,7 +406,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         if (grip)
         {
             // The shaft as posed this very frame (the soft penis ran before the hands), the hand riding it.
-            if (hold.Help == 2 ? ThighNow(body, giver, hold, out var nowAt, out var nowDir) : StrokeShaftNow(giver, hold, out nowAt, out nowDir))
+            if (hold.Help >= 2 ? ThighNow(body, giver, hold, out var nowAt, out var nowDir) : StrokeShaftNow(giver, hold, out nowAt, out nowDir))
                 SmoothStroke(giver, hold, nowAt, nowDir, dt);
             if (hold.GripPointWorld == Vector3.Zero)
             {
@@ -410,7 +428,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             tubeDir = z;
             var measured = registry.MeasuredRadius(hold.Giver);
             tubeRadius = (measured > 0 ? measured * arm.PenisFit : PenisRadius) * hold.ShaftScale * unit;
-            if (hold.Help == 2) tubeRadius = ThighRadius * hold.ShaftScale * unit;
+            if (hold.Help >= 2) tubeRadius = ThighRadius * hold.ShaftScale * unit;
             if (hold.StrokeThick != 0) tubeRadius = MathF.Max(0.004f, tubeRadius + hold.StrokeThick * unit);
             fingerThickness = FingerThickness * scaleBy * handGrow;
             var radial = Bones.SafeNormal(x * GripOffset.X * mirror + y * GripOffset.Y, -x * mirror);
@@ -424,7 +442,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             palmTarget = gripPoint + radial * (tubeRadius + 0.01f * scaleBy + arm.HandDistance * unit);
             // The shaft across the fingers' base, not the palm's middle: there the fingers reach right round it.
             // (A thigh: the palm itself on it.)
-            if (armGrip && hold.Help != 2) palmTarget -= fingerWay * GripHandLength(body, side) * GripContact;
+            if (armGrip && hold.Help < 2) palmTarget -= fingerWay * GripHandLength(body, side) * GripContact;
             palmFace = -radial;
         }
         else if (FingerTargetOf(body, giver, hold, shoulder, out finger))
@@ -517,7 +535,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         }
         // Round both bodies, not through them: this one's torso and the giver's.
         var torsoOn = arm.AvoidBody && skin.BuildTorso(body, number);
-        if (torsoOn) skin.AddTorsoOf(giver, body);
+        if (torsoOn && giver.Actor != body.Actor) skin.AddTorsoOf(giver, body);
         // Steady elbows: the elbow's way kept against the upper body, so it goes with a lean but not with an arm swing.
         var chestTurn = Quaternion.Identity;
         var chestBone = body.Index("j_sebo_c");
@@ -718,8 +736,14 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     private readonly Dictionary<nint, (float Lips, long Frame)> mouthOn = [];
     private readonly HelpWriter help;
 
+    /// Someone licking cum off someone now, and whether the spot is low on them (the lick's own service says).
+    public Func<(nint Licker, nint On, bool Low)?>? LickHelp { get; set; }
+
     /// Registered right after <see cref="Follow"/>: by then the kneel and the head's lean have moved the body.
     public IBodyWriter Help => help;
+
+    /// Wiping cum off someone (RubClean): who, on whom, where and how far round; null when none.
+    public Func<(nint Wiper, nint On, Vector3 Local, Vector3 Normal, float Phase)?>? WipeHelp { get; set; }
 
     private sealed class HelpWriter(DpsHands hands) : IBodyWriter
     {
@@ -767,25 +791,48 @@ public sealed unsafe partial class DpsHands : IBodyWriter
                 if (giver == null || frame.BodyOf(link.Receiver) == null) continue;
                 for (var side = 0; side < 2; side++)
                 {
-                    if (holds.ContainsKey((link.Receiver, side))) continue;
                     var kind = !link.Licks && side == 1 && DpsState.Chain(giver, out _, out _) ? 1 : 2;
-                    var key = (link.Receiver, side + 2);
-                    if (!holds.TryGetValue(key, out var hold) || hold.Releasing || hold.Giver != link.Giver || hold.Help != kind)
-                    {
-                        // Let go of first, then taken the new way.
-                        if (hold != null && hold.Weight > 0f) continue;
-                        if (kind == 1) registry.RequestMeasure(link.Giver);
-                        if (holds.Count > 16) holds.Clear();
-                        holds[key] = hold = new Hold { Side = side, Owner = link.Receiver, Giver = link.Giver, Help = kind, Size = giver.Size, GripT = 0.25f };
-                    }
-                    hold.LinkFrame = number;
-                    if (kind != 1) continue;
+                    if (Take(link.Receiver, giver, side, kind) is not { } hold || kind != 1) continue;
                     // Halfway between the base and the lips: it slides up as the mouth draws back and down as it takes more.
                     var lips = mouthOn.TryGetValue(link.Giver, out var m) && m.Frame >= number - 3 ? m.Lips : 0.5f;
                     var at = Math.Clamp(lips * 0.5f, 0.08f, 0.45f);
                     hold.GripT += (at - hold.GripT) * (1f - MathF.Exp(-dt * 12f));
                 }
             }
+        // Licking cum off someone (LickClean): both hands on them, the thighs for a low spot, else the waist.
+        if (config.OralHands && LickHelp?.Invoke() is { } lick && DpsState.Alive(lick.Licker) && DpsState.Alive(lick.On)
+            && frame.BodyOf(lick.On) is { } licked && frame.BodyOf(lick.Licker) != null)
+            for (var side = 0; side < 2; side++) Take(lick.Licker, licked, side, lick.Low ? 2 : 3);
+        // Wiping cum off someone (RubClean): the hand nearer the spot on it, rubbing round.
+        if (WipeHelp?.Invoke() is { } wipe && wipe.Wiper != wipe.On && DpsState.Alive(wipe.Wiper) && DpsState.Alive(wipe.On)
+            && frame.BodyOf(wipe.On) is { } wiped && frame.BodyOf(wipe.Wiper) is { } wiper)
+        {
+            var side = holds.TryGetValue((wipe.Wiper, 2), out var left) && left.Help == 4 ? 0
+                : holds.TryGetValue((wipe.Wiper, 3), out var right) && right.Help == 4 ? 1 : -1;
+            if (side < 0)
+            {
+                var spot = wiper.ToModel(wiped.ToWorld(wipe.Local));
+                side = wiper.Read("j_ude_a_l", out var l, out _) && wiper.Read("j_ude_a_r", out var r, out _) && Vector3.Distance(r, spot) < Vector3.Distance(l, spot) ? 1 : 0;
+            }
+            if (Take(wipe.Wiper, wiped, side, 4) is { } hold) (hold.SpotLocal, hold.SpotNormal, hold.Rub) = (wipe.Local, wipe.Normal, wipe.Phase);
+        }
+
+        // A helping hand taken or kept; null while a hand DPS has that hand, or the old way is still being let go of.
+        Hold? Take(nint owner, Body giver, int side, int kind)
+        {
+            if (holds.ContainsKey((owner, side))) return null;
+            var key = (owner, side + 2);
+            if (!holds.TryGetValue(key, out var hold) || hold.Releasing || hold.Giver != giver.Actor || hold.Help != kind)
+            {
+                if (hold != null && hold.Weight > 0f) return null;
+                if (kind == 1) registry.RequestMeasure(giver.Actor);
+                if (holds.Count > 16) holds.Clear();
+                holds[key] = hold = new Hold { Side = side, Owner = owner, Giver = giver.Actor, Help = kind, Size = giver.Size, GripT = 0.25f };
+            }
+            hold.LinkFrame = number;
+            return hold;
+        }
+
         var owners = new HashSet<nint>();
         foreach (var (key, hold) in holds)
         {
@@ -811,6 +858,18 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     private static bool ThighNow(Body body, Body giver, Hold hold, out Vector3 at, out Vector3 dir)
     {
         at = dir = default;
+        if (hold.Help == 4)
+        {
+            // A spot on the skin: a tube lying just under it, the palm on top, going round in a small circle.
+            var facing = Bones.SafeNormal(giver.DirToWorld(hold.SpotNormal), Vector3.UnitZ);
+            var across = Bones.SafeNormal(Vector3.Cross(facing, Vector3.UnitY), Vector3.UnitX);
+            var along = Vector3.Cross(across, facing);
+            hold.ShaftScale = giver.Size;
+            var round = (across * MathF.Cos(hold.Rub) + along * MathF.Sin(hold.Rub)) * 0.03f * giver.Size;
+            at = giver.ToWorld(hold.SpotLocal) + round - facing * ThighRadius * giver.Size;
+            dir = across;
+            return true;
+        }
         if (hold.Thigh < 0)
         {
             var mine = new Vector3[2];
@@ -824,6 +883,18 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             var straight = Vector3.Distance(mine[0], theirs[0]) + Vector3.Distance(mine[1], theirs[1]);
             var crossed = Vector3.Distance(mine[0], theirs[1]) + Vector3.Distance(mine[1], theirs[0]);
             hold.Thigh = straight <= crossed ? hold.Side : 1 - hold.Side;
+        }
+        if (hold.Help == 3)
+        {
+            // The waist: its flank on that side, a tube up the lower back.
+            if (!giver.Read("j_kosi", out var hips, out _) || !giver.Read("j_sebo_b", out var back, out _) ||
+                !giver.Read("j_asi_a_l", out var hipLeft, out _) || !giver.Read("j_asi_a_r", out var hipRight, out _)) return false;
+            var aside = (hipLeft - hipRight) * (hold.Thigh == 0 ? 0.5f : -0.5f);
+            at = giver.ToWorld(Vector3.Lerp(hips, back, 0.5f) + aside);
+            dir = Bones.SafeNormal(giver.DirToWorld(hips - back), -Vector3.UnitY);
+            var grown = Bones.Scale(giver.Now(giver.Index("j_kosi")));
+            hold.ShaftScale = Math.Clamp((grown.X + grown.Z) / 2, 0.5f, 3f) * giver.Size;
+            return true;
         }
         var s = BodyIk.SideName[hold.Thigh];
         int top = giver.Index($"j_asi_a_{s}"), knee = giver.Index($"j_asi_b_{s}");
