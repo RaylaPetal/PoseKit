@@ -47,6 +47,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         public Vector3 SpotLocal, SpotNormal;
         public float Rub;
         public int Thigh = -1;
+        // A resting hand: which side of what it lies on the palm is on (the giver's model space), kept so it never swings round.
+        public Vector3 RestRadial;
         public (nint, int) Key => (Owner, Help != 0 ? Side + 2 : Side);
         /// Fingering (no shaft), and the pussy (0) or the anus (1).
         public bool Finger;
@@ -141,7 +143,6 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         help = new HelpWriter(this);
         dps.DepthChanged += NoteMouth;
         // Each hand's settings are its owner's (S&G's HandStrokeOf(side, SettingsFor(on))).
-        sync.AddProfileKey("gc", () => config.HandsCrouch ? null : "0", value => partnerCrouches = value != "0");
         sync.AddProfileKey("hl", () => Own(0).Write(), value => partnerSet[0] = HandSet.Parse(value));
         sync.AddProfileKey("hr", () => Own(1).Write(), value => partnerSet[1] = HandSet.Parse(value));
     }
@@ -336,8 +337,6 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     private void PoseSet(BodyFrame frame, Body body, Hold?[] set, float dt, bool bend = true)
     {
         touched.Clear();
-        // Out of the arms' reach: the legs first (crouched, down on the knees), as S&G's HandsLegs.
-        if (bend) HandsLegs(body, set, dt);
         // Fingering out of the arm's reach: bent forward at the lower back to it, before the arms.
         if (bend) ReachBend(body, set, dt);
         // What a hand blends in from and out to: the arm as the body now has it.
@@ -400,14 +399,15 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         var palmTarget = shoulder;
         var palmFace = Vector3.UnitZ;
         var fingerWay = -Vector3.UnitY;
-        var grip = !hold.Finger;
+        // A helping hand that rests on a thigh, the waist or a spot of skin: an open palm laid on it, none of the grip's work.
+        var rest = hold.Help >= 2;
+        var grip = !hold.Finger && !rest;
         var fingering = false;
         var finger = default(FingerTarget);
         if (grip)
         {
             // The shaft as posed this very frame (the soft penis ran before the hands), the hand riding it.
-            if (hold.Help >= 2 ? ThighNow(body, giver, hold, out var nowAt, out var nowDir) : StrokeShaftNow(giver, hold, out nowAt, out nowDir))
-                SmoothStroke(giver, hold, nowAt, nowDir, dt);
+            if (StrokeShaftNow(giver, hold, out var nowAt, out var nowDir)) SmoothStroke(giver, hold, nowAt, nowDir, dt);
             if (hold.GripPointWorld == Vector3.Zero)
             {
                 holds.Remove(hold.Key);
@@ -428,7 +428,6 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             tubeDir = z;
             var measured = registry.MeasuredRadius(hold.Giver);
             tubeRadius = (measured > 0 ? measured * arm.PenisFit : PenisRadius) * hold.ShaftScale * unit;
-            if (hold.Help >= 2) tubeRadius = ThighRadius * hold.ShaftScale * unit;
             if (hold.StrokeThick != 0) tubeRadius = MathF.Max(0.004f, tubeRadius + hold.StrokeThick * unit);
             fingerThickness = FingerThickness * scaleBy * handGrow;
             var radial = Bones.SafeNormal(x * GripOffset.X * mirror + y * GripOffset.Y, -x * mirror);
@@ -441,9 +440,41 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             }
             palmTarget = gripPoint + radial * (tubeRadius + 0.01f * scaleBy + arm.HandDistance * unit);
             // The shaft across the fingers' base, not the palm's middle: there the fingers reach right round it.
-            // (A thigh: the palm itself on it.)
-            if (armGrip && hold.Help < 2) palmTarget -= fingerWay * GripHandLength(body, side) * GripContact;
+            if (armGrip) palmTarget -= fingerWay * GripHandLength(body, side) * GripContact;
             palmFace = -radial;
+        }
+        else if (rest)
+        {
+            if (ThighNow(body, giver, hold, out var nowAt, out var nowDir)) SmoothStroke(giver, hold, nowAt, nowDir, dt);
+            if (hold.GripPointWorld == Vector3.Zero)
+            {
+                holds.Remove(hold.Key);
+                return;
+            }
+            // What it lies on is a round thing with this middle line; the palm goes on its surface.
+            var middle = body.ToModel(hold.GripPointWorld);
+            var z = Bones.SafeNormal(body.DirToModel(hold.ShaftDirWorld), Vector3.UnitZ);
+            Vector3 radial;
+            if (hold.Help == 4) radial = Bones.SafeNormal(body.DirToModel(giver.DirToWorld(hold.SpotNormal)), Vector3.UnitZ);
+            else
+            {
+                // The side nearest the shoulder, taken once and then only drifting: a bobbing head mustn't walk the hand round.
+                var toMe = shoulder - middle;
+                var nearest = Bones.SafeNormal(toMe - z * Vector3.Dot(toMe, z), Vector3.UnitZ);
+                var kept = giver.DirToModel(body.DirToWorld(nearest));
+                hold.RestRadial = hold.RestRadial == Vector3.Zero ? kept : Bones.SafeNormal(Vector3.Lerp(hold.RestRadial, kept, 1 - MathF.Exp(-dt * 1.2f)), kept);
+                radial = body.DirToModel(giver.DirToWorld(hold.RestRadial));
+                radial = Bones.SafeNormal(radial - z * Vector3.Dot(radial, z), nearest);
+            }
+            palmTarget = middle + radial * (ThighRadius * hold.ShaftScale * unit + 0.02f + arm.HandDistance * unit);
+            palmFace = -radial;
+            if (hold.Help == 4) fingerWay = Bones.SafeNormal(palmTarget - shoulder, fingerWay);
+            else
+            {
+                // The fingers round it toward its outside, away from the middle of whoever it is.
+                fingerWay = Bones.SafeNormal(Vector3.Cross(z, radial), fingerWay);
+                if (giver.Read("j_kosi", out var hips, out _) && Vector3.Dot(fingerWay, middle - body.ToModel(giver.ToWorld(hips))) < 0) fingerWay = -fingerWay;
+            }
         }
         else if (FingerTargetOf(body, giver, hold, shoulder, out finger))
         {
@@ -625,6 +656,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         {
             hold.PosedFrame = number;
             if (grip) GripFingersPose(body, side, hold, dt);
+            else if (rest) RestFingers(body, side);
             else
             {
                 FingeringHand(body, side, finger);

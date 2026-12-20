@@ -227,6 +227,9 @@ public sealed unsafe class StandIn
         {
             var far = Vector3.Distance(point, standAt);
             var step = ring > 0 && lastTube == tube && lastRing == ring - 1 ? Vector3.Distance(point, lastPoint) : 0f;
+            // The last guard, whatever the cause: a ring over a metre from the one before would draw as a line across the
+            // screen, so it stays on that one (noted below as out of range all the same).
+            if (step > 1f || !float.IsFinite(step)) point = lastPoint;
             if (far > oddFar) (oddFar, oddWhat) = (far, $"tube {tube} ring {ring} {far:0.00} m from its stand-in");
             if (step > oddStep) (oddStep, oddStepWhat) = (step, $"tube {tube} ring {ring} {step:0.00} m from the ring before");
             if (grow > oddGrow) (oddGrow, oddGrowWhat) = (grow, $"tube {tube} ring {ring} grown {grow:0.0}");

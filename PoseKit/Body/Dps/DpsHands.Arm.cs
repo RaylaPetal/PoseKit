@@ -290,6 +290,22 @@ public sealed unsafe partial class DpsHands
         if (tubeOn && arm.WrapFingers) WrapFingers(body, side, hold, dt);
     }
 
+    /// A resting hand's fingers: nearly open, curled a little the way a grip curls them, the thumb as it lies.
+    private void RestFingers(Body body, int side)
+    {
+        if (!HandFrame(body, side, out var f, out var n, out var sAxis)) return;
+        var s = BodyIk.SideName[side];
+        var mirror = side == 0 ? -1f : 1f;
+        foreach (var (joint, next, way) in GripJoints)
+        {
+            var index = body.Index($"{joint}_{s}");
+            if (!body.Read(index, out var at, out _) || !body.Read($"{next}_{s}", out var nextAt, out _)) continue;
+            var open = Bones.SafeNormal(nextAt - at, f);
+            var gripped = Vector3.Normalize(f * way.X + n * way.Y + sAxis * way.Z * mirror);
+            Turn(body, index, at, Bones.FromTo(nextAt - at, Bones.SafeNormal(Vector3.Lerp(open, gripped, 0.22f), open)));
+        }
+    }
+
     /// The thumb's two joints exactly as in an example pose, against the hand as it is now.
     private void ExactThumb(Body body, int side, Quaternion[] example)
     {

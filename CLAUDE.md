@@ -191,8 +191,12 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   the hips, the bend to reach. `HandSkin` gives it the hand and torso skin. Its `Follow` writer must stay first in the
   MouthHoles slot (the hand put back on hips that moved). Each hand's `HandSet` travels as profile keys `hl hr`; `ArmSet`
   is this screen's own. Customize+'s turns on the reaching arm are undone as S&G does (`Body.LocalChange`,
-  `CancelAfterUs`). A hand out of reach brings the legs down and bends the back (`DpsHands.Legs.cs`, S&G's HandsLegs;
-  `HandsCrouch`, profile key `gc`, on by default and only with no animation). PoseKit's own: in a mouth DPS with no animation (`Mode` Normal), its `Help` writer (second in the
+  `CancelAfterUs`). For a hand DPS S&G uses the arm alone (no crouch, lean or turn: its HandsLegs is for mouse grabs and
+  must not be run here; it left a half crouch with a straight arm). PoseKit's own instead: this player kneels in front
+  first (`DpsHands.Tick`, crouch level 0.41, setting `HandsCrouch`, only with no animation). Helping hands that rest
+  (kinds 2 to 4: thigh, waist, a wiped spot) are an open palm laid on the surface (`rest` in `PoseHand`, `RestFingers`),
+  never the shaft grip. Strings and ropes move with their owner and are leashed (`Fluids.Strings.cs` `Carry`/`Leash`),
+  with a last guard in `StandIn.Tube`; a stretched one draws as lines across the screen. PoseKit's own: in a mouth DPS with no animation (`Mode` Normal), its `Help` writer (second in the
   MouthHoles slot, after the kneel and lean) holds the shaft's base and rests the other hand on a thigh (`OralHands`). It notes `ShaftTouches`, `DpsState.NoteHand` and `BodyReactions.FingerNote`. `TitsStroke` is S&G's
   titjob (build-up before coming via `ClimaxService.ComeLater`, skin-read cleavage, crouch to the shaft; profile key `tj`).
   Both hands go on one shaft (`HandMath.StrokeGripAt` two), and `DpsState.SelfHands` (event `sh <side> <0|1|2>`, the DPS

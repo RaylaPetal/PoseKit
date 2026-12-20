@@ -91,6 +91,8 @@ public sealed unsafe partial class Fluids
             stringFloor = stage.Floor(mouth, who);
             stringFloorAt = now;
         }
+        // Its owner walked, knelt or was moved: the string goes with them, or it would trail behind as a long line.
+        Carry(stringRope, mouth);
         if (dt > 0)
         {
             // Held at the opening, the rest hanging and swinging, drawing out as its weight pulls on it: the further
@@ -113,7 +115,10 @@ public sealed unsafe partial class Fluids
                 }
             // Heavy at its end: grown at the bead a little while it hangs.
             stringMass = MathF.Min(1.4f, stringMass + dt * 0.12f);
+            Leash(stringRope, MathF.Max(stringSeg * 2f, 0.01f));
             if (stretch >= stringSnapAt) SnapString(mouth, now);
+            // No floor under it, or left far behind: the falling end is just gone.
+            if (stringFalling && (Vector3.Distance(stringFall[0].At, mouth) > 2.5f || !float.IsFinite(stringFall[0].At.Y))) stringFalling = false;
             if (stringFalling)
             {
                 if (float.IsNaN(stringFallFloor)) stringFallFloor = stage.Floor(stringFall[^1].At, who);
@@ -131,6 +136,41 @@ public sealed unsafe partial class Fluids
             }
         }
         DrawString(who, mouth);
+    }
+
+    /// The first point is held at <paramref name="mouth"/>: when that moved more than a hanging string follows by itself,
+    /// every point moves with it.
+    private static void Carry(FluidMath.Bit[] rope, Vector3 mouth)
+    {
+        var moved = mouth - rope[0].At;
+        if (moved.LengthSquared() < 0.02f * 0.02f) return;
+        foreach (var b in rope)
+        {
+            b.At += moved;
+            b.Was += moved;
+        }
+    }
+
+    /// No point further from the one before than <paramref name="most"/>: a string never draws as a line across the screen.
+    private static void Leash(FluidMath.Bit[] rope, float most)
+    {
+        for (var i = 1; i < rope.Length; i++)
+        {
+            var gap = rope[i].At - rope[i - 1].At;
+            var far = gap.Length();
+            if (far <= most && float.IsFinite(far)) continue;
+            rope[i].At = float.IsFinite(far) && far > 1e-6f ? rope[i - 1].At + gap / far * most : rope[i - 1].At;
+            rope[i].Was = rope[i].At;
+        }
+    }
+
+    private static void Near(FluidMath.Bit b, FluidMath.Bit held, float most)
+    {
+        var gap = b.At - held.At;
+        var far = gap.Length();
+        if (far <= most && float.IsFinite(far)) return;
+        b.At = float.IsFinite(far) && far > 1e-6f ? held.At + gap / far * most : held.At;
+        b.Was = b.At;
     }
 
     /// A new bead at the opening: all the points there, the string yet to draw out.
@@ -353,6 +393,11 @@ public sealed unsafe partial class Fluids
             }
             pullRope[0].At = pullRope[0].Was = mouth;
             if (tipKnown) pullRope[^1].At = pullRope[^1].Was = tip;
+            // Whole: never longer than it breaks at. Broken: each half within reach of its own end.
+            var most = MathF.Max(MathF.Max(pullSeg, pullTipSeg) * 2f, 0.01f);
+            for (var i = 1; i < (pullBroken ? 5 : StringPoints - 1); i++) Near(pullRope[i], pullRope[i - 1], most);
+            if (pullBroken)
+                for (var i = StringPoints - 2; i >= 5; i--) Near(pullRope[i], pullRope[i + 1], most);
         }
         // Each half fading: the opening's quickly (it drips on as a stringy drip), the tip's after hanging a while.
         var holeFade = pullBroken ? 1f - (float)Math.Clamp((now - pullBrokeAt) / 1.4, 0, 1) : 1f;

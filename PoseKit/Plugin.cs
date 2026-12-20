@@ -545,6 +545,7 @@ public sealed class Plugin : IDalamudPlugin
         BodySync.Tick();
         Dps.Tick();
         DpsRestart.Tick();
+        DpsHands.Tick();
         TitsStroke.Tick();
         BodyCrouch.Tick(BodyPipeline);
 #if DEBUG
