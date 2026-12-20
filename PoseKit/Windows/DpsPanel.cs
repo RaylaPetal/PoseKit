@@ -63,6 +63,11 @@ public static class DpsPanel
             for (var side = 0; side < 2; side++)
                 if (dps.SelfHand(side) != 0) dps.SetSelfHand(side, selfAnal ? 2 : 1);
         ImGui.EndGroup();
+        // Why a hand that was asked for isn't on (yours, on yourself or on your partner).
+        var me = Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
+        for (var side = 0; me != 0 && side < 2; side++)
+            if (plugin.DpsHands.Why(me, side) is { Length: > 0 } why)
+                PoseKitUi.TextWrappedDisabled($"{(side == 0 ? "Left" : "Right")} hand {why}.");
     }
 
     // What the row is set to: this session's, following whatever DPS is running until the player changes it.

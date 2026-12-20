@@ -131,6 +131,8 @@ public class Configuration : IPluginConfiguration
     public bool TitsMirror { get; set; }
     public bool TitsCrouch { get; set; } = true;
     /// S&amp;G's "Crouch and kneel to reach" (off there unless ticked; on here).
+    /// A stroking hand's thumb end picked by where the arm comes from (PoseKit's own default; off: the hand's own "Thumb toward").
+    public bool HandThumbAuto { get; set; } = true;
     public bool HandsCrouch { get; set; } = true;
     /// S&amp;G's "Undo Customize+ on the grabbing arm".
     public bool ArmCancelChanges { get; set; } = true;

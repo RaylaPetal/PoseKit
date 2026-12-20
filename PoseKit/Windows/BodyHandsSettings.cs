@@ -62,7 +62,9 @@ public static class BodyHandsSettings
                 if (strokeOpen)
                 {
                     changed |= Pick("Grip from", set.From, Froms, x => set.From = x);
-                    changed |= Pick("Thumb toward", set.Thumb, ThumbWays, x => set.Thumb = x);
+                    changed |= Tick("Thumb end by the arm##PoseKitThumbAuto", c.HandThumbAuto, x => c.HandThumbAuto = x, "The thumb points to the tip or the base, whichever keeps the wrist straight for where your arm comes from. Off: as picked below. For both hands.");
+                    using (ImRaii.Disabled(c.HandThumbAuto))
+                        changed |= Pick("Thumb toward", set.Thumb, ThumbWays, x => set.Thumb = x);
                     changed |= Slider("Left / right##stroke", set.Left * 100f, -10f, 10f, "%.1f cm", 0f, x => set.Left = x / 100f, "");
                     changed |= Slider("Up / down##stroke", set.Up * 100f, -10f, 10f, "%.1f cm", 0f, x => set.Up = x / 100f, "");
                     changed |= Slider("Thickness", set.Thick * 100f, -2f, 4f, "%+.1f cm", 0f, x => set.Thick = x / 100f, "Stroking only.");

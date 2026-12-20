@@ -77,6 +77,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
 
         // The grip round it.
         public int GripThumb, GripTopFrom, GripAroundThumb;
+        public bool ThumbAuto;
+        public double GripWrongSince = -1;
         public float GripAround, GripTopRoom = GripTopStart;
         public bool GripAroundKnown, GripFlipping, GripHasLast;
         public double GripAt, GripFlipAt;
@@ -145,6 +147,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         // Each hand's settings are its owner's (S&G's HandStrokeOf(side, SettingsFor(on))).
         sync.AddProfileKey("hl", () => Own(0).Write(), value => partnerSet[0] = HandSet.Parse(value));
         sync.AddProfileKey("hr", () => Own(1).Write(), value => partnerSet[1] = HandSet.Parse(value));
+        sync.AddProfileKey("ta", () => config.HandThumbAuto ? null : "0", value => partnerThumbAuto = value != "0");
     }
 
     /// Registered at the start of the MouthHoles slot: a fingering hand put back on the hips it's in, once everything that
@@ -152,6 +155,22 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     public IBodyWriter Follow { get; }
 
     // ---------------------------------------------------------------- the settings
+
+    private bool partnerThumbAuto = true;
+
+    /// Whether a stroking hand's thumb end is picked by where its arm comes from (its owner's setting, key <c>ta</c>).
+    private bool ThumbAutoOf(nint owner) => whoseOf(owner) == BodyWhose.Partner ? partnerThumbAuto : config.HandThumbAuto;
+
+    /// Why this player's hand isn't on what it was put on, in words; empty when it is, or when nothing was asked of it.
+    public string Why(nint owner, int side)
+    {
+        var asked = false;
+        foreach (var l in dps.Links) asked |= l.Receiver == owner && l.Spot == (side == 0 ? Spot.LeftHand : Spot.RightHand);
+        foreach (var h in dps.SelfHands) asked |= h.Actor == owner && h.Side == side;
+        if (!asked) return "";
+        if (!holds.TryGetValue((owner, side), out var hold) || hold.Releasing) return "waiting: the body isn't read yet, or there's nothing there for a hand";
+        return hold.Away ? $"let go for now: {hold.AwayWhy}" : "";
+    }
 
     private HandSet Own(int side) => (side == 0 ? config.HandLeft : config.HandRight)?.ToSet() ?? HandSet.Defaults;
 
@@ -329,6 +348,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         hold.GripFrom = set.From;
         hold.StrokeThick = set.Thick;
         hold.ThumbToBase = set.Thumb == 1;
+        hold.ThumbAuto = ThumbAutoOf(hold.Owner);
     }
 
     private static int ArmTop(Body body, int side, int upper) => body.Index($"j_sako_{BodyIk.SideName[side]}") is >= 0 and var collar ? collar : upper;
@@ -723,6 +743,13 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     private void LetGoOrRetake(Body body, Hold hold, string s, Vector3 palmTarget, float distance, float reach, float dt)
     {
         if (reach <= 0) return;
+        // A hand on its own body: nobody to walk off or turn away from, and its own hips are always in reach.
+        if (hold.Giver == body.Actor)
+        {
+            hold.Away = false;
+            hold.FarFor = 0;
+            return;
+        }
         var shoulderOver = JointOver(body, "j_ude_a_" + s, JointLimits.Room);
         var shoulderBack = JointOver(body, "j_ude_a_" + s, JointLimits.Room - 10f);
         // From the chest, against the way the chest faces as animated (not the model's +Z: sat on a chair the body's
@@ -1054,18 +1081,50 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         }
         hold.GripAt = now;
         hand = Bones.SafeNormal(x * MathF.Cos(hold.GripAround) + y * MathF.Sin(hold.GripAround), hand);
-        // The thumb's end as its owner set it, toward the tip or the base; changed: turned over smoothly.
-        var set = hold.ThumbToBase ? -1 : 1;
-        if (hold.GripThumb != set)
+        if (hold.ThumbAuto)
         {
-            if (hold.GripThumb != 0 && hold.GripHasLast)
+            // S&G's own rule for a hand that takes hold by itself: whichever end puts each hand on its own side when
+            // reaching up to it (kneeling, from below): the right hand's palm toward the left, the left's toward the
+            // right, as long as the hand's line has a side to go by. Else (standing, reaching down to it) toward where the
+            // arm reaches: the other end bends the wrist right back. Chosen as it takes hold; changed only when it has
+            // been the wrong one a moment, and then turned over smoothly.
+            var sideways = Vector3.UnitX - z * Vector3.Dot(Vector3.UnitX, z);
+            var lean = 0f;
+            if (a.Y > -0.6f && sideways.Length() > 0.5f)
+                lean = Vector3.Dot(Vector3.Cross(z * handed, hand), Vector3.Normalize(sideways)) * handed;
+            var wanted = MathF.Abs(lean) > 0.2f ? lean > 0 ? 1 : -1 : 0;
+            if (hold.GripThumb == 0) hold.GripThumb = wanted != 0 ? wanted : az >= -0.1f ? 1 : -1;
+            else if (wanted != 0 && wanted != hold.GripThumb && MathF.Abs(lean) > 0.4f)
             {
-                hold.GripFlipPalm = hold.GripLastPalm;
-                hold.GripFlipFingers = hold.GripLastFingers;
-                hold.GripFlipAt = now;
-                hold.GripFlipping = true;
+                if (hold.GripWrongSince < 0) hold.GripWrongSince = now;
+                if (now - hold.GripWrongSince > 0.4 && hold.GripHasLast)
+                {
+                    hold.GripFlipPalm = hold.GripLastPalm;
+                    hold.GripFlipFingers = hold.GripLastFingers;
+                    hold.GripFlipAt = now;
+                    hold.GripFlipping = true;
+                    hold.GripThumb = wanted;
+                    hold.GripWrongSince = -1;
+                }
             }
-            hold.GripThumb = set;
+            else hold.GripWrongSince = -1;
+        }
+        else
+        {
+            // The thumb's end as its owner set it, toward the tip or the base; changed: turned over smoothly.
+            var set = hold.ThumbToBase ? -1 : 1;
+            if (hold.GripThumb != set)
+            {
+                if (hold.GripThumb != 0 && hold.GripHasLast)
+                {
+                    hold.GripFlipPalm = hold.GripLastPalm;
+                    hold.GripFlipFingers = hold.GripLastFingers;
+                    hold.GripFlipAt = now;
+                    hold.GripFlipping = true;
+                }
+                hold.GripThumb = set;
+            }
+            hold.GripWrongSince = -1;
         }
         var thumbWay = z * hold.GripThumb;
         palmFace = Bones.SafeNormal(Vector3.Cross(thumbWay * handed, hand), x);

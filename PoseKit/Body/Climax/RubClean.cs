@@ -58,7 +58,7 @@ public sealed unsafe class RubClean
         if (me == 0 || partner == 0 || run != null) return;
         var still = PoseTaken(me);
         if (!still && Body.ForReading(partner) is { } theirs && Body.ForReading(me) is { } mine &&
-            Vector3.Distance(theirs.ToWorld(local), mine.RootAt + Vector3.UnitY * 1.2f * mine.Size) > 0.95f * mine.Size)
+            mine.Read("j_sebo_c", out var chest, out _) && Vector3.Distance(theirs.ToWorld(local), mine.ToWorld(chest)) > 0.85f * mine.Size)
         {
             Plugin.ChatGui.Print("[PoseKit] Can't reach that spot from here. Stand closer and try again.");
             return;

@@ -193,7 +193,10 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   is this screen's own. Customize+'s turns on the reaching arm are undone as S&G does (`Body.LocalChange`,
   `CancelAfterUs`). For a hand DPS S&G uses the arm alone (no crouch, lean or turn: its HandsLegs is for mouse grabs and
   must not be run here; it left a half crouch with a straight arm). PoseKit's own instead: this player kneels in front
-  first (`DpsHands.Tick`, crouch level 0.41, setting `HandsCrouch`, only with no animation). Helping hands that rest
+  first (`DpsHands.Tick`, crouch level 0.41, setting `HandsCrouch`, only with no animation). A stroking hand's thumb end is picked by S&G's own rule for hands that take hold by themselves
+  (`HandThumbAuto`, key `ta`, on by default; S&G's hand DPS always uses the owner's pick, tip by default, which bends the
+  wrist back from in front). A hand on its own body never lets go (`LetGoOrRetake`). `DpsHands.Why` says in the DPS row
+  why an asked-for hand isn't on. Helping hands that rest
   (kinds 2 to 4: thigh, waist, a wiped spot) are an open palm laid on the surface (`rest` in `PoseHand`, `RestFingers`),
   never the shaft grip. Strings and ropes move with their owner and are leashed (`Fluids.Strings.cs` `Carry`/`Leash`),
   with a last guard in `StandIn.Tube`; a stretched one draws as lines across the screen. PoseKit's own: in a mouth DPS with no animation (`Mode` Normal), its `Help` writer (second in the
