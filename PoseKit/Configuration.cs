@@ -153,6 +153,9 @@ public class Configuration : IPluginConfiguration
     // Climax and cum (Body/Climax, S&amp;G's defaults). The style and the tip are this player's own and sent to the partner;
     // showing cum at all, the eyes and the heart are this screen's.
     public bool CumOn { get; set; } = true;
+
+    /// Pee (PoseKit's own): the bar's Pee and Aimed pee, and the partner's shown.
+    public bool PeeOn { get; set; } = true;
     public float CumThickness { get; set; } = 1f;
     public float CumAmount { get; set; } = 2f;
     public float CumDistanceMin { get; set; } = 0.30f;

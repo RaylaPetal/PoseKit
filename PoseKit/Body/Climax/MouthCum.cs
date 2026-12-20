@@ -20,7 +20,7 @@ public sealed unsafe class MouthCum : IBodyWriter
     private sealed class Mouth
     {
         public nint From;
-        public bool Held, Done;
+        public bool Held, Done, Pee;
         public int Act;
         public float T;
     }
@@ -85,6 +85,18 @@ public sealed unsafe class MouthCum : IBodyWriter
         }
     }
 
+    /// Someone peed in this mouth (<see cref="Fluids.Fluids.PeeInMouth"/>): held the same way, in pee's look.
+    public void TookPee(nint mouth, nint from)
+    {
+        if (mouth == 0 || BodyRegistry.DrawnLalafell(mouth)) return;
+        if (mouths.Count > 8) mouths.Clear();
+        mouths[mouth] = new Mouth { From = from, Held = true, Pee = true };
+        fluids().MouthTakes(mouth, from, pee: true);
+    }
+
+    /// What this player's mouth holds, in a word, for the bar.
+    public string HeldWord => Me is var me && me != 0 && mouths.TryGetValue(me, out var m) && m.Pee ? "pee" : "cum";
+
     /// Cleaned up (0: everyone): nothing held any more.
     public void Cleaned(nint actor)
     {
@@ -136,7 +148,7 @@ public sealed unsafe class MouthCum : IBodyWriter
                 {
                     m.Done = true;
                     m.Held = false;
-                    fluids().MouthSpits(actor, m.From);
+                    fluids().MouthSpits(actor, m.From, m.Pee);
                 }
             }
             if (m.T >= over) mouths.TryRemove(actor, out _);

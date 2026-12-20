@@ -315,6 +315,7 @@ public sealed class Plugin : IDalamudPlugin
         BodyClimax.Started += Fluids.BodyCame;
         Climax.ShaftCame += Fluids.ShaftCame;
         Climax.ShaftCame += MouthCum.ShaftCame;
+        Fluids.PeeInMouth = MouthCum.TookPee;
         Climax.Cleaned += MouthCum.Cleaned;
         Climax.Cleaned += Fluids.Cleaned;
         TitsStroke.Coming = actor => Climax.Coming(actor);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using PoseKit.Body.Climax;
 
 namespace PoseKit.Body.Fluids;
 
@@ -10,7 +11,7 @@ namespace PoseKit.Body.Fluids;
 /// </summary>
 public sealed unsafe partial class Fluids
 {
-    private readonly List<(nint On, nint From, double At)> lipsDue = [];
+    private readonly List<(nint On, nint From, double At, bool Pee)> lipsDue = [];
 
     private bool Mouth(nint who, out Vector3 opening, out Vector3 outward, out float size)
     {
@@ -23,10 +24,10 @@ public sealed unsafe partial class Fluids
     }
 
     /// A shaft came in this mouth: a little shows on the lips, a bit more with each of the later throbs.
-    public void MouthTakes(nint on, nint from) => asked.Enqueue(now =>
+    public void MouthTakes(nint on, nint from, bool pee = false) => asked.Enqueue(now =>
     {
         if (lipsDue.Count > 16) lipsDue.Clear();
-        foreach (var after in new[] { 1.1, 2.4, 3.6 }) lipsDue.Add((on, from, now + after));
+        foreach (var after in new[] { 1.1, 2.4, 3.6 }) lipsDue.Add((on, from, now + after, pee));
     });
 
     /// Swallowed: what was on the lips goes.
@@ -37,7 +38,7 @@ public sealed unsafe partial class Fluids
     });
 
     /// Spat out: a few pieces out of the mouth and down, and a run down the chin.
-    public void MouthSpits(nint on, nint from) => asked.Enqueue(now =>
+    public void MouthSpits(nint on, nint from, bool pee = false) => asked.Enqueue(now =>
     {
         lipsDue.RemoveAll(l => l.On == on);
         if (!stage.Alive(on) || !Mouth(on, out var opening, out var outward, out var size)) return;
@@ -46,11 +47,11 @@ public sealed unsafe partial class Fluids
         for (var k = 0; k < 3; k++)
         {
             var speed = outward * (0.35f + 0.3f * Next()) - Vector3.UnitY * (0.3f + 0.3f * Next()) + new Vector3(Next() - 0.5f, 0f, Next() - 0.5f) * 0.15f;
-            stage.Cum.Throw(stage, shooter, opening + outward * 0.015f * size, speed, 0.35f + 0.25f * Next(), floor, now);
+            stage.Cum.Throw(stage, shooter, opening + outward * 0.015f * size, speed, 0.35f + 0.25f * Next(), floor, now, pee: pee);
         }
         var below = opening - Vector3.UnitY * 0.014f * size;
         if (stage.HitSkin(on, below + outward * 0.04f, below - outward * 0.03f, 0.03f, out var vertex, out _, out _))
-            stage.Cum.KeepRunOnSkin(stage, shooter, on, vertex, 4 + random.Next(3), 0.55f + 0.25f * Next(), now);
+            stage.Cum.KeepRunOnSkin(stage, shooter, on, vertex, 4 + random.Next(3), 0.55f + 0.25f * Next(), now, style: pee ? CumStyle.Pee : null);
     });
 
     /// A hand rubbing over cum on the skin: a few thin streaks laid outward from the spot, <paramref name="reach"/> metres
@@ -83,14 +84,14 @@ public sealed unsafe partial class Fluids
     {
         for (var i = lipsDue.Count - 1; i >= 0; i--)
         {
-            var (on, from, at) = lipsDue[i];
+            var (on, from, at, pee) = lipsDue[i];
             if (now < at) continue;
             lipsDue.RemoveAt(i);
             if (!stage.Alive(on) || !Mouth(on, out var opening, out var outward, out var size)) continue;
             // On the lower lip and the corners, never the same place twice.
             var beside = Bones.SafeNormal(Vector3.Cross(outward, Vector3.UnitY), Vector3.UnitX) * ((Next() - 0.5f) * 0.026f * size) - Vector3.UnitY * (0.004f + 0.008f * Next()) * size;
             if (!stage.HitSkin(on, opening + beside + outward * 0.04f, opening + beside - outward * 0.03f, 0.03f, out var vertex, out _, out _)) continue;
-            stage.Cum.KeepOnSkin(stage, stage.Alive(from) ? from : on, on, vertex, 0.3f + 0.2f * Next(), new Vector3(0f, -1f, 0f), now);
+            stage.Cum.KeepOnSkin(stage, stage.Alive(from) ? from : on, on, vertex, 0.3f + 0.2f * Next(), new Vector3(0f, -1f, 0f), now, style: pee ? CumStyle.Pee : null);
         }
     }
 }

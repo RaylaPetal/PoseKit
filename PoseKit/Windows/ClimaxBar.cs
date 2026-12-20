@@ -39,7 +39,7 @@ public sealed class ClimaxBar(Plugin plugin)
     public void BeginLick()
     {
         if (!plugin.Climax.Available || !plugin.LickClean.Offered || plugin.LickClean.Going) return;
-        wiping = false;
+        wiping = peeAim = false;
         Aiming = licking = true;
     }
 
@@ -49,14 +49,25 @@ public sealed class ClimaxBar(Plugin plugin)
     public void BeginWipe()
     {
         if (!plugin.Climax.Available || !plugin.LickClean.Offered || plugin.RubClean.Going || plugin.LickClean.Going) return;
+        peeAim = false;
         Aiming = licking = wiping = true;
     }
+
+    /// Aimed pee: click where it's to go, then this player pees there.
+    public void BeginPeeAim()
+    {
+        if (!plugin.Climax.Available || !plugin.Fluids.PeeOffered || plugin.Fluids.Peeing) return;
+        licking = wiping = false;
+        Aiming = peeAim = true;
+    }
+
+    private bool peeAim;
 
     public void BeginAim()
     {
         var me = Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
         if (!plugin.Climax.Available || !plugin.Climax.HasPenis(me) || plugin.Climax.Coming(me)) return;
-        licking = false;
+        licking = peeAim = false;
         Aiming = true;
     }
 
@@ -107,10 +118,15 @@ public sealed class ClimaxBar(Plugin plugin)
             petals.Add(("Alone", FontAwesomeIcon.Tint, "", pussy ? "Squirt alone" : "Cum alone", "Only you, without the build-up.", !coming, () => climax.ComeAlone()));
         if (penis) petals.Add(("Aim", FontAwesomeIcon.Crosshairs, "", "Aimed cum", "Click where it's to go, then you come.", !coming, BeginAim));
         if (fluids.MilkOffered) petals.Add(("Milk", FontAwesomeIcon.Shower, "", "Shoot milk", "Milk from your breasts.", true, () => fluids.ShootMilk()));
+        if (fluids.PeeOffered)
+        {
+            petals.Add(("Pee", FontAwesomeIcon.Faucet, "", "Pee", "It goes the way you point and stays where it lands.", !fluids.Peeing, () => fluids.Pee()));
+            petals.Add(("PeeAim", FontAwesomeIcon.Bullseye, "", "Aimed pee", "Click where it's to go, then you pee there.", !fluids.Peeing, BeginPeeAim));
+        }
         if (fluids.CanPushOut) petals.Add(("Push", FontAwesomeIcon.SignOutAlt, "", "Push out", "Push out what was come in you.", true, () => fluids.PushOut()));
         if (plugin.MouthCum.Offered)
         {
-            petals.Add(("Swallow", FontAwesomeIcon.AngleDoubleDown, "", "Swallow", "Swallow the cum in your mouth.", true, plugin.MouthCum.Swallow));
+            petals.Add(("Swallow", FontAwesomeIcon.AngleDoubleDown, "", "Swallow", $"Swallow the {plugin.MouthCum.HeldWord} in your mouth.", true, plugin.MouthCum.Swallow));
             petals.Add(("Spit", FontAwesomeIcon.AngleDoubleUp, "", "Spit", "Let it out: it runs down your chin.", true, plugin.MouthCum.Spit));
         }
         if (plugin.LickClean.Offered)
@@ -245,9 +261,9 @@ public sealed class ClimaxBar(Plugin plugin)
     private void Aim(nint me)
     {
         var climax = plugin.Climax;
-        if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ImGui.IsMouseClicked(ImGuiMouseButton.Right) || climax.Coming(me))
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ImGui.IsMouseClicked(ImGuiMouseButton.Right) || (!peeAim && climax.Coming(me)))
         {
-            Aiming = licking = wiping = false;
+            Aiming = licking = wiping = peeAim = false;
             return;
         }
         var scale = ImGuiHelpers.GlobalScale;
@@ -313,6 +329,12 @@ public sealed class ClimaxBar(Plugin plugin)
             if (wiping) plugin.RubClean.Start(local, normal);
             else plugin.LickClean.Start(local, normal);
             wiping = false;
+            return;
+        }
+        if (peeAim)
+        {
+            peeAim = false;
+            plugin.Fluids.Pee(hit, onActor, local);
             return;
         }
         climax.ComeAlone(hit, onActor, local);

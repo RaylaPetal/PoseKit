@@ -17,6 +17,9 @@ public sealed record CumStyle(float Thickness, float Amount, float DistanceMin, 
     /// PoseKit's own look is less see-through, since at 0.60 pale cum on pale skin couldn't be made out.
     public const float Solid = 0.35f;
 
+    /// Pee (PoseKit's own): thin, smooth, light yellow; the same for everyone.
+    public static readonly CumStyle Pee = new(0.7f, 1f, 0.5f, 1f, 0.8f, 1f, true, 0.2f, new Vector3(0.98f, 0.92f, 0.52f), false);
+
     public CumStyle Clamped()
     {
         static float In(float v, float lo, float hi, float otherwise) => float.IsFinite(v) ? Math.Clamp(v, lo, hi) : otherwise;

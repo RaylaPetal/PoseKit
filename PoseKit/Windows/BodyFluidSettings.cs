@@ -79,6 +79,11 @@ public static class BodyFluidSettings
         Spot("Pick where milk comes out", 2, c.MilkSpot, () => c.MilkSpot = "");
 
         ImGui.Spacing();
+        ImGui.TextColored(PoseKitUi.Accent, "Pee");
+        Check("Pee##PoseKitPeeOn", c.PeeOn, v => c.PeeOn = v,
+            "Pee and Aimed pee in the round menu, and your partner's shown. It lands and stays as cum does, washes cum off where it\nhits, and in a mouth it can be swallowed or spat.");
+
+        ImGui.Spacing();
         ImGui.TextColored(PoseKitUi.Accent, "Belly");
         Check("Belly swells when filled##PoseKitBellyFills", c.BellyFills, v => c.BellyFills = v,
             "Cum in your anus makes your belly swell, a bit more each time, till you push it out (Push out, in the climax bar's\nMore menu) or it goes down by itself.");

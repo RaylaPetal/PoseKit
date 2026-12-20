@@ -255,6 +255,11 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   `Fluids.Smear` then `WipeOff`; one event `rb <spot> <normal>`, both screens run the same timeline.
 - `MouthCum` (own): a shaft that came in a mouth leaves cum on the lips (`Fluids.Mouth.cs`) and the bar offers Swallow
   and Spit (events `sw`, `sp`); last writer in the Climax slot.
+- Pee (own; `Fluids.Pee.cs`): the bar's Pee and Aimed pee (setting `PeeOn`), a 6 s stream out of the tip, or the pussy as
+  squirt has it. It is the cum's own pieces thrown with `Cum.Throw(pee: true, strand)` in `CumStyle.Pee`'s look, so it
+  flies, lands and is kept and cleaned as cum is; where it lands it replaces what was there (`WashNear`, `WashFloor`).
+  The aim is the aimed cum's (`CumStage.SetAim`). On a mouth DPS it goes in the mouth (`MouthCum.TookPee`), with the same
+  Swallow and Spit. One event: `pe [who x y z]`.
 - `ClimaxBar` is a round hub with a ring of buttons that opens under the mouse (not a heart); a new action is one
   line in its `petals` list.
 - `Fluids/` (fluids): `Fluids` (+ `.Runs` squirt and milk, `.Drips` with the puddles, `.Strings` with hole use and the

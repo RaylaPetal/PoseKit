@@ -179,7 +179,22 @@ public sealed partial class Cum
         var flat = p.Size * 0.1f;
         var gap = behind != null ? behind.At - p.At : Vector3.Zero;
         gap.Y = 0;
-        var style = world.StyleOf(p.From);
+        var style = StyleOf(world, p);
+        // Pee takes the place of what lay there, cum or older pee: the floor is wet with it, not layered.
+        if (p.Pee)
+        {
+            WashFloor(p.At, 0.03f);
+            var wide = p.Size * 6f;
+            var puddle = new KeptBlob
+            {
+                Look = style.Look, Colour = style.Colour, Shooter = p.From, Centre = p.At,
+                Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)random.NextDouble() * MathF.PI), Stretch = new Vector3(wide, p.Size * 0.06f, wide * p.Streak),
+            };
+            var cell = FloorKey(puddle.Centre);
+            GroupFor(cell, 0, puddle.Centre, now).Blobs.Add(puddle);
+            KeptAdded(cell, puddle);
+            return;
+        }
         var b = new KeptBlob { Look = style.Look, Colour = style.Colour, Shooter = p.From };
         if (behind != null && p.Strand >= 0 && behind.Strand == p.Strand && gap.Length() is > 0.002f and < 0.35f)
         {
@@ -207,6 +222,15 @@ public sealed partial class Cum
         var owner = world.OwnerOf(p.OnActor);
         var points = world.SkinPoints(p.OnActor);
         if (owner == 0 || points == 0) return false;
+        if (p.Pee)
+        {
+            // Pee washes the skin where it hits and leaves it wet: what was there goes, cum or older pee, and a thin
+            // patch takes its place, running down from it now and then.
+            WashNear(world, p.OnActor, p.At, 0.03f, sparePee: true);
+            if (!KeepOnSkin(world, p.From, p.OnActor, p.OnVertex, p.Size * 3f, p.OnLay, now, style: CumStyle.Pee)) return false;
+            if (random.Next(20) < 3) KeepRunOnSkin(world, p.From, p.OnActor, p.OnVertex, 2 + random.Next(4), p.Size * 1.2f, now, head: false, style: CumStyle.Pee);
+            return true;
+        }
         var style = world.StyleOf(p.From);
         var b = new KeptBlob
         {
@@ -236,10 +260,10 @@ public sealed partial class Cum
 
     /// A run of cum down the skin from a point: a thin line from point to point the way it would flow, ending in a drop
     /// (and starting from a splat, with <paramref name="head"/>). The stepping thread.
-    public void KeepRunOnSkin(ICumWorld world, nint from, nint on, int vertex, int steps, float size, double now, bool head = true)
+    public void KeepRunOnSkin(ICumWorld world, nint from, nint on, int vertex, int steps, float size, double now, bool head = true, CumStyle? style = null)
     {
         var down = world.Root(on, out _, out var turn, out _) ? Vector3.Transform(-Vector3.UnitY, Quaternion.Inverse(turn)) : -Vector3.UnitY;
-        if (head) KeepOnSkin(world, from, on, vertex, size, down, now);
+        if (head) KeepOnSkin(world, from, on, vertex, size, down, now, style: style);
         var run = world.SkinRun(on, vertex, steps);
         var behind = vertex;
         var width = size * (0.3f + 0.15f * (float)random.NextDouble());
@@ -247,20 +271,20 @@ public sealed partial class Cum
         {
             // Thinner as it goes, the last a fuller drop where it stopped.
             var last = k == run.Length - 1;
-            KeepOnSkin(world, from, on, run[k], last ? size * 0.6f : width * (1f - 0.35f * k / run.Length), down, now, last ? -1 : behind);
-            if (last) KeepOnSkin(world, from, on, run[k], width * 0.8f, down, now, behind);
+            KeepOnSkin(world, from, on, run[k], last ? size * 0.6f : width * (1f - 0.35f * k / run.Length), down, now, last ? -1 : behind, style);
+            if (last) KeepOnSkin(world, from, on, run[k], width * 0.8f, down, now, behind, style);
             behind = run[k];
         }
     }
 
     /// A splat put straight onto a skin point (the spatter round a landed piece, the cover test), kept and cleaned with
     /// the rest. The stepping thread.
-    public bool KeepOnSkin(ICumWorld world, nint from, nint on, int vertex, float size, Vector3 lay, double now, int behind = -1)
+    public bool KeepOnSkin(ICumWorld world, nint from, nint on, int vertex, float size, Vector3 lay, double now, int behind = -1, CumStyle? style = null)
     {
         var owner = world.OwnerOf(on);
         var points = world.SkinPoints(on);
         if (owner == 0 || points == 0 || vertex < 0 || vertex >= points || !world.CumOn) return false;
-        var style = world.StyleOf(from);
+        style ??= world.StyleOf(from);
         var b = new KeptBlob
         {
             Look = style.Look, Colour = style.Colour, Shooter = from, OnSkin = true, Vertex = vertex, Around = world.SkinAround(on, vertex), Lay = lay, Size = size,
@@ -357,6 +381,48 @@ public sealed partial class Cum
             if (s.On && Array.Exists(s.P, x => x.State == 2 && x.Actor == actor)) s.On = false;
     }
 
+    /// What's kept on one body within so far of a spot (world) gone, and what's still settling there;
+    /// <paramref name="sparePee"/>: but not pee that's only just landed (it's what is doing the washing).
+    private void WashNear(ICumWorld world, nint actor, Vector3 spot, float within, bool sparePee)
+    {
+        var theirs = $"b{world.OwnerOf(actor)}";
+        for (var i = keptOrder.Count - 1; i >= 0; i--)
+        {
+            var (g, it) = keptOrder[i];
+            if (g != theirs) continue;
+            var gone = false;
+            if (it is KeptBlob b) gone = b.OnSkin && world.SkinSpot(actor, b.Vertex, b.Around, out var at, out _, out _) && Vector3.Distance(at, spot) <= within;
+            else if (it is KeptRope r)
+                foreach (var point in r.P)
+                {
+                    if (point == null) continue;
+                    var at = point.At;
+                    if (point.Vertex >= 0 && !world.SkinSpot(actor, point.Vertex, point.Around, out at, out _, out _)) continue;
+                    if (Vector3.Distance(at, spot) > within) continue;
+                    gone = true;
+                    break;
+                }
+            if (gone) RemoveKeptAt(i);
+        }
+        foreach (var p in pieces)
+            if (p.OnActor == actor && p.Stage is 4 or 5 or 6 && !(sparePee && p.Pee && p.Stage != 6) && Vector3.Distance(p.At, spot) <= within) Free(p);
+        keptCount = keptOrder.Count;
+    }
+
+    /// The floor's kept cum gone within so far of a spot.
+    private void WashFloor(Vector3 spot, float within, bool sparePee = true)
+    {
+        for (var i = keptOrder.Count - 1; i >= 0; i--)
+        {
+            var (g, it) = keptOrder[i];
+            if (!keptGroups.TryGetValue(g, out var group) || group.Owner != 0) continue;
+            var at = it is KeptBlob b ? b.Centre : it is KeptRope r && r.P.Length > 0 ? r.P[0].At : default;
+            if (Vector3.Distance(new Vector3(at.X, 0, at.Z), new Vector3(spot.X, 0, spot.Z)) <= within && MathF.Abs(at.Y - spot.Y) < 1.5f) RemoveKeptAt(i);
+        }
+        foreach (var p in pieces)
+            if (p.Stage is 2 or 3 && !(sparePee && p.Pee) && Vector3.Distance(p.At, spot) <= within) Free(p);
+    }
+
     /// What was asked to go: everything, a body's, a patch of floor.
     private void Cleaning(ICumWorld world)
     {
@@ -381,42 +447,8 @@ public sealed partial class Cum
             if (keptGroups.Remove(theirs)) keptOrder.RemoveAll(e => e.Group == theirs);
             ForgetOn(actor);
         }
-        while (cleanNear.TryDequeue(out var near))
-        {
-            var theirs = $"b{world.OwnerOf(near.Actor)}";
-            for (var i = keptOrder.Count - 1; i >= 0; i--)
-            {
-                var (g, it) = keptOrder[i];
-                if (g != theirs) continue;
-                var gone = false;
-                if (it is KeptBlob b) gone = b.OnSkin && world.SkinSpot(near.Actor, b.Vertex, b.Around, out var at, out _, out _) && Vector3.Distance(at, near.At) <= near.Within;
-                else if (it is KeptRope r)
-                    foreach (var point in r.P)
-                    {
-                        if (point == null) continue;
-                        var at = point.At;
-                        if (point.Vertex >= 0 && !world.SkinSpot(near.Actor, point.Vertex, point.Around, out at, out _, out _)) continue;
-                        if (Vector3.Distance(at, near.At) > near.Within) continue;
-                        gone = true;
-                        break;
-                    }
-                if (gone) RemoveKeptAt(i);
-            }
-            foreach (var p in pieces)
-                if (p.OnActor == near.Actor && p.Stage is 4 or 5 or 6 && Vector3.Distance(p.At, near.At) <= near.Within) Free(p);
-        }
-        while (cleanFloors.TryDequeue(out var floor))
-        {
-            for (var i = keptOrder.Count - 1; i >= 0; i--)
-            {
-                var (g, it) = keptOrder[i];
-                if (!keptGroups.TryGetValue(g, out var group) || group.Owner != 0) continue;
-                var at = it is KeptBlob b ? b.Centre : it is KeptRope r && r.P.Length > 0 ? r.P[0].At : default;
-                if (Vector3.Distance(new Vector3(at.X, 0, at.Z), new Vector3(floor.At.X, 0, floor.At.Z)) <= floor.Within && MathF.Abs(at.Y - floor.At.Y) < 1.5f) RemoveKeptAt(i);
-            }
-            foreach (var p in pieces)
-                if (p.Stage is 2 or 3 && Vector3.Distance(p.At, floor.At) <= floor.Within) Free(p);
-        }
+        while (cleanNear.TryDequeue(out var near)) WashNear(world, near.Actor, near.At, near.Within, sparePee: false);
+        while (cleanFloors.TryDequeue(out var floor)) WashFloor(floor.At, floor.Within, sparePee: false);
     }
 
     /// The kept cum drawn: every kept piece near the camera, the nearest first, packed onto as few stand-ins as hold them.

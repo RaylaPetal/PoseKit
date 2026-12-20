@@ -13,16 +13,16 @@ public sealed partial class Cum
     private void DrawLive(ICumWorld world, ICumCanvas canvas, double now)
     {
         var groups = new Dictionary<string, (Vector3 Colour, List<Piece> Blobs, List<Rope> Ropes, nint Shooter)>(StringComparer.Ordinal);
-        (Vector3 Colour, List<Piece> Blobs, List<Rope> Ropes, nint Shooter) Group(nint from)
+        (Vector3 Colour, List<Piece> Blobs, List<Rope> Ropes, nint Shooter) Group(nint from, bool pee = false)
         {
-            var style = world.StyleOf(from);
+            var style = pee ? CumStyle.Pee : world.StyleOf(from);
             if (!groups.TryGetValue(style.Look, out var g)) groups[style.Look] = g = (style.Colour, [], [], from);
             return g;
         }
         foreach (var c in climaxes)
             if (!c.Inside) Group(c.Actor);
         foreach (var p in pieces)
-            if (p.Stage is >= 1 and <= 5) Group(p.From).Blobs.Add(p);
+            if (p.Stage is >= 1 and <= 5) Group(p.From, p.Pee).Blobs.Add(p);
         foreach (var s in ropes)
             if (s.On) Group(s.From).Ropes.Add(s);
         foreach (var (look, g) in groups.OrderBy(x => x.Key, StringComparer.Ordinal))

@@ -37,6 +37,8 @@ public sealed class QuickActions(Plugin plugin)
         new("CleanUp", "Clean up cum", () => plugin.Climax.CleanUp()),
         new("PushOut", "Push out", () => plugin.Fluids.PushOut()),
         new("ShootMilk", "Shoot milk", () => plugin.Fluids.ShootMilk()),
+        new("Pee", "Pee", () => plugin.Fluids.Pee()),
+        new("AimedPee", "Aimed pee", () => plugin.ClimaxBar.BeginPeeAim()),
     ];
 
     public void Tick()

@@ -49,6 +49,8 @@ public sealed partial class Cum
         /// Part of a rope of drops: its id, and the piece behind it.
         public int Strand = -1, Next = -1;
         public nint From;
+        /// Pee, not cum (PoseKit's own): its own look, and it washes off what it lands on.
+        public bool Pee;
     }
 
     public sealed class Climax
@@ -150,7 +152,8 @@ public sealed partial class Cum
         return most;
     }
 
-    private int PiecesUsed(ICumWorld world) => Math.Clamp((int)MathF.Round(32f * AmountMost(world)), 12, pieces.Length);
+    // A stream of pee needs many at once, whoever is or isn't coming.
+    private int PiecesUsed(ICumWorld world) => Math.Clamp((int)MathF.Round(32f * MathF.Max(AmountMost(world), stepNow < wideUntil ? 3f : 0f)), 12, pieces.Length);
 
     private bool ShooterTip(ICumWorld world, nint from, out Vector3 at, out Vector3 dir)
     {
@@ -201,10 +204,15 @@ public sealed partial class Cum
 
     /// Fluids: a bit of mess thrown from just off the skin; it flies and lands as a shot's loose drop does (S&amp;G's
     /// MessPiece). The stepping thread.
-    public void Throw(ICumWorld world, nint from, Vector3 at, Vector3 speed, float size, float floor, double now)
+    /// <paramref name="pee"/>: pee, in its own look, washing off what it lands on; <paramref name="strand"/>: pieces of
+    /// one strand (<see cref="NewStrand"/>) are drawn joined, as one stream.
+    public void Throw(ICumWorld world, nint from, Vector3 at, Vector3 speed, float size, float floor, double now, bool pee = false, int strand = -1)
     {
         if (pieces.Length == 0 || !world.CumOn) return;
-        var p = pieces[FreePiece(world)];
+        if (pee) wideUntil = now + 2;
+        var index = FreePiece(world);
+        var p = pieces[index];
+        p.Pee = pee;
         p.Stage = 1;
         p.At = at;
         p.Speed = speed;
@@ -213,14 +221,29 @@ public sealed partial class Cum
         p.Floor = p.Stand = floor;
         p.From = from;
         p.Since = now;
-        p.Strand = -1;
+        p.Strand = strand;
         p.Next = -1;
         p.OnActor = 0;
         p.OnVertex = -1;
         p.OnAround = [];
         p.Streak = 1.1f + 0.5f * (float)random.NextDouble();
+        if (strand >= 0)
+        {
+            if (strandLast.TryGetValue(strand, out var ahead) && pieces[ahead].Strand == strand && pieces[ahead].Stage == 1) pieces[ahead].Next = index;
+            strandLast[strand] = index;
+            if (strandLast.Count > 256) strandLast.Clear();
+        }
         shotUntil = Math.Max(shotUntil, now + 12);
     }
+
+    private int strandsGiven = 1_000_000;
+    private double wideUntil, stepNow;
+
+    /// A strand of its own for <see cref="Throw"/>, clear of the ropes' numbers.
+    public int NewStrand() => ++strandsGiven;
+
+    /// The look a piece is drawn and kept with: its shooter's, or pee's.
+    private static CumStyle StyleOf(ICumWorld world, Piece p) => p.Pee ? CumStyle.Pee : world.StyleOf(p.From);
 
     /// A piece free for the next shot; none free, the one kept longest, else the one that's lain longest.
     private int FreePiece(ICumWorld world)
@@ -249,6 +272,7 @@ public sealed partial class Cum
     /// drawn. <paramref name="canvas"/> null steps without drawing (the console checks).
     public void Step(ICumWorld world, ICumCanvas? canvas, double now, float dt)
     {
+        stepNow = now;
         if (canvas != null) (blobsPer, tubesPer) = (canvas.BlobsPer, canvas.TubesPer);
         if (pieces.Length != blobsPer * 2)
         {
@@ -320,6 +344,7 @@ public sealed partial class Cum
             if (world.AimWay(d.From, tip, ref speedNow, out var aimedWay))
                 way = SafeNormal(aimedWay + (d.Aim + jitter * (0.1f + 0.3f * style.Spread)) * AimSpread, aimedWay);
             piece.Stage = 1;
+            piece.Pee = false;
             piece.At = tip;
             piece.Speed = way * speedNow;
             piece.Size = d.Size * thick * RopeThickness(d.Strand, style) * (0.6f + 0.4f * d.Strength);
@@ -427,6 +452,7 @@ public sealed partial class Cum
     private static void Free(Piece p)
     {
         p.Stage = 0;
+        p.Pee = false;
         p.Strand = -1;
         p.Next = -1;
         p.OnActor = 0;
