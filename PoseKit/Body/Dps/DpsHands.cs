@@ -832,8 +832,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     }
 
     /// Standing or knelt by PoseKit, in no emote or sitting pose: an animation's own arms are never taken over.
-    private static bool NoAnimation(nint actor) =>
-        ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)actor)->Mode == FFXIVClientStructs.FFXIV.Client.Game.Character.CharacterModes.Normal;
+    private bool NoAnimation(nint actor) => dps.NoAnimation(actor);
 
     /// S&amp;G leaves the arms hanging during oral (its hands are placed by mouse). Here, with no animation playing, whoever's
     /// mouth it is holds the shaft's base with the right hand, below the lips, and rests the other on a thigh; licking,

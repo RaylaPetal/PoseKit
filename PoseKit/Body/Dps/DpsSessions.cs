@@ -34,6 +34,8 @@ public sealed unsafe class DpsSessions : IDisposable
         public bool Anal;
         public bool BothHands;
         public bool Local;
+        /// It came with an animation (a library play here or on the partner's side): nobody is moved or knelt for it.
+        public bool FromPlay;
         public Phase Phase;
         public double Since;
         public PoseIdentifier? Pose;
@@ -118,7 +120,8 @@ public sealed unsafe class DpsSessions : IDisposable
                 Refuse("DPS isn't available for Lalafells.");
                 return;
             }
-            if (way == 1 && !HasShaftBones(me.Address) && Fingered(me.Address) != true)
+            // Not known yet (the body still being read): the hand waits, and the row says so.
+            if (way == 1 && !HasShaftBones(me.Address) && Fingered(me.Address) == false)
             {
                 Refuse("Your body has no shaft bones (it needs a body mod with them).");
                 return;
@@ -304,8 +307,9 @@ public sealed unsafe class DpsSessions : IDisposable
         return roleGives ?? Config.DpsRowTop;
     }
 
-    private void Start(IPlayerCharacter me, IPlayerCharacter other, Spot spot, bool iGive, bool anal, bool local, bool announce, bool fromRow)
+    private void Start(IPlayerCharacter me, IPlayerCharacter other, Spot spot, bool iGive, bool anal, bool local, bool announce, bool fromRow, bool fromPlay = false)
     {
+        fromPlay |= announce && !fromRow;
         var by = fromRow ? "you" : announce ? "the animation you played" : "your partner";
         if (Lalafells.Is(me) || Lalafells.Is(other))
         {
@@ -320,6 +324,7 @@ public sealed unsafe class DpsSessions : IDisposable
             // S&G's row: the same one again the other way switches it over, the same way stops it; the other hand on the
             // same shaft joins in, and a hand of two pressed again lets go, the other going on.
             var same = old.Spot == spot || (old.BothHands && isHand);
+            old.FromPlay |= fromPlay;
             if (same && old.Anal != anal)
             {
                 old.Anal = anal;
@@ -382,14 +387,15 @@ public sealed unsafe class DpsSessions : IDisposable
             Since = Now,
             PoseSince = Now,
             StartedBy = by,
+            FromPlay = fromPlay,
         };
         if (announce) SendStart(session);
         Plugin.ChatGui.Print($"[PoseKit] DPS with {NameOf(other)}: {Describe(spot, iGive, anal, giver)}.");
     }
 
-    /// <c>start &lt;spot&gt; &lt;t|b&gt; &lt;anal 0|1&gt; &lt;both hands 0|1&gt;</c>: older builds read the first two only.
+    /// <c>start &lt;spot&gt; &lt;t|b&gt; &lt;anal 0|1&gt; &lt;both hands 0|1&gt; &lt;with an animation 0|1&gt;</c>: older builds read the first two only.
     private void SendStart(Session s) =>
-        sync.SendEvent("start", ((int)s.Spot).ToString(), s.IGive ? "t" : "b", s.Anal ? "1" : "0", s.BothHands ? "1" : "0");
+        sync.SendEvent("start", ((int)s.Spot).ToString(), s.IGive ? "t" : "b", s.Anal ? "1" : "0", s.BothHands ? "1" : "0", s.FromPlay ? "1" : "0");
 
     private static string PlaceOf(Spot spot) => spot switch
     {
@@ -419,6 +425,7 @@ public sealed unsafe class DpsSessions : IDisposable
         var theyGive = args[1] == "t";
         var anal = args.Length > 2 && args[2] == "1";
         var both = args.Length > 3 && args[3] == "1";
+        var withPlay = args.Length > 4 && args[4] == "1";
         if (!Config.DpsOn)
         {
             sync.SendEvent("end", "off");
@@ -438,9 +445,10 @@ public sealed unsafe class DpsSessions : IDisposable
             s.Spot = spot;
             s.Anal = anal && (spot == Spot.Mouth || (Fingering && BodySpots.IsHand(spot)));
             s.BothHands = TwoHands && both && BodySpots.IsHand(spot);
+            s.FromPlay |= withPlay;
             return;
         }
-        Start(me, other, spot, !theyGive, anal, local: false, announce: false, fromRow: false);
+        Start(me, other, spot, !theyGive, anal, local: false, announce: false, fromRow: false, fromPlay: withPlay);
         if (session is { } started && started.Partner == other.Address) started.BothHands = TwoHands && both && BodySpots.IsHand(spot);
     }
 
@@ -494,6 +502,7 @@ public sealed unsafe class DpsSessions : IDisposable
         if (partnerSentFor != 0) registry.SetSentMode(partnerSentFor, partner.Mode);
 
         lineUp.Update();
+        state.InPlay = session?.FromPlay == true || plugin.PoseTrigger.HoldsIdlePlay;
         SetSelfHands(me?.Address ?? 0);
         if (me == null)
         {
@@ -613,7 +622,28 @@ public sealed unsafe class DpsSessions : IDisposable
         var shared = Config.BridgeOffsetToSimpleHeels && plugin.SimpleHeelsBridge.IsLoaded;
         var moves = !shared || s.Local ||
                     string.CompareOrdinal(PartnerIdentity.FromCharacter(me).TellAddress, PartnerIdentity.FromCharacter(other).TellAddress) < 0;
-        if (s.Spot is not (Spot.Pussy or Spot.Anus) || !moves || s.Pose == null)
+        if (s.Spot is not (Spot.Pussy or Spot.Anus))
+        {
+            // PoseKit's own: with no animation playing, the one whose hand, mouth or breasts it is steps into place
+            // first (DpsPlace). Their side only; nobody else is moved.
+            state.InPlay = s.FromPlay || plugin.PoseTrigger.HoldsIdlePlay;
+            if (s.IGive || !Config.DpsPlace || s.Pose == null || BodyCrouch.Seated(me.Address) || !state.NoAnimation(me.Address))
+            {
+                Begin(s);
+                return;
+            }
+            var (spot, anal) = (s.Spot, s.Anal);
+            var noShaft = spot == Spot.Mouth ? OralLicks(giver) : BodySpots.IsHand(spot) && Fingered(giver) == true;
+            s.Phase = Phase.LiningUp;
+            lineUp.StartPlace(other.Address, spot, (mine, theirs) => DpsPlace.Measure(spot, anal, noShaft, mine, theirs), (ok, why) =>
+            {
+                if (session != s) return;
+                if (!ok) Plugin.Log.Debug($"[dps] not stepped into place: {why}");
+                Begin(s);
+            });
+            return;
+        }
+        if (!moves || s.Pose == null)
         {
             Begin(s);
             return;

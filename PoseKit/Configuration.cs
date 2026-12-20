@@ -133,7 +133,12 @@ public class Configuration : IPluginConfiguration
     /// S&amp;G's "Crouch and kneel to reach" (off there unless ticked; on here).
     /// A stroking hand's thumb end picked by where the arm comes from (PoseKit's own default; off: the hand's own "Thumb toward").
     public bool HandThumbAuto { get; set; } = true;
-    public bool HandsCrouch { get; set; } = true;
+    /// Kneeling for a hand DPS (PoseKit's own), as far down as the heights ask. A new name, so the first builds'
+    /// HandsCrouch doesn't carry over.
+    public bool HandsKneel { get; set; } = true;
+
+    /// With no animation playing, the one whose hand, mouth or breasts it is steps to a measured place first (DpsPlace).
+    public bool DpsPlace { get; set; } = true;
     /// S&amp;G's "Undo Customize+ on the grabbing arm".
     public bool ArmCancelChanges { get; set; } = true;
     public float ArmClearance { get; set; } = 1f;

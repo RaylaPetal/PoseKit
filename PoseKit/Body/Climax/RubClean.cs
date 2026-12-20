@@ -84,7 +84,7 @@ public sealed unsafe class RubClean
     /// In an emote or a sitting pose, or in a DPS: the pose isn't this feature's to change.
     private bool PoseTaken(nint actor)
     {
-        if (((Character*)actor)->Mode != CharacterModes.Normal) return true;
+        if (DpsState.Posed(actor)) return true;
         foreach (var link in state.Links)
             if (link.Giver == actor || link.Receiver == actor) return true;
         return false;

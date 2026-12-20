@@ -71,6 +71,25 @@ public sealed unsafe class DpsState
     /// Each stroking or fingering hand, every frame it's on them (render thread): for the sounds.
     public event Action<DpsHand>? HandMoved;
 
+    /// The DPS going on came with an animation (a library play on either side), or this player stands in a played idle:
+    /// set by <see cref="DpsSessions"/> every tick.
+    public bool InPlay { get; set; }
+
+    /// In an emote, a sitting pose or a one-shot emote's animation (which leaves the character in the normal mode; many
+    /// animation mods sit on those): the pose isn't ours to change.
+    public static bool Posed(nint actor)
+    {
+        if (actor == 0) return true;
+        var character = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)actor;
+        if (character->Mode != FFXIVClientStructs.FFXIV.Client.Game.Character.CharacterModes.Normal) return true;
+        // The standing idles are emote/poseNN; anything unknown counts as standing.
+        var key = global::PoseKit.Bones.AnimationReadiness.BaseTimelineKey(character);
+        return key.StartsWith("emote", StringComparison.OrdinalIgnoreCase) && !key.Contains("pose", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// Standing with nothing playing: the kneel, the step into place and the helping hands are only for this.
+    public bool NoAnimation(nint actor) => !InPlay && !Posed(actor);
+
     internal void NoteHand(in DpsHand hand) => HandMoved?.Invoke(hand);
 
     public void SetLinks(IReadOnlyList<DpsLink> links)

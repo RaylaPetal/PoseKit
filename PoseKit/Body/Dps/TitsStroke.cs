@@ -165,8 +165,7 @@ public sealed unsafe class TitsStroke : IBodyWriter
             crouchSince = now;
         }
         if (crouchDone) return;
-        if (!config.TitsCrouch || crouch.LevelOf(me) > 0.001f || BodyCrouch.Seated(me) || ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)me)->Mode
-            != FFXIVClientStructs.FFXIV.Client.Game.Character.CharacterModes.Normal || now - crouchSince > 4)
+        if (!config.TitsCrouch || crouch.LevelOf(me) > 0.001f || BodyCrouch.Seated(me) || !dps.NoAnimation(me) || now - crouchSince > 4)
         {
             crouchDone = true;
             return;

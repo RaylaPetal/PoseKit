@@ -180,6 +180,15 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   `DpsHands`, `Oral`, `TitsStroke`, `DpsBend` (+ pure `DpsMath`). `DpsState` carries the links and the
   `DepthChanged`/`Thrust` events; `DpsSessions.Started/Ended` too. The giver is whose genitals it is, also when licked:
   `DpsLink.Licks`/`Rim` bend no shaft. `DpsRestart` restarts both animations at the start and 0.5 s after a redraw.
+- `DpsPlace` (PoseKit's own; S&G leaves the player where they stand): with no animation playing (`Mode` Normal, not seated),
+  the one whose hand, mouth or breasts it is steps to a measured spot in front of the shaft or hips, facing it, before the
+  DPS begins. `DpsLineUp.StartPlace` moves them with its own turn-then-move passes on the line-up layer, holding no
+  animation; `PoseTrigger.HoldStanding` keeps the offset while standing with no pose, until the character walks. Setting
+  `DpsPlace`. "No animation" is `DpsState.NoAnimation`: normal mode, no one-shot emote's timeline (`Posed`; many mods sit on
+  those and on standing idles), and not `InPlay` (the DPS came with a library play, sent as the start event's fifth
+  argument, or the player stands in a played idle, `PoseTrigger.HoldsIdlePlay`). The kneel, the titjob's crouch, the
+  helping hands and the cleaning leans all ask it; never test `Mode` alone. The hand's kneel (`DpsHands.KneelLevel`) is worked out from the shoulder's height over the grip: standing,
+  on the knees, or sat back.
 - Oral (dps-fidelity): `Oral` bobs or licks on S&G's kiss lean (`KissLean`, pure `KissLegs`/`OralMath`); `BodyCrouch` owns
   how far down each body is and the shared `Legs`, which stay knelt until the character walks. It has three writers:
   `BeforeHands`, itself, `AfterLeans`; keep their order in `Plugin`.
@@ -192,8 +201,8 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   MouthHoles slot (the hand put back on hips that moved). Each hand's `HandSet` travels as profile keys `hl hr`; `ArmSet`
   is this screen's own. Customize+'s turns on the reaching arm are undone as S&G does (`Body.LocalChange`,
   `CancelAfterUs`). For a hand DPS S&G uses the arm alone (no crouch, lean or turn: its HandsLegs is for mouse grabs and
-  must not be run here; it left a half crouch with a straight arm). PoseKit's own instead: this player kneels in front
-  first (`DpsHands.Tick`, crouch level 0.41, setting `HandsCrouch`, only with no animation). A stroking hand's thumb end is picked by S&G's own rule for hands that take hold by themselves
+  must not be run here; it left a half crouch with a straight arm). Kneeling first is PoseKit's own (`DpsHands.Tick`, `HandsKneel`, on by default), as far
+  down as `KneelLevel` works out, after `DpsPlace` has put the player at arm's length. A stroking hand's thumb end is picked by S&G's own rule for hands that take hold by themselves
   (`HandThumbAuto`, key `ta`, on by default; S&G's hand DPS always uses the owner's pick, tip by default, which bends the
   wrist back from in front). A hand on its own body never lets go (`LetGoOrRetake`). `DpsHands.Why` says in the DPS row
   why an asked-for hand isn't on. Helping hands that rest

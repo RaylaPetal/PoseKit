@@ -50,6 +50,10 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
     /// True while an idle play's offset is held.
     public bool HoldsIdle => idleHold != null;
 
+    /// The held idle is one a play put the character on (an animation mod on a standing idle), not just a kept offset.
+    public bool HoldsIdlePlay => idleHold != null && idleFromPlay;
+    private bool idleFromPlay;
+
     /// Null unless the applied offset is partner-anchored.
     private PartnerTracking? partnerTracking;
 
@@ -451,6 +455,7 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
             idleCycle = null;
             ApplyOffset(ResolveOffset(cycle.Offset, cycle.Anchor, cycle.Silent));
             idleHold = (cycle.Pose.CPoseState, localPlayer!.Position);
+            idleFromPlay = true;
             return;
         }
 
@@ -470,6 +475,16 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
     {
         idleCycle = null;
         Plugin.ChatGui.PrintError($"[PoseKit] {message}");
+    }
+
+    /// Standing with no pose: whatever offset is applied next is held as an idle play's is (a DPS line-up or placement
+    /// with no animation), until the character walks or changes idle. Nothing when in a pose, or held already.
+    public void HoldStanding(IPlayerCharacter localPlayer)
+    {
+        if (idleHold != null || PoseIdentifier.FromCharacter(localPlayer) != null) return;
+        if (PoseIdentifier.StandingIdle((Character*)localPlayer.Address) is not { } idle) return;
+        idleHold = (idle.CPoseState, localPlayer.Position);
+        idleFromPlay = false;
     }
 
     /// Ends the hold once the character walks, changes idle or leaves standing; the plugin then clears the
