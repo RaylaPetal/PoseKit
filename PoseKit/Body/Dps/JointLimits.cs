@@ -59,6 +59,17 @@ public static class JointLimits
         return float.IsFinite(over) ? over : 0f;
     }
 
+    /// How near and far a wrist may be from its shoulder, for an arm of these two lengths (pose units). False for an arm
+    /// read wrong: a skeleton mid-redraw reads bones kilometres long (S&amp;G's ArmRange).
+    public static bool ArmRange(float upper, float fore, float reachShare, out float near, out float far)
+    {
+        far = (upper + fore) * reachShare;
+        near = 0f;
+        if (!float.IsFinite(upper) || !float.IsFinite(fore) || upper < 0.02f || fore < 0.02f || upper > 2f || fore > 2f) return false;
+        near = MathF.Min(ElbowNearest(upper, fore), far);
+        return true;
+    }
+
     /// The nearest a wrist may come to its shoulder: the elbow folded no further than the game's own arms ever fold it
     /// (138 degrees) and a little (S&amp;G's ElbowNearest).
     public static float ElbowNearest(float upper, float fore)

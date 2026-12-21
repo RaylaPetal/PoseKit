@@ -207,7 +207,9 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   wrist back from in front). A hand on its own body never lets go (`LetGoOrRetake`). `DpsHands.Why` says in the DPS row
   why an asked-for hand isn't on. Helping hands that rest
   (kinds 2 to 4: thigh, waist, a wiped spot) are an open palm laid on the surface (`rest` in `PoseHand`, `RestFingers`),
-  never the shaft grip. Strings and ropes move with their owner and are leashed (`Fluids.Strings.cs` `Carry`/`Leash`),
+  never the shaft grip, and on S&G's plain arm (`DpsHands.Plain.cs`: the animation's elbow, the example poses, the
+  palm-friendly turn, the wrist's limits), never the natural arm, which is for the grip and fingering only: on a resting
+  hand it lifted and twisted the elbow. Strings and ropes move with their owner and are leashed (`Fluids.Strings.cs` `Carry`/`Leash`),
   with a last guard in `StandIn.Tube`; a stretched one draws as lines across the screen. PoseKit's own: in a mouth DPS with no animation (`Mode` Normal), its `Help` writer (second in the
   MouthHoles slot, after the kneel and lean) holds the shaft's base and rests the other hand on a thigh (`OralHands`). It notes `ShaftTouches`, `DpsState.NoteHand` and `BodyReactions.FingerNote`. `TitsStroke` is S&G's
   titjob (build-up before coming via `ClimaxService.ComeLater`, skin-read cleavage, crouch to the shaft; profile key `tj`).

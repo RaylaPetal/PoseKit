@@ -94,6 +94,9 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         public float? ArmGoal, NaturalRoll;
         public int ArmWay;
         public Vector3? NaturalAngles;
+        // A resting hand's plain arm: the forearm's roll last frame, so it stays on its side of a half turn.
+        public float Roll;
+        public bool HasRoll;
         public readonly float[] CurlGoal = [float.NaN, float.NaN, float.NaN, float.NaN, float.NaN];
         public readonly float[] Curl = new float[5];
 
@@ -592,13 +595,19 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         // Steady elbows: the elbow's way kept against the upper body, so it goes with a lean but not with an arm swing.
         var chestTurn = Quaternion.Identity;
         var chestBone = body.Index("j_sebo_c");
-        if (arm.SteadyElbows && chestBone >= 0 && body.Read(chestBone, out _, out var chestNow) && Bones.ReferenceModelTurn(body.Pose, chestBone, out var chestRest))
+        // A hand on its own body: always steady, its elbow where it was, turned with the chest. Taken from the animation's
+        // elbow each frame it swayed with the idle's breathing, the hand not moving at all.
+        var own = hold.Giver == body.Actor;
+        var steadyOn = arm.SteadyElbows || own;
+        if (steadyOn && chestBone >= 0 && body.Read(chestBone, out _, out var chestNow) && Bones.ReferenceModelTurn(body.Pose, chestBone, out var chestRest))
             chestTurn = Quaternion.Normalize(chestNow * Quaternion.Inverse(chestRest));
-        var lastPole = arm.SteadyElbows && hold.ChestPole != Vector3.Zero ? Vector3.Transform(hold.ChestPole, chestTurn) : hold.Pole;
+        var lastPole = steadyOn && hold.ChestPole != Vector3.Zero ? Vector3.Transform(hold.ChestPole, chestTurn) : hold.Pole;
+        var ownSteady = own && lastPole != Vector3.Zero;
 
-        // The natural arm: the hand's turn wanted, whatever the forearm does, and where the palm sits on the hand
-        // (fingering: the middle knuckle, not the palm).
-        var natural = NaturalArmRest(body, side, upper, fore, hand);
+        // The natural arm, for the grip and fingering: the hand's turn wanted, whatever the forearm does, and where the
+        // palm sits on the hand (fingering: the middle knuckle, not the palm). A hand laid on skin takes the plain arm
+        // (DpsHands.Plain.cs), as in S&G.
+        var natural = rest ? null : NaturalArmRest(body, side, upper, fore, hand);
         var handGoal = Quaternion.Identity;
         var palmOnHand = Vector3.Zero;
         if (natural != null)
@@ -611,7 +620,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             }
             else natural = null;
         }
-        if (natural == null)
+        if (natural == null && !rest)
         {
             // Not an arm's bones on this skeleton: left as animated.
             hold.HasWantedHand = false;
@@ -626,6 +635,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             hold.ArmWay = 0;
             hold.NaturalAngles = null;
             hold.GripTopRoom = GripTopStart;
+            hold.HasRoll = false;
         }
         float distance = 0, reach = 0;
         // A few rounds: the arm bent so the palm (not the wrist) lands on the spot, with the hand posed as it'll end up.
@@ -636,27 +646,68 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             body.Read(hand, out var wrist, out _);
             var palmNow = round > 0
                 ? fingering && body.Read($"j_naka_a_{s}", out var knuckleNow, out _) ? knuckleNow : PalmCentre(body, side, wrist)
-                : wrist + Vector3.Transform(palmOnHand, handGoal);
+                : natural != null ? wrist + Vector3.Transform(palmOnHand, handGoal) : wrist;
             var wristTarget = palmTarget - (palmNow - wrist);
             float upperLength = Vector3.Distance(shoulder, elbow), foreLength = Vector3.Distance(elbow, wrist);
             var toTarget = wristTarget - shoulder;
             distance = toTarget.Length();
             reach = upperLength + foreLength;
             var dir = Bones.SafeNormal(toTarget, -Vector3.UnitY);
-            var d = Math.Clamp(distance, JointLimits.ElbowNearest(upperLength, foreLength), reach * 0.999f);
-            // The elbow on the side it bends now, a bit lower.
-            var pole = elbow - shoulder;
-            pole -= dir * Vector3.Dot(pole, dir);
-            pole -= bodyUp * arm.ElbowDrop * MathF.Max(pole.Length(), 0.05f);
-            pole -= dir * Vector3.Dot(pole, dir);
-            pole = Bones.SafeNormal(pole, Bones.SafeNormal(Vector3.Cross(dir, Vector3.UnitX), -bodyUp));
-            // The grip and fingering: the elbow out to the side, a bit down and back, steady (not wherever the animation had it).
+            // An arm read wrong (mid-redraw): left as the game has it.
+            if (!JointLimits.ArmRange(upperLength, foreLength, 0.999f, out var armNear, out var armFar)) break;
+            var d = Math.Clamp(distance, armNear, armFar);
+            // The elbow on the side it bends now, a bit lower (on its own body: where it was).
+            Vector3 pole;
+            if (ownSteady) pole = Bones.SafeNormal(lastPole - dir * Vector3.Dot(lastPole, dir), Bones.SafeNormal(Vector3.Cross(dir, Vector3.UnitX), -bodyUp));
+            else
+            {
+                pole = elbow - shoulder;
+                pole -= dir * Vector3.Dot(pole, dir);
+                pole -= bodyUp * arm.ElbowDrop * MathF.Max(pole.Length(), 0.05f);
+                pole -= dir * Vector3.Dot(pole, dir);
+                pole = Bones.SafeNormal(pole, Bones.SafeNormal(Vector3.Cross(dir, Vector3.UnitX), -bodyUp));
+            }
+            // A hand laid on someone else, or across oneself to the other side: the elbow out round the body as the
+            // example poses have it, by how near an example the reach is.
+            var byExamples = rest && (!own || (side == 0 ? wristTarget.X < -0.02f : wristTarget.X > 0.02f));
+            if (round == 0 && byExamples)
+            {
+                var examplePole = ArmExamplePole(wristTarget - shoulder, side, own, out var sure);
+                if (sure > 0 && examplePole != Vector3.Zero)
+                    pole = Bones.SafeNormal(Vector3.Lerp(pole, Bones.SafeNormal(examplePole - dir * Vector3.Dot(examplePole, dir), pole), sure), pole);
+            }
             var outSide = side == 0 ? Vector3.UnitX : -Vector3.UnitX;
-            var steady = Vector3.Transform(outSide * arm.ElbowOut - Vector3.UnitY * arm.ElbowDown - Vector3.UnitZ * arm.ElbowBack, chestTurn);
-            pole = Bones.SafeNormal(steady - dir * Vector3.Dot(steady, dir), pole);
-            if (arm.ElbowTurn != 0) pole = Vector3.Transform(pole, Quaternion.CreateFromAxisAngle(dir, arm.ElbowTurn * MathF.PI / 180 * (side == 0 ? 1 : -1)));
-            if (round == 0 && torsoOn)
-                pole = skin.ClearPole(shoulder, shoulder + dir * d, upperLength, foreLength, dir, d, pole, lastPole, arm.ArmClearance, wide: true);
+            if (!rest)
+            {
+                // The grip and fingering: the elbow out to the side, a bit down and back, steady (not wherever the animation had it).
+                var steady = Vector3.Transform(outSide * arm.ElbowOut - Vector3.UnitY * arm.ElbowDown - Vector3.UnitZ * arm.ElbowBack, chestTurn);
+                pole = Bones.SafeNormal(steady - dir * Vector3.Dot(steady, dir), pole);
+                if (arm.ElbowTurn != 0) pole = Vector3.Transform(pole, Quaternion.CreateFromAxisAngle(dir, arm.ElbowTurn * MathF.PI / 180 * (side == 0 ? 1 : -1)));
+                // Round the body, not through it; round someone held, up to a quarter turn.
+                if (round == 0 && torsoOn)
+                    pole = skin.ClearPole(shoulder, shoulder + dir * d, upperLength, foreLength, dir, d, pole, lastPole, arm.ArmClearance, wide: !own);
+            }
+            else if (round == 0)
+            {
+                // Its own back, the hand round behind the waist: the elbow out and back, more the further behind.
+                if (own)
+                {
+                    var inChest = Vector3.Transform(wristTarget - shoulder, Quaternion.Inverse(chestTurn));
+                    var behind = Bones.SmoothStep(Math.Clamp((-inChest.Z - 0.03f) / 0.12f, 0f, 1f));
+                    if (behind > 0f)
+                    {
+                        var rear = Vector3.Transform(outSide * 0.75f - Vector3.UnitZ * 1f - Vector3.UnitY * 0.15f, chestTurn);
+                        rear = Bones.SafeNormal(rear - dir * Vector3.Dot(rear, dir), pole);
+                        pole = Bones.SafeNormal(Vector3.Lerp(pole, rear, behind * 0.85f), pole);
+                    }
+                }
+                // The palm has to face the skin: the elbow goes where the forearm can lie along the palm, as little
+                // moved as will do, or the wrist would have to bend right back and the hand stop short, turned wrong.
+                pole = PalmFriendlyPole(shoulder, dir, d, upperLength, foreLength, wristTarget, palmFace, pole);
+                // Out of both bodies: an arm round someone, not through them, and across oneself over the chest.
+                if (torsoOn && byExamples)
+                    pole = skin.ClearPole(shoulder, shoulder + dir * d, upperLength, foreLength, dir, d, pole, lastPole, arm.ArmClearance, wide: true);
+            }
             // Eased between frames, so the elbow never flips over.
             if (round == 0)
             {
@@ -666,10 +717,17 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             }
             else pole = hold.Pole;
             pole = Bones.SafeNormal(pole - dir * Vector3.Dot(pole, dir), pole);
-            // The elbow swung round from there, so the wrist can take the hand's turn (searched once a frame).
-            if (round == 0) PickArmSwing(body, side, natural, dir, d, upperLength, foreLength, pole, handGoal, hold, dt);
-            pole = NaturalArm.Swung(pole, dir, hold.ArmSwing);
-            if (!PoseNaturalArm(body, side, natural, dir, d, upperLength, foreLength, pole, handGoal, hold, round == 2, dt)) break;
+            if (natural != null)
+            {
+                // The elbow swung round from there, so the wrist can take the hand's turn (searched once a frame).
+                if (round == 0) PickArmSwing(body, side, natural, dir, d, upperLength, foreLength, pole, handGoal, hold, dt);
+                pole = NaturalArm.Swung(pole, dir, hold.ArmSwing);
+                if (!PoseNaturalArm(body, side, natural, dir, d, upperLength, foreLength, pole, handGoal, hold, round == 2, dt)) break;
+                continue;
+            }
+            var cos = Math.Clamp((upperLength * upperLength + d * d - foreLength * foreLength) / (2 * upperLength * d), -1, 1);
+            var newElbow = shoulder + dir * upperLength * cos + pole * upperLength * MathF.Sqrt(1 - cos * cos);
+            if (!PosePlainArm(body, side, upper, fore, hand, shoulder, elbow, newElbow, shoulder + dir * d, fingerWay, palmFace, hold, round == 2)) break;
         }
         hold.Reach = reach * body.Size;
         hold.Distance = distance * body.Size;
