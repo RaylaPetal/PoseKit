@@ -78,6 +78,9 @@ public sealed unsafe class StandIn
     internal string Status = "wanted";
     internal string LoadedFiles = "";
     internal bool FilesLogged;
+    /// The model file this one was made to wear (its shape's, as written when it was made).
+    internal string ModelFile = "";
+    internal int ModelTries;
 
     private nint skeletonSeen;
     private readonly int[] bone = new int[StandIns.BoneNames.Length];
@@ -740,6 +743,7 @@ public sealed unsafe class StandIns : IBoneWriter, IDisposable
                 return false;
             }
             var paths = new Dictionary<string, string>();
+            s.ModelFile = Path.GetFileName(modelPaths[s.Shape.Name]);
             foreach (var p in TopPaths) paths[p] = modelPaths[s.Shape.Name];
             foreach (var p in EmptyPaths) paths[p] = emptyPath!;
             if (s.Colour is { } colour)
@@ -803,7 +807,7 @@ public sealed unsafe class StandIns : IBoneWriter, IDisposable
         var at = go->Position;
         go->SetPosition(at.X, at.Y, at.Z);
         territory = Plugin.ClientState.TerritoryType;
-        (s.Stage, s.LookTries, s.FilesLogged) = (0, 0, false);
+        (s.Stage, s.LookTries, s.FilesLogged, s.ModelTries) = (0, 0, false, 0);
         s.Status = $"made (object {go->ObjectIndex})";
         Plugin.Log.Information($"[body] stand-in {s.Key} made: object {go->ObjectIndex}, client index {s.Index}");
         return true;
@@ -840,6 +844,10 @@ public sealed unsafe class StandIns : IBoneWriter, IDisposable
                 s.Stage = 1;
                 return;
             case 1:
+                // One at a time: two drawn in the same moment have been given the same model by the game (seen with
+                // milk and its extra drops), and a model on the wrong stand-in has ropes nothing folds away.
+                if (drawing != null && drawing != s && !drawing.Drawn && drawing.Index != ushort.MaxValue && Environment.TickCount64 - drawing.DrawnAt < 3000) return;
+                drawing = s;
                 NotThePlayers(go->ObjectIndex);
                 // The look again just before drawing: the game puts the copied one back in between (S&G).
                 SetLook(character);
@@ -870,6 +878,28 @@ public sealed unsafe class StandIns : IBoneWriter, IDisposable
         }
         if (!s.Drawn)
         {
+            // Its own shape's model, or it isn't drawn with: another shape's would leave bones nobody writes where the
+            // model was built, drawn as lines across the screen. Still loading: waited for.
+            var worn = WornModel((CharacterBase*)draw);
+            if (worn == null)
+            {
+                draw->IsVisible = false;
+                if (Environment.TickCount64 - s.DrawnAt < 5000) return;
+            }
+            else if (s.ModelFile.Length > 0 && !worn.Contains(s.ModelFile, StringComparison.OrdinalIgnoreCase))
+            {
+                draw->IsVisible = false;
+                Plugin.Log.Warning($"[body] stand-in {s.Key} was given the wrong model ({worn}, not {s.ModelFile}); drawn again");
+                go->DisableDraw();
+                if (++s.ModelTries > 4)
+                {
+                    Remove(s, "wrong model");
+                    failedUntil = Environment.TickCount64 + 3_000;
+                    return;
+                }
+                s.Stage = 1;
+                return;
+            }
             // Not shown until a writer begins it: where it was made is the player's own spot.
             draw->IsVisible = false;
             s.Drawn = true;
@@ -945,6 +975,22 @@ public sealed unsafe class StandIns : IBoneWriter, IDisposable
         if (which == Guid.Empty) return;
         try { deleteCollection.Invoke(which); }
         catch (Exception ex) { Plugin.Log.Warning($"[body] a stand-in collection couldn't be deleted: {ex.Message}"); }
+    }
+
+    private StandIn? drawing;
+
+    /// The generated model a stand-in is wearing (its file's name as the game has it); null while none is loaded.
+    private string? WornModel(CharacterBase* characterBase)
+    {
+        var ours = Path.GetFileName(folder.TrimEnd('/', '\\'));
+        for (var i = 0; i < characterBase->SlotCount && characterBase->Models != null; i++)
+        {
+            var model = characterBase->Models[i];
+            if (model == null || model->ModelResourceHandle == null) continue;
+            var name = model->ModelResourceHandle->ResourceHandle.FileName.ToString();
+            if (name.Contains(ours, StringComparison.OrdinalIgnoreCase) && !name.EndsWith("empty.mdl", StringComparison.OrdinalIgnoreCase)) return name;
+        }
+        return null;
     }
 
     private static string DrawnFiles(CharacterBase* characterBase)

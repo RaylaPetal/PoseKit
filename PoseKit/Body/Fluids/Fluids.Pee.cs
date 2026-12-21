@@ -143,7 +143,7 @@ public sealed unsafe partial class Fluids
                     fast = aimSpeed * (0.45f + 0.55f * flow);
                 }
                 way = Bones.SafeNormal(way + Scatter() * 0.03f, way);
-                stage.Cum.Throw(stage, run.Who, at, way * fast, (0.42f + 0.12f * Next()) * (0.7f + 0.3f * flow), floor, now, pee: true, strand: run.Strand);
+                stage.Cum.Throw(stage, run.Who, at, way * fast, (0.6f + 0.15f * Next()) * (0.7f + 0.3f * flow), floor, now, pee: true, strand: run.Strand);
             }
         }
         return pees.Count > 0;

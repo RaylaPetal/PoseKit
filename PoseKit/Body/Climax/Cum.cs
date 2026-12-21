@@ -51,6 +51,8 @@ public sealed partial class Cum
         public nint From;
         /// Pee, not cum (PoseKit's own): its own look, and it washes off what it lands on.
         public bool Pee;
+        /// Where it was thrown from.
+        public Vector3 Start;
     }
 
     public sealed class Climax
@@ -213,6 +215,7 @@ public sealed partial class Cum
         var index = FreePiece(world);
         var p = pieces[index];
         p.Pee = pee;
+        p.Start = at;
         p.Stage = 1;
         p.At = at;
         p.Speed = speed;
@@ -381,6 +384,9 @@ public sealed partial class Cum
                     foreach (var target in targets)
                     {
                         if (target == p.From && ShooterTip(world, target, out var ownTip, out _) && Vector3.Distance(p.At, ownTip) < 0.035f) continue;
+                        // Pee starts at the skin itself (a pussy has no tip to be clear of): its owner's body can't catch
+                        // it until it's well out, or every drop would stick where it came from.
+                        if (target == p.From && p.Pee && Vector3.Distance(p.At, p.Start) < 0.14f) continue;
                         if (!world.HitSkin(target, was, p.At, 0.012f + 0.004f * p.Size, out var vertex, out var hitAt, out var hitNormal)) continue;
                         p.Stage = 4;
                         p.Since = now;
