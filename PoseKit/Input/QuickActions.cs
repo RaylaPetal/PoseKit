@@ -37,6 +37,8 @@ public sealed class QuickActions(Plugin plugin)
         new("CleanUp", "Clean up cum", () => plugin.Climax.CleanUp()),
         new("PushOut", "Push out", () => plugin.Fluids.PushOut()),
         new("ShootMilk", "Shoot milk", () => plugin.Fluids.ShootMilk()),
+        new("Milking", "Milking (yourself)", plugin.Milking.ToggleSelf),
+        new("MilkPartner", "Milk your partner", plugin.Milking.TogglePartner),
         new("Pee", "Pee", () => plugin.Fluids.Pee()),
         new("AimedPee", "Aimed pee", () => plugin.ClimaxBar.BeginPeeAim()),
     ];

@@ -255,6 +255,11 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   `Fluids.Smear` then `WipeOff`; one event `rb <spot> <normal>`, both screens run the same timeline.
 - `MouthCum` (own): a shaft that came in a mouth leaves cum on the lips (`Fluids.Mouth.cs`) and the bar offers Swallow
   and Spit (events `sw`, `sp`); last writer in the Climax slot.
+- `Milking` (own): the bar's "Milk yourself" and "Milk your partner", toggles. Milk is squeezed out on and on
+  (`Fluids.MilkWhile`, a new run of squeezes as each ends) with hands on the breasts in the same beat (`FluidMath.MilkStrength`):
+  one's own are the titjob's arms (`TitsStroke.MilkPose`), the partner's two helping hands of kind 4 put on the breasts
+  (`DpsHands.MilkHelp`). With an animation or a hand or breast DPS on, the arms stay and only the milk comes. A writer
+  in OralTits after `TitsStroke`. Events `ms 0|1`, `mo 0|1`.
 - Pee (own; `Fluids.Pee.cs`): the bar's Pee and Aimed pee (setting `PeeOn`), a 6 s stream out of the tip, or the pussy as
   squirt has it. It is the cum's own pieces thrown with `Cum.Throw(pee: true, strand)` in `CumStyle.Pee`'s look, so it
   flies, lands and is kept and cleaned as cum is; where it lands it replaces what was there (`WashNear`, `WashFloor`).

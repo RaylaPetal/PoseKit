@@ -117,6 +117,7 @@ public sealed class Plugin : IDalamudPlugin
     public Body.Climax.RubClean RubClean { get; init; }
     public Body.Climax.MouthCum MouthCum { get; init; }
     public Body.Dps.TitsStroke TitsStroke { get; init; }
+    public Body.Climax.Milking Milking { get; init; }
     /// The hands on shafts each frame, from the hands writer to the soft penis (Body/Dps/ShaftTouches.cs).
     public Body.Dps.ShaftTouches ShaftTouches { get; } = new();
     /// The hands' and torsos' skin for the DPS hands (Body/Dps/HandSkin.cs).
@@ -284,6 +285,9 @@ public sealed class Plugin : IDalamudPlugin
         BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch);
         TitsStroke = new Body.Dps.TitsStroke(Configuration, DpsState, BodyCrouch, BodyRegistry, actor => Dps.WhoseOf(actor), BodySync);
         BodyPipeline.Register(Body.BodySlot.OralTits, TitsStroke);
+        Milking = new Body.Climax.Milking(DpsState, Dps, TitsStroke, () => Fluids!, BodySync);
+        BodyPipeline.Register(Body.BodySlot.OralTits, Milking);
+        DpsHands.MilkHelp = k => Milking.Helping(k);
         BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch.AfterLeans);
         BodyPipeline.Register(Body.BodySlot.Bend, new Body.Dps.DpsBend(DpsState, BodyRegistry, actor => Dps.KnotOf(actor), HoleFit));
         Reactions = new Body.Reactions.BodyReactions(Configuration, DpsState, () => Dps.PartnerActor, BodySync, BodyPipeline);
@@ -556,6 +560,7 @@ public sealed class Plugin : IDalamudPlugin
         Climax.Tick();
         LickClean.Tick(BodyPipeline);
         RubClean.Tick(BodyPipeline);
+        Milking.Tick(BodyPipeline);
         MouthCum.Tick(BodyPipeline);
         BodyClimax.Tick(BodyPipeline);
         CumEyes.Tick(BodyPipeline);

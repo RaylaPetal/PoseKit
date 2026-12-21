@@ -444,6 +444,10 @@ public sealed unsafe class TitsStroke : IBodyWriter
         }
     }
 
+    /// Milking (<see cref="Climax.Milking"/>): the same arms and hands on this body's own breasts, with no shaft between
+    /// them; <paramref name="squeeze"/> presses them together.
+    internal void MilkPose(Body body, float w, float squeeze) => Arms(body, w, new Run { Hold = squeeze }, false);
+
     /// The palm's middle (model): between the wrist and the middle finger's knuckle.
     internal static bool Palm(Body body, int side, out Vector3 palm)
     {

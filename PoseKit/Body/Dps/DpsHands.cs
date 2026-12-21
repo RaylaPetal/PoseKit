@@ -46,6 +46,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         // A wiping hand (Help 4): the spot on the giver (their model space), the way the skin faces, how far round the rub is.
         public Vector3 SpotLocal, SpotNormal;
         public float Rub;
+        /// How wide the hand on a spot goes round it (m, by their size): a rub's circle, next to nothing when it only presses.
+        public float RubWide = 0.03f;
         public int Thigh = -1;
         // A resting hand: which side of what it lies on the palm is on (the giver's model space), kept so it never swings round.
         public Vector3 RestRadial;
@@ -804,6 +806,10 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     /// Wiping cum off someone (RubClean): who, on whom, where and how far round; null when none.
     public Func<(nint Wiper, nint On, Vector3 Local, Vector3 Normal, float Phase)?>? WipeHelp { get; set; }
 
+    /// Milking someone (<see cref="Climax.Milking"/>): whose hands on whose breasts and how hard they squeeze now; asked
+    /// for each of the two that can be going (0, 1).
+    public Func<int, (nint By, nint On, float Squeeze, float Weight)?>? MilkHelp { get; set; }
+
     private sealed class HelpWriter(DpsHands hands) : IBodyWriter
     {
         public void Write(BodyFrame frame)
@@ -872,7 +878,31 @@ public sealed unsafe partial class DpsHands : IBodyWriter
                 var spot = wiper.ToModel(wiped.ToWorld(wipe.Local));
                 side = wiper.Read("j_ude_a_l", out var l, out _) && wiper.Read("j_ude_a_r", out var r, out _) && Vector3.Distance(r, spot) < Vector3.Distance(l, spot) ? 1 : 0;
             }
-            if (Take(wipe.Wiper, wiped, side, 4) is { } hold) (hold.SpotLocal, hold.SpotNormal, hold.Rub) = (wipe.Local, wipe.Normal, wipe.Phase);
+            if (Take(wipe.Wiper, wiped, side, 4) is { } hold) (hold.SpotLocal, hold.SpotNormal, hold.Rub, hold.RubWide) = (wipe.Local, wipe.Normal, wipe.Phase, 0.03f);
+        }
+        // Milking someone (Milking): a hand on each breast, the one on its own side as the two stand to each other,
+        // pressing in with each squeeze.
+        for (var k = 0; k < 2; k++)
+        {
+            if (MilkHelp?.Invoke(k) is not { } milk || milk.By == milk.On || !DpsState.Alive(milk.By) || !DpsState.Alive(milk.On)) continue;
+            if (frame.BodyOf(milk.On) is not { } milked || frame.BodyOf(milk.By) is not { } milker) continue;
+            if (!BodySpots.Breasts(milked, out var breastL, out var breastR, out var breastSize)) continue;
+            if (!milker.Read("j_ude_a_l", out var armL, out _) || !milker.Read("j_ude_a_r", out var armR, out _)) continue;
+            Vector3 wl = milked.ToWorld(breastL), wr = milked.ToWorld(breastR), sl = milker.ToWorld(armL), sr = milker.ToWorld(armR);
+            var crossed = Vector3.Distance(sl, wr) + Vector3.Distance(sr, wl) < Vector3.Distance(sl, wl) + Vector3.Distance(sr, wr);
+            var between = (breastL + breastR) * 0.5f;
+            for (var side = 0; side < 2; side++)
+            {
+                if (Take(milk.By, milked, side, 4) is not { } hold) continue;
+                var centre = (side == 0) != crossed ? breastL : breastR;
+                // On the front of it, a little to its outside and from under: out of that way, and in with the squeeze.
+                var outward = Bones.SafeNormal(centre - between, Vector3.UnitX);
+                var normal = Bones.SafeNormal(Vector3.UnitZ * 0.75f + outward * 0.45f - Vector3.UnitY * 0.3f, Vector3.UnitZ);
+                hold.SpotLocal = centre + normal * (breastSize * (0.5f - 0.12f * milk.Squeeze));
+                hold.SpotNormal = normal;
+                hold.Rub = 0f;
+                hold.RubWide = 0f;
+            }
         }
 
         // A helping hand taken or kept; null while a hand DPS has that hand, or the old way is still being let go of.
@@ -923,7 +953,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             var across = Bones.SafeNormal(Vector3.Cross(facing, Vector3.UnitY), Vector3.UnitX);
             var along = Vector3.Cross(across, facing);
             hold.ShaftScale = giver.Size;
-            var round = (across * MathF.Cos(hold.Rub) + along * MathF.Sin(hold.Rub)) * 0.03f * giver.Size;
+            var round = (across * MathF.Cos(hold.Rub) + along * MathF.Sin(hold.Rub)) * hold.RubWide * giver.Size;
             at = giver.ToWorld(hold.SpotLocal) + round - facing * ThighRadius * giver.Size;
             dir = across;
             return true;

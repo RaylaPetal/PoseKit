@@ -150,6 +150,8 @@ public sealed unsafe partial class Fluids
             p.MilkAt = -1;
             p.Milk.Begin(now);
         }
+        // Milked: a new run of squeezes as the last ends (a run is a whole number of them, so the beat goes on unbroken).
+        if (p.Milking && !p.Milk.Flowing(now)) p.Milk.Begin(now);
         var set = SetOf(who);
         var titjob = set.MilkDrips && Taking(who, Spot.Breasts);
         var inDps = set.MilkDripsDps && InOwnDps(who);

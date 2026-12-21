@@ -26,6 +26,8 @@ public sealed unsafe partial class Fluids : IStageGuest
         public readonly nint Actor = actor;
         public readonly Run Squirt = new(false), Milk = new(true);
         public double SquirtAt = -1, MilkAt = -1;
+        /// Being milked (Milking): squeezed on and on till it's told to stop.
+        public bool Milking;
         public double FingeredSince = -1, DpsSince = -1;
         public readonly double[] Used = new double[2];
         public readonly nint[] Giver = new nint[2];
@@ -139,6 +141,19 @@ public sealed unsafe partial class Fluids : IStageGuest
         sync.SendEvent("mk");
         return true;
     }
+
+    /// Milking: someone's milk squeezed out on and on (true), or let run out (false). Each screen is told for both.
+    public void MilkWhile(nint who, bool on) => asked.Enqueue(now =>
+    {
+        if (Of(who) is not { } p) return;
+        p.Milking = on;
+        if (on && !p.Milk.Flowing(now)) p.Milk.Begin(now);
+        else if (!on && p.Milk.Flowing(now))
+        {
+            p.Milk.Until = now;
+            p.Milk.DripUntil = now + FluidMath.MilkDripsFor;
+        }
+    });
 
     private void PartnerPushedOut(string[] args)
     {
@@ -413,6 +428,7 @@ public sealed unsafe partial class Fluids : IStageGuest
             p.Squirt.Stop();
             p.Milk.Stop();
             p.SquirtAt = p.MilkAt = p.TipDripAt = -1;
+            p.Milking = false;
         }
         StopDrips();
         stringSpot = -1;

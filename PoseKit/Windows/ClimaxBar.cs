@@ -118,6 +118,15 @@ public sealed class ClimaxBar(Plugin plugin)
             petals.Add(("Alone", FontAwesomeIcon.Tint, "", pussy ? "Squirt alone" : "Cum alone", "Only you, without the build-up.", !coming, () => climax.ComeAlone()));
         if (penis) petals.Add(("Aim", FontAwesomeIcon.Crosshairs, "", "Aimed cum", "Click where it's to go, then you come.", !coming, BeginAim));
         if (fluids.MilkOffered) petals.Add(("Milk", FontAwesomeIcon.Shower, "", "Shoot milk", "Milk from your breasts.", true, () => fluids.ShootMilk()));
+        if (fluids.MilkOffered)
+        {
+            var milking = plugin.Milking;
+            petals.Add(("Milking", FontAwesomeIcon.Hands, "", milking.SelfOn ? "Stop milking" : "Milk yourself",
+                milking.SelfOn ? "Take your hands off." : "Your hands on your breasts, squeezing the milk out till you press this again.", true, milking.ToggleSelf));
+            if (milking.PartnerOffered || milking.PartnerOn)
+                petals.Add(("MilkThem", FontAwesomeIcon.HandsHelping, "", milking.PartnerOn ? "Stop milking them" : "Milk your partner",
+                    milking.PartnerOn ? "Take your hands off them." : "Your hands on their breasts, squeezing their milk out till you press this again.", true, milking.TogglePartner));
+        }
         if (fluids.PeeOffered)
         {
             petals.Add(("Pee", FontAwesomeIcon.Faucet, "", "Pee", "It goes the way you point and stays where it lands.", !fluids.Peeing, () => fluids.Pee()));
