@@ -291,7 +291,7 @@ public sealed unsafe partial class DpsHands
     }
 
     /// A resting hand's fingers: nearly open, curled a little the way a grip curls them, the thumb as it lies.
-    private void RestFingers(Body body, int side)
+    private void RestFingers(Body body, int side, float cup = 0f)
     {
         if (!HandFrame(body, side, out var f, out var n, out var sAxis)) return;
         var s = BodyIk.SideName[side];
@@ -302,7 +302,7 @@ public sealed unsafe partial class DpsHands
             if (!body.Read(index, out var at, out _) || !body.Read($"{next}_{s}", out var nextAt, out _)) continue;
             var open = Bones.SafeNormal(nextAt - at, f);
             var gripped = Vector3.Normalize(f * way.X + n * way.Y + sAxis * way.Z * mirror);
-            Turn(body, index, at, Bones.FromTo(nextAt - at, Bones.SafeNormal(Vector3.Lerp(open, gripped, 0.22f), open)));
+            Turn(body, index, at, Bones.FromTo(nextAt - at, Bones.SafeNormal(Vector3.Lerp(open, gripped, MathF.Max(0.22f, cup)), open)));
         }
     }
 

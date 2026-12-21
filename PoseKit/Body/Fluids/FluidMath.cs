@@ -29,12 +29,16 @@ public static class FluidMath
         return strength;
     }
 
-    /// How hard milk comes: a squeeze every 1.15 s, flowing for 0.55 of it.
-    public static float MilkStrength(double t)
+    /// Milked by hand (S&amp;G's Milk key): a squeeze every 0.95 s, flowing for 0.7 of it.
+    public const double HandSqueezeEvery = 0.95, HandSqueezeFor = 0.7;
+
+    /// How hard milk comes: a squeeze every 1.15 s, flowing for 0.55 of it; <paramref name="byHand"/>: the hand's beat.
+    public static float MilkStrength(double t, bool byHand = false)
     {
         if (t < 0) return 0f;
-        var phase = t % SqueezeEvery;
-        return phase < SqueezeFor ? (float)Math.Sin(Math.PI * phase / SqueezeFor) : 0f;
+        double every = byHand ? HandSqueezeEvery : SqueezeEvery, flow = byHand ? HandSqueezeFor : SqueezeFor;
+        var phase = t % every;
+        return phase < flow ? (float)Math.Sin(Math.PI * phase / flow) : 0f;
     }
 
     /// What a climax brings: squirt for a pussy whose owner has it on; milk for an owner who has it on, unless the climax

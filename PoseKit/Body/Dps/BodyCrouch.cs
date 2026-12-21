@@ -24,6 +24,9 @@ public sealed class BodyCrouch : IBodyWriter
     /// Once the level is back to 0, the legs are still seen up to standing for this long (ms).
     private const long RisesFor = 2000;
 
+    /// Kneeling for a hand: each knee this far out to its side (size 1).
+    private const float HandSpread = 0.14f;
+
     /// The hips' height on the rig S&amp;G's poses were made on, of n_hara's rest height (CarryData.CarriedHipsHigh).
     public const float HipsHigh = 0.95f;
 
@@ -157,15 +160,19 @@ public sealed class BodyCrouch : IBodyWriter
             seen.Remove(body.Actor);
             return;
         }
+        var legs = KissSolve.CrouchLegs(level);
+        // PoseKit's own: on the knees for a hand, they're a little apart, as someone kneels to work with their hands
+        // (S&G's crouch keeps them together; its lick spreads them wider).
+        if (legs.Kneel && (HandBusy(body.Actor, 0) || HandBusy(body.Actor, 1))) legs.Spread = HandSpread;
         if (Legs.DoneThisFrame(body.Actor))
         {
-            if (level > 0.001f) Legs.Retarget(body.Actor, KissSolve.CrouchLegs(level));
+            if (level > 0.001f) Legs.Retarget(body.Actor, legs);
             return;
         }
         var unit = Unit(body);
         if (unit <= 0f) return;
         Legs.ArmsNote(body);
-        Legs.Legs(body, unit, default, default, default, 0f, true, KissSolve.CrouchLegs(level));
+        Legs.Legs(body, unit, default, default, default, 0f, true, legs);
         Legs.ArmsPutBack(body);
     }
 

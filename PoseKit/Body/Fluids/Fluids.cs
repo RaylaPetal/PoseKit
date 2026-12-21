@@ -28,6 +28,8 @@ public sealed unsafe partial class Fluids : IStageGuest
         public double SquirtAt = -1, MilkAt = -1;
         /// Being milked (Milking): squeezed on and on till it's told to stop.
         public bool Milking;
+        /// Which breasts a hand is on while milked: 1 the left, 2 the right.
+        public int MilkSides = 3;
         public double FingeredSince = -1, DpsSince = -1;
         public readonly double[] Used = new double[2];
         public readonly nint[] Giver = new nint[2];
@@ -143,10 +145,13 @@ public sealed unsafe partial class Fluids : IStageGuest
     }
 
     /// Milking: someone's milk squeezed out on and on (true), or let run out (false). Each screen is told for both.
-    public void MilkWhile(nint who, bool on) => asked.Enqueue(now =>
+    /// <paramref name="sides"/>: the breasts a hand is on (1 the left, 2 the right); only those give milk, as with S&amp;G's
+    /// Milk key.
+    public void MilkWhile(nint who, bool on, int sides = 3) => asked.Enqueue(now =>
     {
         if (Of(who) is not { } p) return;
         p.Milking = on;
+        p.MilkSides = sides & 3;
         if (on && !p.Milk.Flowing(now)) p.Milk.Begin(now);
         else if (!on && p.Milk.Flowing(now))
         {

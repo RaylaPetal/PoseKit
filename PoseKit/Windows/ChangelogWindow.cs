@@ -41,7 +41,7 @@ public sealed class ChangelogWindow : Window, IDisposable
         ]),
         ("Squirt, milk and more", [
             "A body with a pussy squirts when it comes. Turn on \"Milk when you come\" for milk, or use Shoot milk in the ring.",
-            "Milk yourself and Milk your partner in the ring: hands on the breasts squeezing in rhythm, milk with every squeeze, until you press it again.",
+            "Milk yourself and Milk your partner in the ring: hands on the breasts squeezing, rolling, pulling or bouncing them (pick one under Hands and mouth, Milking hands), with milk from each breast a hand is on, until you press it again.",
             "Pee and Aimed pee in the ring: it lands and stays like cum, in light yellow, and washes cum off where it hits. On a mouth it can be swallowed or spat.",
             "A hole that was come in drips, and a belly come in swells. Push out pours it onto the floor.",
             "Settings > Body > Cum and fluids has your colour, amount, and where things come out.",

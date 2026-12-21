@@ -60,6 +60,10 @@ public sealed unsafe partial class Fluids
 
         public int Streams => Jets.Length / Segments;
         public bool Flowing(double now) => now < Until;
+        /// Milked by hand right now: the hand's beat, kept going a moment at a time for as long as it's asked.
+        public bool ByHand;
+        /// By hand: the breasts it comes out of (1 the left, 2 the right).
+        public int Sides = 3;
 
         public bool Busy(double now)
         {
@@ -150,8 +154,20 @@ public sealed unsafe partial class Fluids
             p.MilkAt = -1;
             p.Milk.Begin(now);
         }
-        // Milked: a new run of squeezes as the last ends (a run is a whole number of them, so the beat goes on unbroken).
-        if (p.Milking && !p.Milk.Flowing(now)) p.Milk.Begin(now);
+        // Milked by hand, as S&G's Milk key: one run on the hand's beat, kept going a moment more each frame it's asked.
+        if (p.Milking)
+        {
+            if (!p.Milk.Flowing(now) || !p.Milk.ByHand) p.Milk.Begin(now);
+            p.Milk.ByHand = true;
+            p.Milk.Sides = p.MilkSides;
+            p.Milk.Until = Math.Max(p.Milk.Until, now + 0.3);
+            p.Milk.DripUntil = Math.Max(p.Milk.DripUntil, p.Milk.Until + 3);
+        }
+        else
+        {
+            p.Milk.ByHand = false;
+            p.Milk.Sides = 3;
+        }
         var set = SetOf(who);
         var titjob = set.MilkDrips && Taking(who, Spot.Breasts);
         var inDps = set.MilkDripsDps && InOwnDps(who);
@@ -251,7 +267,7 @@ public sealed unsafe partial class Fluids
 
         // How hard it's coming now: squirting in gushes, each weaker; milk in squeezes.
         var t = now - run.Start;
-        var strength = run.Milk ? FluidMath.MilkStrength(t) : FluidMath.SquirtStrength(t);
+        var strength = run.Milk ? FluidMath.MilkStrength(t, run.ByHand) : FluidMath.SquirtStrength(t);
         if (!run.Flowing(now)) strength = 0f;
         if (!run.Milk) run.Burst = PussyBusy(who);
         // Eased: a hose opening and closing, not a switch.
@@ -265,7 +281,7 @@ public sealed unsafe partial class Fluids
         {
             var jet = run.Jets[j];
             var on = jet.Stop > now;
-            var want = strength > FluidMath.StreamNeeds(run.Milk, j) && !run.Burst;
+            var want = strength > FluidMath.StreamNeeds(run.Milk, j) && !run.Burst && (!run.Milk || (run.Sides & (1 << (j % 2))) != 0);
             if (want && !on)
             {
                 jet.Start = now;
@@ -290,6 +306,12 @@ public sealed unsafe partial class Fluids
                 if (run.Free() is not { } d) break;
                 var stream = run.Jets[random.Next(Math.Max(1, run.Milk ? streams : 1 + (strength > 0.65f ? 2 : 0)))];
                 if (stream.Stop <= now) stream = run.Jets[0];
+                // Milked by hand with one breast held: only out of that one.
+                if (run.Milk && (run.Sides & (1 << stream.Source)) == 0)
+                {
+                    if (streams < 2 || run.Jets[1 - stream.Source].Stop <= now) break;
+                    stream = run.Jets[1 - stream.Source];
+                }
                 var s = stream.Source;
                 var aim = Bones.SafeNormal(dir[s] + stream.Aim, dir[s]);
                 var jitter = Scatter() * (run.Milk ? 0.1f : 0.14f);

@@ -182,7 +182,8 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   `DpsLink.Licks`/`Rim` bend no shaft. `DpsRestart` restarts both animations at the start and 0.5 s after a redraw.
 - `DpsPlace` (PoseKit's own; S&G leaves the player where they stand): with no animation playing (`Mode` Normal, not seated),
   the one whose hand, mouth or breasts it is steps to a measured spot in front of the shaft or hips, facing it, before the
-  DPS begins. `DpsLineUp.StartPlace` moves them with its own turn-then-move passes on the line-up layer, holding no
+  DPS begins. A hand's distance comes from the player's own arm (`HandFrom`: the shoulder 0.68 of the arm from the
+  grip, the elbow about square); further back the arm went straight at the end of each stroke, and popped. `DpsLineUp.StartPlace` moves them with its own turn-then-move passes on the line-up layer, holding no
   animation; `PoseTrigger.HoldStanding` keeps the offset while standing with no pose, until the character walks. Setting
   `DpsPlace`. "No animation" is `DpsState.NoAnimation`: normal mode, no one-shot emote's timeline (`Posed`; many mods sit on
   those and on standing idles), and not `InPlay` (the DPS came with a library play, sent as the start event's fifth
@@ -209,7 +210,10 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   (kinds 2 to 4: thigh, waist, a wiped spot) are an open palm laid on the surface (`rest` in `PoseHand`, `RestFingers`),
   never the shaft grip, and on S&G's plain arm (`DpsHands.Plain.cs`: the animation's elbow, the example poses, the
   palm-friendly turn, the wrist's limits), never the natural arm, which is for the grip and fingering only: on a resting
-  hand it lifted and twisted the elbow. Strings and ropes move with their owner and are leashed (`Fluids.Strings.cs` `Carry`/`Leash`),
+  hand it lifted and twisted the elbow. `NoteJerk` writes `[body] arm jerk` to the log (once a second at most) when an elbow or
+  hand jumps between two frames, with what the solve had: ask for the log before guessing at a hand complaint. PoseKit's own with no animation: `Sway`
+  (`DpsHands.Sway.cs`, setting `HandsBodyMotion`) leans and rocks the upper body with the stroke or squeeze and turns the
+  head to the hands, before the arms are solved; kneeling for a hand has the knees a little apart (`BodyCrouch.HandSpread`). Strings and ropes move with their owner and are leashed (`Fluids.Strings.cs` `Carry`/`Leash`),
   with a last guard in `StandIn.Tube`; a stretched one draws as lines across the screen. PoseKit's own: in a mouth DPS with no animation (`Mode` Normal), its `Help` writer (second in the
   MouthHoles slot, after the kneel and lean) holds the shaft's base and rests the other hand on a thigh (`OralHands`). It notes `ShaftTouches`, `DpsState.NoteHand` and `BodyReactions.FingerNote`. `TitsStroke` is S&G's
   titjob (build-up before coming via `ClimaxService.ComeLater`, skin-read cleavage, crouch to the shaft; profile key `tj`).
@@ -257,11 +261,15 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   `Fluids.Smear` then `WipeOff`; one event `rb <spot> <normal>`, both screens run the same timeline.
 - `MouthCum` (own): a shaft that came in a mouth leaves cum on the lips (`Fluids.Mouth.cs`) and the bar offers Swallow
   and Spit (events `sw`, `sp`); last writer in the Climax slot.
-- `Milking` (own): the bar's "Milk yourself" and "Milk your partner", toggles. Milk is squeezed out on and on
-  (`Fluids.MilkWhile`, a new run of squeezes as each ends) with hands on the breasts in the same beat (`FluidMath.MilkStrength`):
-  one's own are the titjob's arms (`TitsStroke.MilkPose`), the partner's two helping hands of kind 4 put on the breasts
-  (`DpsHands.MilkHelp`). With an animation or a hand or breast DPS on, the arms stay and only the milk comes. A writer
-  in OralTits after `TitsStroke`. Events `ms 0|1`, `mo 0|1`.
+- `Milking` (own interface; the rules are S&G's Grab Tits and Milk key): the bar's "Milk yourself" and "Milk your
+  partner", toggles. Two helping hands of kind 4 (`DpsHands.MilkHelp`) land on the front of each breast as read from the
+  skin (`DpsHands.Breasts.cs`, S&G's GrabTitsFrontVertex, kept in the breast bone's own space so they go with it; the bone's
+  guess sat on the collarbone of a big chest). `Milking` moves the breasts with S&G's motions (each in turn, squeeze, roll,
+  pull, bounce; `GrabTitsMode`, `GrabTitsSpeed`, "Milking hands" in the hand settings) through its bone spring and
+  `GrabTargets`, squeezed more on the hand's beat (`FluidMath.MilkStrength(byHand)`: every 0.95 s, flowing 0.7). Milk comes
+  only out of the breasts a hand is really on (`DpsHands.MilkHeld`, `Fluids.MilkWhile(who, on, sides)`). With an animation
+  or a hand or breast DPS on, the arms stay, the breasts are only pressed and both give milk. A writer in OralTits after
+  `TitsStroke`. Events `ms 0|1 [mode speed]`, `mo 0|1 [mode speed]`.
 - Pee (own; `Fluids.Pee.cs`): the bar's Pee and Aimed pee (setting `PeeOn`), a 6 s stream out of the tip, or the pussy as
   squirt has it. It is the cum's own pieces thrown with `Cum.Throw(pee: true, strand)` in `CumStyle.Pee`'s look, so it
   flies, lands and is kept and cleaned as cum is; where it lands it replaces what was there (`WashNear`, `WashFloor`).

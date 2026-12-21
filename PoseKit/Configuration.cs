@@ -136,6 +136,8 @@ public class Configuration : IPluginConfiguration
     /// Kneeling for a hand DPS (PoseKit's own), as far down as the heights ask. A new name, so the first builds'
     /// HandsCrouch doesn't carry over.
     public bool HandsKneel { get; set; } = true;
+    /// PoseKit's own: with no animation playing, the upper body and head move with the hands at work.
+    public bool HandsBodyMotion { get; set; } = true;
 
     /// With no animation playing, the one whose hand, mouth or breasts it is steps to a measured place first (DpsPlace).
     public bool DpsPlace { get; set; } = true;
@@ -156,6 +158,10 @@ public class Configuration : IPluginConfiguration
 
     /// Pee (PoseKit's own): the bar's Pee and Aimed pee, and the partner's shown.
     public bool PeeOn { get; set; } = true;
+    /// Milking: what the hands do with the breasts (S&amp;G's Grab Tits: 0 each in turn, 1 squeeze, 2 roll, 3 pull, 4 bounce)
+    /// and how fast (0.25 to 3).
+    public int GrabTitsMode { get; set; }
+    public float GrabTitsSpeed { get; set; } = 1f;
     public float CumThickness { get; set; } = 1f;
     public float CumAmount { get; set; } = 2f;
     public float CumDistanceMin { get; set; } = 0.30f;

@@ -234,6 +234,34 @@ public sealed unsafe partial class DpsHands
         return elbowFront[key] = front;
     }
 
+    /// An arm that jumped between two frames is written to the log with what the solve had, once a second at most: the
+    /// elbow's way or the hand's turn against the chest changing faster than an arm moves. Read back after a test, it
+    /// says which step did it (the swing search crossing over, the grip turning over, the reach at its end, a hand let
+    /// go and taken again).
+    private void NoteJerk(Body body, Hold hold, int upper, int fore, int hand, Quaternion chestTurn, float distance, float reach, float dt)
+    {
+        if (!body.Read(upper, out var shoulder, out _) || !body.Read(fore, out var elbow, out _) || !body.Read(hand, out _, out var handTurn)) return;
+        var back = Quaternion.Inverse(chestTurn);
+        var elbowWay = Vector3.Transform(Bones.SafeNormal(elbow - shoulder, -Vector3.UnitY), back);
+        var handIn = Quaternion.Normalize(back * handTurn);
+        if (hold.SeenFrame == number - 1 && dt > 1e-4f && hold.Weight > 0.9f && !hold.Releasing && now - hold.SaidAt > 1)
+        {
+            var elbowBy = MathF.Acos(Math.Clamp(Vector3.Dot(elbowWay, hold.SeenElbow), -1f, 1f)) * 180 / MathF.PI;
+            var handBy = 2 * MathF.Acos(Math.Clamp(MathF.Abs(Quaternion.Dot(handIn, hold.SeenHand)), 0f, 1f)) * 180 / MathF.PI;
+            if (elbowBy / dt > 240 || handBy / dt > 420)
+            {
+                hold.SaidAt = now;
+                var what = hold.Help >= 2 ? $"resting {hold.Help}" : hold.Finger ? "fingering" : hold.Help == 1 ? "base grip" : "grip";
+                Plugin.Log.Information(FormattableString.Invariant(
+                    $"[body] arm jerk: {(hold.Side == 0 ? "left" : "right")} {what}{(hold.Giver == body.Actor ? " on itself" : "")}, elbow {elbowBy:0}° hand {handBy:0}° in {dt * 1000:0} ms; swing {hold.SeenSwing:0}>{hold.ArmSwing:0}{(hold.ArmGoal is { } goal ? $" crossing to {goal:0}" : "")}; reach {(reach > 0 ? distance / reach * 100 : 0):0}%; round {hold.GripAround * 180 / MathF.PI:0}° thumb {hold.GripThumb}{(hold.GripFlipping ? " turning over" : "")} from {hold.GripFrom}; stroke {hold.GripT:0.00}{(hold.Away ? "; away" : "")}"));
+            }
+        }
+        hold.SeenElbow = elbowWay;
+        hold.SeenHand = handIn;
+        hold.SeenSwing = hold.ArmSwing;
+        hold.SeenFrame = number;
+    }
+
     /// The plain arm's last step: the upper arm and forearm aimed, the elbow's inside lined up, the hand from the
     /// skeleton's rest turned onto the spot. Before the last round the hand is turned as far as the last round will turn
     /// it, so where its palm lands is measured right. False: the hand can't be read.

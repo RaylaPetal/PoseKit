@@ -203,6 +203,9 @@ public static unsafe class BodySpots
     private const float BreastLength = 0.1193f;
 
     /// The middle of each breast as it is now (model) and how far a breast reaches from its bone (S&amp;G's TitsBreasts).
+    /// The way a breast faces in its own bone's space (0 the left).
+    public static Vector3 BreastFront(int breast) => breast == 0 ? FrontL : FrontR;
+
     public static bool Breasts(Body body, out Vector3 left, out Vector3 right, out float size)
     {
         left = right = default;

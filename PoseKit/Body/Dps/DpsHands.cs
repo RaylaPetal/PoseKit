@@ -45,6 +45,10 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         public int Help;
         // A wiping hand (Help 4): the spot on the giver (their model space), the way the skin faces, how far round the rub is.
         public Vector3 SpotLocal, SpotNormal;
+        /// Where the fingers point on that spot (the giver's model space); zero: the way the arm reaches.
+        public Vector3 SpotFingers;
+        /// How far a resting hand's fingers close round what it lies on (0: the open palm).
+        public float Cup;
         public float Rub;
         /// How wide the hand on a spot goes round it (m, by their size): a rub's circle, next to nothing when it only presses.
         public float RubWide = 0.03f;
@@ -97,6 +101,12 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         // A resting hand's plain arm: the forearm's roll last frame, so it stays on its side of a half turn.
         public float Roll;
         public bool HasRoll;
+        // For the jerk log: the elbow's way and the hand's turn against the chest last frame, the swing then, when last said.
+        public Vector3 SeenElbow;
+        public Quaternion SeenHand = Quaternion.Identity;
+        public float SeenSwing;
+        public long SeenFrame = -10;
+        public double SaidAt;
         public readonly float[] CurlGoal = [float.NaN, float.NaN, float.NaN, float.NaN, float.NaN];
         public readonly float[] Curl = new float[5];
 
@@ -364,6 +374,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         touched.Clear();
         // Fingering out of the arm's reach: bent forward at the lower back to it, before the arms.
         if (bend) ReachBend(body, set, dt);
+        // PoseKit's own: the upper body and head go with the hands, before the arms reach from them.
+        Sway(body, set, dt, helping: !bend);
         // What a hand blends in from and out to: the arm as the body now has it.
         blendFrom.Clear();
         for (var side = 0; side < 2; side++)
@@ -493,7 +505,9 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             }
             palmTarget = middle + radial * (ThighRadius * hold.ShaftScale * unit + 0.02f + arm.HandDistance * unit);
             palmFace = -radial;
-            if (hold.Help == 4) fingerWay = Bones.SafeNormal(palmTarget - shoulder, fingerWay);
+            if (hold.Help == 4)
+                fingerWay = hold.SpotFingers != Vector3.Zero ? Bones.SafeNormal(body.DirToModel(giver.DirToWorld(hold.SpotFingers)), fingerWay)
+                    : Bones.SafeNormal(palmTarget - shoulder, fingerWay);
             else
             {
                 // The fingers round it toward its outside, away from the middle of whoever it is.
@@ -736,7 +750,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         {
             hold.PosedFrame = number;
             if (grip) GripFingersPose(body, side, hold, dt);
-            else if (rest) RestFingers(body, side);
+            else if (rest) RestFingers(body, side, hold.Cup);
             else
             {
                 FingeringHand(body, side, finger);
@@ -756,6 +770,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             }
             LetGoOrRetake(body, hold, s, palmTarget, distance, reach, dt);
         }
+        NoteJerk(body, hold, upper, fore, hand, chestTurn, distance, reach, dt);
         tubeOn = false;
         Blend(body, hold, side, upper);
         // Customize+'s own turns on the arm bones (carried down to the hand and fingers) undone, so the arm is drawn just
@@ -867,6 +882,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     /// Milking someone (<see cref="Climax.Milking"/>): whose hands on whose breasts and how hard they squeeze now; asked
     /// for each of the two that can be going (0, 1).
     public Func<int, (nint By, nint On, float Squeeze, float Weight)?>? MilkHelp { get; set; }
+    /// Told back every frame: the breasts those hands are really on (1 the left, 2 the right).
+    public Action<int, int>? MilkHeld { get; set; }
 
     private sealed class HelpWriter(DpsHands hands) : IBodyWriter
     {
@@ -940,27 +957,42 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         }
         // Milking someone (Milking): a hand on each breast, the one on its own side as the two stand to each other,
         // pressing in with each squeeze.
-        for (var k = 0; k < 2; k++)
+        for (var k = 0; k < 4; k++)
         {
-            if (MilkHelp?.Invoke(k) is not { } milk || milk.By == milk.On || !DpsState.Alive(milk.By) || !DpsState.Alive(milk.On)) continue;
+            if (MilkHelp?.Invoke(k) is not { } milk || !DpsState.Alive(milk.By) || !DpsState.Alive(milk.On)) continue;
             if (frame.BodyOf(milk.On) is not { } milked || frame.BodyOf(milk.By) is not { } milker) continue;
             if (!BodySpots.Breasts(milked, out var breastL, out var breastR, out var breastSize)) continue;
             if (!milker.Read("j_ude_a_l", out var armL, out _) || !milker.Read("j_ude_a_r", out var armR, out _)) continue;
             Vector3 wl = milked.ToWorld(breastL), wr = milked.ToWorld(breastR), sl = milker.ToWorld(armL), sr = milker.ToWorld(armR);
-            var crossed = Vector3.Distance(sl, wr) + Vector3.Distance(sr, wl) < Vector3.Distance(sl, wl) + Vector3.Distance(sr, wr);
+            var self = milk.By == milk.On;
+            var crossed = !self && Vector3.Distance(sl, wr) + Vector3.Distance(sr, wl) < Vector3.Distance(sl, wl) + Vector3.Distance(sr, wr);
             var between = (breastL + breastR) * 0.5f;
+            var heldNow = 0;
             for (var side = 0; side < 2; side++)
             {
                 if (Take(milk.By, milked, side, 4) is not { } hold) continue;
+                if (hold is { Away: false, Weight: > 0.6f }) heldNow |= 1 << ((side == 0) != crossed ? 0 : 1);
+                // The fingers round it, closing with the squeeze.
+                hold.Cup = 0.3f + 0.3f * milk.Squeeze;
                 var centre = (side == 0) != crossed ? breastL : breastR;
-                // On the front of it, a little to its outside and from under: out of that way, and in with the squeeze.
                 var outward = Bones.SafeNormal(centre - between, Vector3.UnitX);
-                var normal = Bones.SafeNormal(Vector3.UnitZ * 0.75f + outward * 0.45f - Vector3.UnitY * 0.3f, Vector3.UnitZ);
-                hold.SpotLocal = centre + normal * (breastSize * (0.5f - 0.12f * milk.Squeeze));
+                var breastSide = (side == 0) != crossed ? 0 : 1;
+                // The front of it on the skin, as S&G's Grab Tits lands a hand, pressed in with the squeeze; until the
+                // skin is read, the bone's guess.
+                // (It goes with the breast as Milking moves and squeezes it: no press of its own.)
+                if (BreastSkinSpot(milked, breastSide, out var onSkin, out var normal)) hold.SpotLocal = onSkin;
+                else
+                {
+                    normal = Bones.SafeNormal(Vector3.UnitZ * 0.75f + outward * 0.45f - Vector3.UnitY * 0.3f, Vector3.UnitZ);
+                    hold.SpotLocal = centre + normal * (breastSize * 0.5f);
+                }
                 hold.SpotNormal = normal;
+                // One's own: the fingers up across it toward the middle; someone else's: the way the arm reaches.
+                hold.SpotFingers = self ? Bones.SafeNormal(-outward * 0.6f + Vector3.UnitY * 0.8f, Vector3.UnitY) : Vector3.Zero;
                 hold.Rub = 0f;
                 hold.RubWide = 0f;
             }
+            MilkHeld?.Invoke(k, heldNow);
         }
 
         // A helping hand taken or kept; null while a hand DPS has that hand, or the old way is still being let go of.

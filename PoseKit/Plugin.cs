@@ -285,9 +285,10 @@ public sealed class Plugin : IDalamudPlugin
         BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch);
         TitsStroke = new Body.Dps.TitsStroke(Configuration, DpsState, BodyCrouch, BodyRegistry, actor => Dps.WhoseOf(actor), BodySync);
         BodyPipeline.Register(Body.BodySlot.OralTits, TitsStroke);
-        Milking = new Body.Climax.Milking(DpsState, Dps, TitsStroke, () => Fluids!, BodySync);
+        Milking = new Body.Climax.Milking(Configuration, DpsState, Dps, () => Fluids!, BodySync);
         BodyPipeline.Register(Body.BodySlot.OralTits, Milking);
         DpsHands.MilkHelp = k => Milking.Helping(k);
+        DpsHands.MilkHeld = (k, sides) => Milking.Held(k, sides);
         BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch.AfterLeans);
         BodyPipeline.Register(Body.BodySlot.Bend, new Body.Dps.DpsBend(DpsState, BodyRegistry, actor => Dps.KnotOf(actor), HoleFit));
         Reactions = new Body.Reactions.BodyReactions(Configuration, DpsState, () => Dps.PartnerActor, BodySync, BodyPipeline);

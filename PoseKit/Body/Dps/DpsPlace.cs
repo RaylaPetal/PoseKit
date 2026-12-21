@@ -11,9 +11,26 @@ namespace PoseKit.Body.Dps;
 /// </summary>
 public static class DpsPlace
 {
-    /// From the tip of a shaft to this player's middle: a hand's (the chest is then about a bent arm from the grip, and
-    /// never nearer than <see cref="HandNearest"/>), a mouth's, and for a pussy or an anus from the hips.
-    private const float HandFromGrip = 0.42f, HandNearest = 0.16f, MouthFromTip = 0.22f, HipsToFinger = 0.46f, HipsToLick = 0.44f, ChestOnShaft = 0.12f;
+    /// From the tip of a shaft to this player's middle for a mouth, from the hips for a lick, and the chest on a shaft.
+    private const float MouthFromTip = 0.22f, HipsToLick = 0.44f, ChestOnShaft = 0.12f;
+    /// A hand: the shoulder this share of the arm's length from what it holds, so the elbow is bent about square at the
+    /// middle of a stroke and never straight at its far end. A straight arm has no elbow to steer: it popped and twisted
+    /// with every stroke, and past its reach the hand let go and took hold again. The shoulder is taken this far above
+    /// the grip (the kneel puts it there), and fingers start this far in front of the hips.
+    private const float ArmShare = 0.68f, ShoulderAbove = 0.12f, FingerInFront = 0.06f, HandLeast = 0.2f, HandMost = 0.4f;
+
+    /// How far this player's middle stands from what a hand of theirs holds (m, level), from their own arm and shoulders.
+    private static float HandFrom(Body mine)
+    {
+        var size = mine.Size;
+        if (!mine.Read("j_ude_a_l", out var left, out _) || !mine.Read("j_ude_a_r", out var right, out _) || !mine.Read("j_ude_b_l", out var elbow, out _) ||
+            !mine.Read("j_te_l", out var wrist, out _)) return 0.29f * size;
+        var arm = (Vector3.Distance(left, elbow) + Vector3.Distance(elbow, wrist)) * size;
+        var aside = Vector3.Distance(left, right) * 0.5f * size;
+        var level = arm * ArmShare * arm * ArmShare - aside * aside - ShoulderAbove * size * ShoulderAbove * size;
+        var from = level > 0 ? MathF.Sqrt(level) : HandLeast * size;
+        return float.IsFinite(from) ? Math.Clamp(from, HandLeast * size, HandMost * size) : 0.29f * size;
+    }
 
     /// What <see cref="DpsLineUp"/> asks each frame: this player's middle on the ground, where it should be, and the two
     /// headings (radians, as atan2(x, z)). <paramref name="theirs"/> is whose genitals it is.
@@ -39,14 +56,15 @@ public static class DpsPlace
             {
                 Spot.Mouth => tip + away * MouthFromTip * size,
                 Spot.Breasts => root + away * (reach * 0.4f + ChestOnShaft * size),
-                _ => tip + away * MathF.Max(HandNearest, HandFromGrip - reach * 0.5f) * size,
+                // The middle of the shaft, where the strokes are centred.
+                _ => (root + tip) * 0.5f + away * HandFrom(mine),
             };
         }
         else
         {
             if (!theirs.Read("j_kosi", out var hips, out _)) return (false, from, from, myYaw, myYaw);
             away = anal ? -facing : facing;
-            to = theirs.ToWorld(hips) + away * (spot == Spot.Mouth ? HipsToLick : HipsToFinger) * size;
+            to = theirs.ToWorld(hips) + away * (spot == Spot.Mouth ? HipsToLick * size : HandFrom(mine) + FingerInFront * size);
         }
         // On the ground this player stands on: never lifted or sunk.
         to.Y = from.Y;
