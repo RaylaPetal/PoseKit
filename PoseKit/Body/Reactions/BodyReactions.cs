@@ -283,6 +283,10 @@ public sealed unsafe class BodyReactions
     /// <paramref name="weight"/> (S&amp;G's FingerOpen times how far the hand is there). From the hands writer, each frame.
     public void FingerNote(nint on, Spot which, float inside, float weight) => HoleNote(on, which, inside, weight, 1f, Now);
 
+    /// A worn toy in a pussy or anus (Body/Remote): open round it, this far in and this thick (S&amp;G's HoleNote from its
+    /// toys). Each frame it's there.
+    public void ToyNote(nint on, Spot which, float inside, float girth, float weight = 1f) => HoleNote(on, which, inside, weight, girth, Now);
+
     private void HoleNote(nint on, Spot which, float inside, float weight, float girth, double now)
     {
         if (which is not (Spot.Pussy or Spot.Anus) || !float.IsFinite(inside)) return;

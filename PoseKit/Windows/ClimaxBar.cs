@@ -143,6 +143,16 @@ public sealed class ClimaxBar(Plugin plugin)
             petals.Add(("Lick", FontAwesomeIcon.GrinTongue, "", "Lick clean", "Click a spot on your partner and lick the cum off there.", !cleaning && !coming, BeginLick));
             petals.Add(("Wipe", FontAwesomeIcon.HandPaper, "", "Wipe off", "Click a spot on your partner and rub the cum off there with your hand.", !cleaning && !coming, BeginWipe));
         }
+        if (plugin.Hug.Offered)
+        {
+            petals.Add(("Hug", FontAwesomeIcon.PeopleArrows, "", plugin.Hug.On ? "Let go" : "Hug", plugin.Hug.On ? "Let go of your partner." : "Both arms round your partner. Stand right by them.", true, plugin.Hug.Toggle));
+            petals.Add(("Kiss", FontAwesomeIcon.Kiss, "", "Kiss", "A short kiss on your partner's lips. Stand right by them.", !plugin.Kiss.Going, plugin.Kiss.Toggle));
+        }
+        if (plugin.Configuration.SlapsOn)
+            petals.Add(("Slap", FontAwesomeIcon.HandPaper, "", plugin.Slaps.On ? "Stop slapping" : "Slap", plugin.Slaps.On ? "The rings go away." : "Rings show on your partner and you: click one to slap it. Shift slaps both sides.", true, plugin.Slaps.Toggle));
+        if (config.RemoteToysOn) petals.Add(("Remote", FontAwesomeIcon.Mobile, "", "Toy remote", "Buzz your partner's worn toys, or your own. They're asked first.", true, plugin.ToggleRemote));
+        if (!plugin.Bodies.Synced) petals.Add(("OtherComes", FontAwesomeIcon.UserFriends, "", "Make them come", $"{plugin.Bodies.NameOf(plugin.Bodies.With)} comes, on your screen.", true, plugin.Climax.OtherComes));
+        if (config.ToyboxOn) petals.Add(("Toybox", FontAwesomeIcon.BoxOpen, "", "Toybox", "A toy in each hand, taken in and out of a spot: yours or your partner's.", true, plugin.ToggleToybox));
         petals.Add(("Clean", FontAwesomeIcon.Broom, "", "Clean up", climax.Dirty ? "Wipe the cum off yourself." : "Nothing on you to clean.", climax.Dirty, climax.CleanUp));
         if (climax.AnyCum) petals.Add(("CleanAll", FontAwesomeIcon.TrashAlt, "", "Clean everything", "Everyone and the floor, on your screen.", true, climax.CleanAll));
         if (config.DpsOn) petals.Add(("Dps", FontAwesomeIcon.None, "DPS", "DPS", "The DPS window: what's running, and starting or switching one by hand.", true, plugin.ToggleDps));

@@ -62,6 +62,12 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
 
     /// The fluids: stepped with the cum, after it, while the frame's bodies are still read.
     public IStageGuest? Guest { get; set; }
+
+    /// A second guest, stepped after the first: the worn toys (Body/Remote).
+    public IStageGuest? More { get; set; }
+
+    /// A third: the Toybox's held toys, after the worn ones.
+    public IStageGuest? Third { get; set; }
     public double Now => clock.Elapsed.TotalSeconds;
 
     /// Cum landed there on someone (the stepping thread): the eyes listen.
@@ -198,7 +204,7 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
 
     // ---------------------------------------------------------------- the bone stage
 
-    public bool Active => awake || Cum.KeptCount > 0 || Guest?.Awake == true;
+    public bool Active => awake || Cum.KeptCount > 0 || Guest?.Awake == true || More?.Awake == true || Third?.Awake == true;
 
     public void BeforeDraw()
     {
@@ -223,6 +229,8 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
         Cum.Step(this, this, now, dt);
         current = null;
         Guest?.Step(now, dt);
+        More?.Step(now, dt);
+        Third?.Step(now, dt);
         // A guest may have thrown cum this frame (the pull-out mess, a test): awake for as long as any flies.
         awake = Cum.Shooting(now);
         // Every read of a body is done by now: none is kept past the frame it was read in.
@@ -457,7 +465,7 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
     }
 }
 
-/// <summary>What steps with the cum on the bone stage: the fluids.</summary>
+/// <summary>What steps with the cum on the bone stage: the fluids, the worn toys.</summary>
 public interface IStageGuest
 {
     /// Something of its own is going on: the stage keeps stepping.

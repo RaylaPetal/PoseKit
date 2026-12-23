@@ -463,10 +463,25 @@ public class ConfigWindow : Window, IDisposable
             ImGui.Spacing();
             ImGui.TextColored(PoseKitUi.Accent, "Between the breasts");
             changed |= BodyHandsSettings.DrawTits(configuration);
+            ImGui.Spacing();
+            ImGui.TextColored(PoseKitUi.Accent, "Slaps");
+            changed |= BodyHandsSettings.DrawSlaps(configuration);
         }
 
         if (ImGui.CollapsingHeader("Reactions##PoseKitBodyReactions"))
-            changed |= BodyReactionsSettings.Draw(configuration);
+        {
+            changed |= BodyReactionsSettings.Draw(configuration, plugin.DroolPicker);
+            var hairFall = configuration.HairFallOn;
+            if (ImGui.Checkbox("Hair hangs under a tipped head##PoseKitHairFall", ref hairFall))
+            {
+                configuration.HairFallOn = hairFall;
+                changed = true;
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("When a kiss, a blowjob or a lean tips a head, its hair falls the way it would hang there, by the game's own hair rules.\nOff: the hair goes with the head, stiff.");
+        }
+
+        if (ImGui.CollapsingHeader("Limp limbs##PoseKitBodyLimp"))
+            changed |= BodyLimpSettings.Draw(configuration);
 
         if (ImGui.CollapsingHeader("Cum and fluids##PoseKitBodyFluids"))
         {
@@ -477,6 +492,58 @@ public class ConfigWindow : Window, IDisposable
 
         if (ImGui.CollapsingHeader("Sounds##PoseKitBodySounds"))
             changed |= BodySoundsSettings.Draw(plugin);
+
+        if (ImGui.CollapsingHeader("Companions and GPose##PoseKitBodyCompanions"))
+        {
+            PoseKitUi.TextWrappedDisabled("Companions are characters of your own beside you, on your screen only, for every body feature. In GPose, what was running goes on with the copies, and a scene can be posed between the actors there.");
+            if (ImGui.Button("Open Companions##PoseKitCompanionsOpen")) plugin.ToggleCompanions();
+            var inGpose = configuration.ShowInGpose;
+            if (ImGui.Checkbox("Keep PoseKit's windows in GPose##PoseKitShowInGpose", ref inGpose))
+            {
+                configuration.ShowInGpose = inGpose;
+                plugin.ApplyUiHide();
+                changed = true;
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Needed to pose a DPS there. Hiding the game's interface still hides them for a screenshot.");
+        }
+
+        if (ImGui.CollapsingHeader("Toys##PoseKitBodyToys"))
+        {
+            ImGui.TextColored(PoseKitUi.Accent, "Toy remote");
+            var remoteOn = configuration.RemoteToysOn;
+            if (ImGui.Checkbox("Toy remote##PoseKitRemoteToysOn", ref remoteOn))
+            {
+                configuration.RemoteToysOn = remoteOn;
+                changed = true;
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Toys worn in game that your partner's remote can buzz, once you allow it, and yours on theirs.\nOff: nobody can ask, and no toys show. It never reaches a real toy.");
+            ImGui.SameLine();
+            using (ImRaii.Disabled(!remoteOn))
+                if (ImGui.Button("Open the remote##PoseKitRemoteOpen")) plugin.ToggleRemote();
+            ImGui.Spacing();
+            ImGui.TextColored(PoseKitUi.Accent, "Toybox");
+            var toyboxOn = configuration.ToyboxOn;
+            if (ImGui.Checkbox("Toybox##PoseKitToyboxOn", ref toyboxOn))
+            {
+                configuration.ToyboxOn = toyboxOn;
+                changed = true;
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Toys held in the hand in game: a dildo, a double, a tentacle, a flared one, a sleeve, a wand.\nOff: none are held or shown, yours or your partner's.");
+            ImGui.SameLine();
+            using (ImRaii.Disabled(!toyboxOn))
+                if (ImGui.Button("Open the Toybox##PoseKitToyboxOpen")) plugin.ToggleToybox();
+            var toysOnMe = configuration.ToyboxOnMe;
+            if (ImGui.Checkbox("My partner's toys may go on me##PoseKitToyboxOnMeSetting", ref toysOnMe))
+            {
+                configuration.ToyboxOnMe = toysOnMe;
+                changed = true;
+            }
+            ImGui.Spacing();
+            ImGui.TextColored(PoseKitUi.Accent, "Your own real toys");
+            changed |= BodyToysSettings.Draw(plugin);
+        }
 
         if (changed) configuration.Save();
     }

@@ -128,6 +128,9 @@ public static unsafe class LoopReader
     /// A control's playback speed; 0 when it isn't one. Only for a control <see cref="BaseControls"/> gave this tick.
     public static float SpeedOf(nint control) => control == 0 ? 0f : ((hkaDefaultAnimationControl*)control)->PlaybackSpeed;
 
+    /// The animation a control plays, as an address to compare: a control that plays another one since isn't the same.
+    public static nint BindingOf(nint control) => control == 0 ? 0 : (nint)((hkaDefaultAnimationControl*)control)->hkaAnimationControl.Binding.ptr;
+
     /// Sets a control's playback speed, on this screen only. Unlike <see cref="TrySet"/> this is allowed on the local
     /// player too: a speed, unlike a jump in time, takes nobody out of step with what others see for long.
     public static void SetSpeed(nint control, float speed)

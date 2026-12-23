@@ -42,5 +42,15 @@ public sealed class DpsWindow : Window
                                           "then pick below whose and where, and press Start.");
         }
         DpsPanel.DrawRow(plugin);
+        ImGui.Spacing();
+        ImGui.Separator();
+        if (ImGui.Button("Companions...##PoseKitDpsCompanions")) plugin.ToggleCompanions();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Characters of your own beside you, on your screen only: a DPS with one, or a scene between two.\nIn GPose, the actors there.");
+        if (plugin.Dps.Scenes.Count > 0)
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(PoseKitUi.Muted, plugin.Dps.Scenes.Count == 1 ? "1 scene running" : $"{plugin.Dps.Scenes.Count} scenes running");
+        }
     }
 }

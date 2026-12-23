@@ -360,7 +360,7 @@ public sealed unsafe partial class Fluids : IStageGuest
         if (dps.Active)
             foreach (var link in state.Links)
                 inDps |= Array.IndexOf(pair, link.Giver) >= 0 || Array.IndexOf(pair, link.Receiver) >= 0;
-        awake = busy || !asked.IsEmpty || (inDps && config.CumOn);
+        awake = busy || !asked.IsEmpty || (inDps && (config.CumOn || DroolAsked()));
         if (!awake) return;
         foreach (var actor in pair)
         {
@@ -400,10 +400,11 @@ public sealed unsafe partial class Fluids : IStageGuest
         StepCover(now);
         StepLeaks(now);
         StepMouth(now);
+        droolBusy = StepDrool(now);
         if (!config.CumOn)
         {
             Forget();
-            busy = false;
+            busy = droolBusy;
             return;
         }
         var going = false;
@@ -422,7 +423,7 @@ public sealed unsafe partial class Fluids : IStageGuest
         StepFlood(now);
         going |= StepPools(now);
         going |= StepPee(now);
-        busy = going || leaks.Count > 0 || DripBusy || StringOn || pullHole >= 0 || floodHole >= 0 || floodWaiting.Count > 0 || lipsDue.Count > 0;
+        busy = droolBusy || going || leaks.Count > 0 || DripBusy || StringOn || pullHole >= 0 || floodHole >= 0 || floodWaiting.Count > 0 || lipsDue.Count > 0;
     }
 
     /// Everything that's out now gone (a zone change, show cum off); what's kept on the floor is the cum's to clear.

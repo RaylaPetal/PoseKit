@@ -34,9 +34,9 @@ public sealed class ClimaxService : IDisposable
     private readonly BodySync sync;
     private readonly Stopwatch clock = Stopwatch.StartNew();
 
-    private readonly Dictionary<nint, float> ownSpeeds = [];
     private readonly List<nint> controls = [];
     private readonly Dictionary<nint, double> shaftUntil = [];
+    private readonly Dictionary<nint, double> insideUntil = [];
     private readonly List<(nint Actor, double At, int Next)> aloneBeats = [];
     private readonly DepthTrack track = new();
     private DpsLink? trackLink;
@@ -44,7 +44,10 @@ public sealed class ClimaxService : IDisposable
     private double seqAt = -1, cameAt = -1, strainAt, readyAt;
     private int seqPart = -1, beatTaker, beatGiver;
     private bool seqCame;
-    private float holdFrom, holdTo, pace = 1f;
+    private float holdFrom, holdTo, pace = 1f, seqSpeed = 1f, seqBase = 1f;
+
+    /// The one writer of animation speed: the sequence writes through it and builds from its value.
+    public required DpsSpeed Speed { get; init; }
     private nint seqGiver, seqTaker, paceA, paceB;
 
     public ClimaxService(BoneStage boneStage, DpsState state, DpsSessions dps, BodyRegistry registry, CumStage stage, BodyClimax body, ShaftClimax shaft,
@@ -65,6 +68,7 @@ public sealed class ClimaxService : IDisposable
         state.DepthChanged += OnDepth;
         dps.Ended += OnDpsEnded;
         sounds.MoanPaceOf = PaceOf;
+        sounds.RoomBeforePeak = RoomBeforePeak;
         sync.OnEvent("cx", _ => PartnerSequence());
         sync.OnEvent("cl", PartnerAlone);
         sync.OnEvent("cc", _ => PartnerCleaned());
@@ -91,13 +95,20 @@ public sealed class ClimaxService : IDisposable
 
     public bool InDps => dps.Active && state.Links.Count > 0;
     public bool SequenceOn => seqAt >= 0;
+    /// How much faster than the DPS's own speed the sequence plays the animations now (1: not building); a bob takes half
+    /// of it (S&amp;G's seqOralPace).
+    public float SequenceSpeed => SequenceOn ? seqSpeed : 1f;
+
+    /// A shaft coming in what it's in right now: its throbs going, not shot out. A bob goes down and holds for it.
+    public bool ShaftComingInside(nint actor) => actor != 0 && insideUntil.TryGetValue(actor, out var until) && Now < until;
+
     public string PartName => seqPart >= 0 && seqPart < SequenceMath.Parts.Length ? SequenceMath.Parts[seqPart].Name : "";
 
     /// This player's shaft or body is coming now.
     public bool Coming(nint actor) => body.Coming(actor) || (shaftUntil.TryGetValue(actor, out var until) && Now < until);
 
     /// The sequence building: how much of the build is left (1 just started, 0 coming), or -1.
-    public float ToCome => SequenceOn && Now - seqAt < SequenceMath.Build ? 1f - (float)((Now - seqAt) / SequenceMath.Build) : -1f;
+    public float ToCome => SequenceOn && Now - seqAt < SequenceMath.Build ? 1f - (float)((Now - seqAt) / SequenceMath.Build) : Solo?.ToCome(Me) ?? -1f;
 
     /// The wait after a sequence: how much is left (1..0), or 0 when the heart can be clicked again.
     public float WaitLeft => InDps && Now < readyAt ? (float)Math.Clamp((readyAt - Now) / SequenceMath.Wait, 0, 1) : 0f;
@@ -133,7 +144,43 @@ public sealed class ClimaxService : IDisposable
 
     /// The heart's Cum: this player comes alone, the DPS going on as it was. With an aim, every shot is thrown to land
     /// there (on <paramref name="aimOn"/>'s skin at <paramref name="aimLocal"/> in their own space, or on the floor).
-    public bool ComeAlone(Vector3? aimAt = null, nint aimOn = 0, Vector3 aimLocal = default) => ComeAlone(aimAt, aimOn, aimLocal, false);
+    public bool ComeAlone(Vector3? aimAt = null, nint aimOn = 0, Vector3 aimLocal = default)
+    {
+        // A hand on oneself and nothing aimed: a climax of one's own, built up to first (S&G's SoloSeqStart). One going
+        // already: it comes when it's built.
+        if (aimAt == null && Solo is { } solo && Available && !SequenceOn && !Coming(Me))
+        {
+            if (solo.On(Me)) return false;
+            if (solo.TryStart(Me)) return true;
+        }
+        return ComeAlone(aimAt, aimOn, aimLocal, false);
+    }
+
+    /// The climax of one's own (SoloClimax), built up to with a hand on oneself.
+    public SoloClimax? Solo { get; set; }
+
+    /// The end of that build: this player's shaft shoots and/or their body comes, on both screens.
+    public void ComeSolo(bool shaft, bool bodyComes)
+    {
+        var me = Me;
+        if (!Available || (!shaft && !bodyComes)) return;
+        var shaftWay = shaft && registry.HasPenis(me) ? 1 : 0;
+        SendAlone(me, shaftWay, bodyComes, false, null, 0, default);
+        FromHeart = true;
+        try
+        {
+            if (bodyComes) body.Start(me);
+            if (shaftWay != 0) Shaft(me, false);
+        }
+        finally
+        {
+            FromHeart = false;
+        }
+        aloneBeats.Add((me, Now, 0));
+    }
+
+    /// A shaft throbbing now, and a moment after: its owner's own hand holds still at the base (S&G's ClimaxHoldsHand).
+    public bool ShaftThrobbing(nint actor) => actor != 0 && shaftUntil.TryGetValue(actor, out var until) && Now < until + 0.4;
 
     /// Between a pair of breasts, coming waits while they go quicker (the titjob's); null: none of that.
     public Func<nint, Action, bool>? ComeLater { get; set; }
@@ -217,6 +264,18 @@ public sealed class ClimaxService : IDisposable
         StartSequence();
     }
 
+    /// Whoever the player is with of their own (a companion, a GPose actor) comes, on this screen: a shaft where it is
+    /// (inside, in a DPS that has it in), a body with none. A real partner's climax is theirs to start.
+    public void OtherComes()
+    {
+        var other = dps.PartnerActor;
+        if (!Available || other == 0 || dps.Roster is not { Synced: false } || BodyRegistry.DrawnLalafell(other)) return;
+        var shaft = registry.HasPenis(other);
+        var inside = shaft && LinkOf(other) is { } link && link.Giver == other && !link.NoShaft && link.Spot is Spot.Pussy or Spot.Anus or Spot.Mouth;
+        var shaftWay = !shaft ? 0 : inside ? 2 : 1;
+        PartnerAloneNow(other, shaftWay, [shaftWay.ToString(), shaft ? "0" : "1"], false);
+    }
+
     private void PartnerAlone(string[] args)
     {
         var partner = dps.PartnerActor;
@@ -284,6 +343,9 @@ public sealed class ClimaxService : IDisposable
         if (shaftUntil.TryGetValue(actor, out var until) && Now < until) return;
         if (shaftUntil.Count > 16) shaftUntil.Clear();
         shaftUntil[actor] = Now + Cum.ClimaxLength;
+        if (insideUntil.Count > 16) insideUntil.Clear();
+        if (inside) insideUntil[actor] = Now + Cum.ClimaxLength;
+        else insideUntil.Remove(actor);
         stage.Start(actor, inside);
         penisSoft.Came(actor);
         if (inside) shaft.CameIn(actor);
@@ -315,7 +377,8 @@ public sealed class ClimaxService : IDisposable
         seqPart = -1;
         seqCame = false;
         cameAt = -1;
-        ownSpeeds.Clear();
+        // Already going fast, it comes on fast: the sequence builds from the DPS's speed.
+        seqBase = InDps ? Speed.Value : 1f;
     }
 
     /// Ends the sequence and plays each animation on at its own speed again (only what's still playing).
@@ -327,17 +390,14 @@ public sealed class ClimaxService : IDisposable
         seqPart = -1;
         cameAt = -1;
         pace = 1f;
+        seqSpeed = 1f;
         paceA = paceB = 0;
         controls.Clear();
         var me = Me;
         if (me != 0) LoopReader.BaseControls(me, controls, out _, out _);
         var partner = dps.PartnerActor;
         if (partner != 0 && DpsState.Alive(partner)) LoopReader.BaseControls(partner, controls, out _, out _);
-        // One first seen while held has no own speed remembered: it mustn't be left standing still.
-        foreach (var control in controls)
-            if (ownSpeeds.TryGetValue(control, out var speed)) LoopReader.SetSpeed(control, speed);
-            else if (LoopReader.SpeedOf(control) == 0f) LoopReader.SetSpeed(control, 1f);
-        ownSpeeds.Clear();
+        Speed.Release(controls);
     }
 
     private void OnDpsEnded(DpsLink link, string why)
@@ -354,7 +414,17 @@ public sealed class ClimaxService : IDisposable
     private float PaceOf(nint actor)
     {
         if (SequenceOn && (actor == paceA || actor == paceB)) return pace;
-        return 1f;
+        return Solo?.PaceOf(actor) ?? 1f;
+    }
+
+    /// How long before the peak for someone in the sequence's last build, or in their own: a moan that wouldn't end
+    /// by then waits (S&amp;G's UpdateMoans). Null outside both.
+    private double? RoomBeforePeak(nint actor)
+    {
+        if (SequenceOn && seqPart == SequenceMath.AboutToCome && (actor == paceA || actor == paceB)
+            && SequenceMath.PartAt(Now - seqAt, out var into) == SequenceMath.AboutToCome)
+            return Math.Max(0, SequenceMath.Parts[SequenceMath.AboutToCome].Length - into);
+        return Solo?.TimeOf(actor) is >= 0 and < SoloMath.Build and var t ? SoloMath.Build - t : null;
     }
 
     public void Tick()
@@ -364,6 +434,7 @@ public sealed class ClimaxService : IDisposable
         if (!Available)
         {
             StopSequence();
+            Solo?.Stop();
             aloneBeats.Clear();
             depthNow = float.NaN;
             return;
@@ -377,7 +448,6 @@ public sealed class ClimaxService : IDisposable
             while (next < Cum.Pulses.Length && now >= at + Cum.Pulses[next])
             {
                 reactions.FaceDrive(actor, 1f, 1);
-                sounds.MoanNow(actor);
                 next++;
             }
             if (next >= Cum.Pulses.Length) aloneBeats.RemoveAt(i);
@@ -423,8 +493,6 @@ public sealed class ClimaxService : IDisposable
         }
         var p = SequenceMath.Parts[part];
         Mood(me, partner, p, part, now);
-        foreach (var control in controls)
-            if (!ownSpeeds.ContainsKey(control) && LoopReader.SpeedOf(control) is var speed && float.IsFinite(speed) && speed > 0) ownSpeeds[control] = speed;
         var frames = Math.Max(1, (int)MathF.Round(length * SequenceMath.Fps));
         var frameNow = time * SequenceMath.Fps;
         if (part != seqPart)
@@ -445,13 +513,17 @@ public sealed class ClimaxService : IDisposable
         }
         if (!p.Held)
         {
-            var speed = SequenceMath.Speed(part, into);
-            foreach (var control in controls) LoopReader.SetSpeed(control, (ownSpeeds.TryGetValue(control, out var own) ? own : 1f) * speed);
+            var speed = SequenceMath.SpeedFrom(part, into, seqBase);
+            if (!float.IsFinite(speed)) speed = 1f;
+            // What the mouths and hands are paced by: against where it started.
+            seqSpeed = seqBase > 0.01f ? speed / seqBase : 1f;
+            Speed.Drive(controls, speed);
             return;
         }
+        seqSpeed = 1f;
         var at = SequenceMath.HeldFrame(holdFrom, holdTo, into, p.Length, Math.Max(body.TimeOf(seqTaker), body.TimeOf(seqGiver)));
         var seconds = (at % frames + frames) % frames / SequenceMath.Fps;
-        foreach (var control in controls) LoopReader.Hold(control, seconds);
+        Speed.HoldAt(controls, seconds);
     }
 
     /// The faces and moans going with it: how far gone, how often they moan, and coming, a face and a moan on each beat:
@@ -474,19 +546,13 @@ public sealed class ClimaxService : IDisposable
         while (beatTaker < ClimaxMath.Waves.Length && since >= ClimaxMath.BodyBuild + ClimaxMath.Waves[beatTaker])
         {
             if (seqTaker != 0)
-            {
                 reactions.FaceDrive(seqTaker, 1f, 1);
-                if (ClimaxMath.WaveStrength[beatTaker] > 0.3f) sounds.MoanNow(seqTaker);
-            }
             beatTaker++;
         }
         while (beatGiver < Cum.Pulses.Length && since >= Cum.Pulses[beatGiver])
         {
             if (seqGiver != 0)
-            {
                 reactions.FaceDrive(seqGiver, 1f, 1);
-                if (beatGiver % 2 == 0) sounds.MoanNow(seqGiver);
-            }
             beatGiver++;
         }
         // Resting: the glow after, once.

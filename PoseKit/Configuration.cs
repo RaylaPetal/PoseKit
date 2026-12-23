@@ -27,6 +27,22 @@ public class HandStrokeSettings
     public Body.Dps.HandSet ToSet() => new Body.Dps.HandSet(Speed, Amount, From, Thumb, Left, Up, Thick, FingerLeft, FingerHigh, FingerForward).Clamped();
 }
 
+/// <summary>One hand's tapping as saved (see <see cref="Body.Dps.TapSet"/>).</summary>
+public class HandTapSettings
+{
+    public int Motion { get; set; }
+    public float Speed { get; set; } = 60f;
+    public float Strength { get; set; } = 0.5f;
+    public float Left { get; set; }
+    public float Up { get; set; }
+    public float Forward { get; set; }
+    public float Turn { get; set; }
+    public float Tilt { get; set; }
+    public float Roll { get; set; }
+
+    public Body.Dps.TapSet ToSet() => new Body.Dps.TapSet(Motion, Speed, Strength, Left, Up, Forward, Turn, Tilt, Roll).Clamped();
+}
+
 [Serializable]
 public class Configuration : IPluginConfiguration
 {
@@ -107,6 +123,8 @@ public class Configuration : IPluginConfiguration
     /// sees them as set here.
     public HandStrokeSettings HandLeft { get; set; } = new();
     public HandStrokeSettings HandRight { get; set; } = new();
+    public HandTapSettings TapLeft { get; set; } = new();
+    public HandTapSettings TapRight { get; set; } = new();
 
     // The arm of a DPS hand, on this screen (S&amp;G's Tuning window and its defaults): the elbow out to the side, down and
     // back, turned (degrees), dropped, how fast it eases; kept against the upper body; kept out of both torsos, the arm
@@ -130,7 +148,75 @@ public class Configuration : IPluginConfiguration
     public float TitsDepth { get; set; }
     public bool TitsMirror { get; set; }
     public bool TitsCrouch { get; set; } = true;
-    /// S&amp;G's "Crouch and kneel to reach" (off there unless ticked; on here).
+    /// S&amp;G's "Crouch and kneel" for a kiss and "Crouch and kneel to reach" for hands laid on someone (a hug): the
+    /// legs take the body to it (off there unless ticked; on here).
+    public bool KissCrouch { get; set; } = true;
+    public bool KissSounds { get; set; } = true;
+    /// Slaps (Body/Slaps): on at all, whether this player can be slapped, how hard (S&G's Strength, 0.1 to 1.5), the
+    /// hand swinging in, how loud and how far heard.
+    public bool SlapsOn { get; set; } = true;
+    public bool SlapMe { get; set; } = true;
+    public float SlapStrength { get; set; } = 1f;
+    public bool SlapHands { get; set; } = true;
+    public float SlapVolume { get; set; } = 1f;
+    public float SlapFar { get; set; } = 16f;
+    /// Hair hangs again under a head the body features tipped (Body/Hair), as S&G does.
+    public bool HairFallOn { get; set; } = true;
+    /// Undressing (Body/Undress): this player can undress and be asked to be undressed.
+    public bool UndressOn { get; set; } = true;
+    public bool HugCrouch { get; set; } = true;
+    /// The toy remote (Body/Remote): this player's four worn toys (S&G's RemoteToys, one per kind, filled in by
+    /// `WornToys.Mine`), their colour, whether the body trembles with them and how hard (0 to 3), a hand to the
+    /// strongest, the motor's sound; and this player's remote as it was last set.
+    public bool RemoteToysOn { get; set; } = true;
+    public System.Collections.Generic.List<Body.Remote.WornToy> WornToys { get; set; } = [];
+    public float WornToyColorR { get; set; } = 1f;
+    public float WornToyColorG { get; set; } = 0.22f;
+    public float WornToyColorB { get; set; } = 0.62f;
+    public bool RemoteToyShake { get; set; } = true;
+    public float RemoteToyShakeStrength { get; set; } = 1f;
+    public bool RemoteToyHands { get; set; } = true;
+    public bool RemoteToySounds { get; set; } = true;
+
+    /// The Toybox (Body/Toybox): a toy in each hand, as this player set each up; whether a partner's toys may go for
+    /// this player's spots.
+    public bool ToyboxOn { get; set; } = true;
+    public bool ToyboxOnMe { get; set; } = true;
+
+    /// PoseKit's windows stay in GPose, where the body features go on with the copies and scenes are posed.
+    public bool ShowInGpose { get; set; } = true;
+    public Body.Toybox.ToySlot[] ToyboxSlots { get; set; } = [];
+
+    /// Real toys (Toys/): off until turned on; the toy server's address; never stronger than ToysMax; what they follow
+    /// and how strong; the toys unticked and each toy's routes, by name. S&G's defaults.
+    public bool ToysOn { get; set; }
+    public string? ToysUrl { get; set; } = Toys.RealToys.DefaultUrl;
+    public float ToysMax { get; set; } = 0.6f;
+    public bool ToysImpactsTaken { get; set; } = true;
+    public bool ToysImpactsGiven { get; set; }
+    public float ToysImpactsStrength { get; set; } = 1f;
+    public bool ToysSlapsTaken { get; set; } = true;
+    public bool ToysSlapsGiven { get; set; }
+    public float ToysSlapsStrength { get; set; } = 0.8f;
+    public bool ToysDepthTaken { get; set; } = true;
+    public bool ToysDepthGiven { get; set; }
+    public float ToysDepthStrength { get; set; } = 0.5f;
+    public bool ToysDepthMouth { get; set; } = true;
+    public bool ToysDepthTits { get; set; } = true;
+    public bool ToysDepthHands { get; set; } = true;
+    public System.Collections.Generic.HashSet<string>? ToysDevicesOff { get; set; }
+    public System.Collections.Generic.Dictionary<string, Toys.ToyRoute>? ToysRoutes { get; set; }
+
+    /// Limp limbs (Body/Limp): on, which parts (bits, `LimpParts`), the sides left out, how limp each part is (one per
+    /// bit, null: as usual) and the style.
+    public bool LimpOn { get; set; }
+    /// The NPCs near the camera and a cutscene's actors too, on this screen only (S&G's DangleNpcs).
+    public bool LimpNpcs { get; set; }
+    public int LimpParts { get; set; } = Body.Limp.LimpParts.Usual;
+    public int LimpNoLeft { get; set; }
+    public int LimpNoRight { get; set; }
+    public float[]? LimpStrengths { get; set; }
+    public int LimpStyle { get; set; }
     /// A stroking hand's thumb end picked by where the arm comes from (PoseKit's own default; off: the hand's own "Thumb toward").
     public bool HandThumbAuto { get; set; } = true;
     /// Kneeling for a hand DPS (PoseKit's own), as far down as the heights ask. A new name, so the first builds'
@@ -272,6 +358,26 @@ public class Configuration : IPluginConfiguration
     /// Reactive faces during a DPS, this strong (0 to 1.5).
     public bool FacesOn { get; set; } = true;
     public float FaceStrength { get; set; } = 1f;
+    /// An expression style held instead of the reactive faces, taking it and giving it (S&amp;G's ids; 0 Automatic), and
+    /// the tongue out with each. The tongue's tip up or down and aside (degrees, 30 either way).
+    public int FaceStyle { get; set; }
+    public int FaceGiverStyle { get; set; }
+    public bool FaceTongue { get; set; }
+    public bool FaceGiverTongue { get; set; }
+    public float FaceTongueLift { get; set; }
+    public float FaceTongueSide { get; set; }
+    /// Drool off the tongue's tip or the lip, and where on the face it hangs from when picked (rest pose; zero: unpicked).
+    public bool FaceDrool { get; set; }
+    public float FaceDroolX { get; set; }
+    public float FaceDroolY { get; set; }
+    public float FaceDroolZ { get; set; }
+    /// The drool's spot as clicked on the lip and on the tongue (the skin's rest pose; zero: where it hangs by itself).
+    public float FaceLipRestX { get; set; }
+    public float FaceLipRestY { get; set; }
+    public float FaceLipRestZ { get; set; }
+    public float FaceTongueRestX { get; set; }
+    public float FaceTongueRestY { get; set; }
+    public float FaceTongueRestZ { get; set; }
 
     /// This player's mouth on a shaft: the head bobs by itself, so many a minute (10 to 120), between two depths (share of
     /// the shaft, 0.02 to 0.95).

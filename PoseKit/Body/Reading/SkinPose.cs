@@ -59,4 +59,35 @@ public static unsafe class SkinPose
         }
         return output.Count > 0;
     }
+
+    /// One skin point as posed now (model space) and the way it faces, moved by all its bones as <see cref="Now"/> does
+    /// (S&amp;G's SkinPointNow).
+    public static bool One(Body body, SkinCloud cloud, SkinVertex v, out Vector3 at, out Vector3 normal)
+    {
+        at = normal = default;
+        var pose = body.Pose;
+        if (pose == null) return false;
+        var sum = Vector3.Zero;
+        var facing = Vector3.Zero;
+        var total = 0f;
+        for (var k = 0; k < v.Bones.Length; k++)
+        {
+            var b = v.Bones[k];
+            if (b < 0 || b >= cloud.BoneNames.Count) continue;
+            var i = body.Index(cloud.BoneNames[b]);
+            if (i < 0 || i >= pose->ModelPose.Length || !cloud.Rest.TryGetValue(cloud.BoneNames[b], out var rest)) continue;
+            var t = pose->ModelPose[i];
+            var scale = Bones.Scale(t);
+            var turn = Bones.Rotation(t);
+            var undo = Quaternion.Inverse(rest.Turn);
+            var grow = new Vector3(scale.X / MathF.Max(rest.Scale.X, 1e-4f), scale.Y / MathF.Max(rest.Scale.Y, 1e-4f), scale.Z / MathF.Max(rest.Scale.Z, 1e-4f));
+            sum += (Bones.Translation(t) + Vector3.Transform(Vector3.Transform(v.Rest - rest.At, undo) * grow, turn)) * v.Weights[k];
+            facing += Vector3.Transform(v.RestNormal, Quaternion.Normalize(turn * undo)) * v.Weights[k];
+            total += v.Weights[k];
+        }
+        if (total <= 0.01f) return false;
+        at = sum / total;
+        normal = facing.LengthSquared() > 1e-8f ? Vector3.Normalize(facing) : Vector3.Zero;
+        return float.IsFinite(at.X + at.Y + at.Z);
+    }
 }

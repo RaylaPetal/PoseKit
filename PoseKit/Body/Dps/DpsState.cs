@@ -92,8 +92,27 @@ public sealed unsafe class DpsState
 
     internal void NoteHand(in DpsHand hand) => HandMoved?.Invoke(hand);
 
+    /// The player's own session's links (first in <see cref="Links"/>), and the scenes' between others.
+    public IReadOnlyList<DpsLink> OwnLinks { get; private set; } = [];
+    private IReadOnlyList<DpsLink> sceneLinks = [];
+
+    /// The links of scenes between bodies that aren't the player's own session (companions, GPose actors).
+    public void SetSceneLinks(IReadOnlyList<DpsLink> links)
+    {
+        sceneLinks = links;
+        SetLinks(OwnLinks);
+    }
+
     public void SetLinks(IReadOnlyList<DpsLink> links)
     {
+        OwnLinks = links;
+        if (sceneLinks.Count > 0)
+        {
+            var all = new List<DpsLink>(links.Count + sceneLinks.Count);
+            all.AddRange(links);
+            all.AddRange(sceneLinks);
+            links = all;
+        }
         Links = links;
         if (links.Count == 0) thrustTrack.Clear();
     }

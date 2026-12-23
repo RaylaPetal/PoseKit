@@ -51,11 +51,33 @@ public static class OralMath
     /// The neck's and the head's turn for a lick at most (degrees, each).
     public const float NodMost = 15f;
 
+    /// The shaft's owner coming in the mouth: the bob down to its deepest in this long (s), back up to bobbing in this long
+    /// after; and how much of the climax sequence's speeding up a bob takes (half: up to about 1.4 times as fast).
+    public const float ComeDown = 0.4f, ComeUp = 0.8f, SeqShare = 0.5f, PaceEase = 0.3f;
+
+    public static float SmoothStep(float x)
+    {
+        x = Math.Clamp(x, 0f, 1f);
+        return x * x * (3f - 2f * x);
+    }
+
+    /// How far a bob has gone down to hold (0..1), a frame on: toward 1 while the shaft comes in it, back after.
+    public static float Come(float come, bool coming, float dt) => Math.Clamp(come + (coming ? dt / ComeDown : -dt / ComeUp), 0f, 1f);
+
+    /// A bob's pace, a frame on: eased toward half of the sequence's speeding up.
+    public static float Pace(float pace, float sequenceSpeed, float dt)
+    {
+        var wanted = 1f + (sequenceSpeed - 1f) * SeqShare;
+        pace += (wanted - pace) * MathF.Min(1f, dt / PaceEase);
+        return float.IsFinite(pace) ? pace : 1f;
+    }
+
     /// The phase (radians) moved on by <paramref name="perMinute"/>; <paramref name="topped"/>: the top of a lick passed.
-    public static float Advance(float phase, float perMinute, float dt, out bool topped)
+    /// <paramref name="held"/> (0..1): the bob stopped that much, held deep.
+    public static float Advance(float phase, float perMinute, float dt, out bool topped, float held = 0f)
     {
         var before = phase / (2f * MathF.PI);
-        var after = before + dt * Math.Clamp(perMinute, 1f, 200f) / 60f;
+        var after = before + dt * Math.Clamp(perMinute, 1f, 200f) / 60f * (1f - Math.Clamp(held, 0f, 1f));
         topped = MathF.Floor(after - 0.5f) > MathF.Floor(before - 0.5f);
         after -= MathF.Floor(after);
         return float.IsFinite(after) ? after * 2f * MathF.PI : 0f;
@@ -91,10 +113,13 @@ public static class OralMath
     /// A bob on the line from the shaft's base out along <paramref name="along"/>: how far the mouth has to move to be in
     /// the middle of it (<paramref name="entry"/>: where the shaft goes in now), how far off that the stroke has it at this
     /// moment, and where it's meant to be.
-    public static (Vector3 ToMiddle, Vector3 Stroke, Vector3 Wanted) Bob(Vector3 baseAt, Vector3 entry, Vector3 along, float length, float from, float to, float phase)
+    public static (Vector3 ToMiddle, Vector3 Stroke, Vector3 Wanted) Bob(Vector3 baseAt, Vector3 entry, Vector3 along, float length, float from, float to, float phase, float come = 0f)
     {
         var middle = length * 0.5f * (from + to);
-        var depth = length * (from + (to - from) * (0.5f - 0.5f * MathF.Cos(phase)));
+        var down = 0.5f - 0.5f * MathF.Cos(phase);
+        // The shaft's owner coming: all the way down the bob, held.
+        down += (1f - down) * SmoothStep(come);
+        var depth = length * (from + (to - from) * down);
         return (baseAt + along * (length - middle) - entry, -along * (depth - middle), baseAt + along * (length - depth));
     }
 

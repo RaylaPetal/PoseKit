@@ -35,7 +35,7 @@ public static unsafe class BodyTestsPanel
                 {
                     bend.Stop();
                     standIn.Remove("stage unhooked");
-                    plugin.TestPartner.Remove("stage unhooked");
+                    plugin.Companions.RemoveAll("stage unhooked");
                     stage.Stop();
                 }
             }
@@ -107,7 +107,7 @@ public static unsafe class BodyTestsPanel
             var registry = plugin.BodyRegistry;
             var mode = registry.ReadModeOf(who.Address);
             var shown = registry.PenisModeOf(who.Address);
-            ImGui.TextUnformatted($"{label}: {(who.Name.TextValue is { Length: > 0 } name ? name : TestPartner.DisplayName)}: read {mode}{(shown != mode ? $", partner sent {shown}" : "")}, " +
+            ImGui.TextUnformatted($"{label}: {(who.Name.TextValue is { Length: > 0 } name ? name : "a companion")}: read {mode}{(shown != mode ? $", partner sent {shown}" : "")}, " +
                                   $"race {BodyRegistry.DrawnRace((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)who.Address)}");
             PoseKitUi.TextWrappedDisabled(registry.NoteOf(who.Address));
             var hands = plugin.HandSkin;

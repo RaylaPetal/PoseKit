@@ -67,10 +67,15 @@ public sealed class BodySync : IDisposable
         list.Add(handler);
     }
 
+    /// True while the player is with someone of this screen's own (a companion, a GPose actor) instead of the partner:
+    /// no event is sent, and the partner's events, which would land on that someone, aren't taken, but for a DPS's
+    /// start and end. The profile goes on as ever.
+    public Func<bool>? Muted { get; set; }
+
     /// Sends one event to the partner, if paired. Arguments mustn't hold spaces.
     public void SendEvent(string verb, params string[] args)
     {
-        if (!pairingState.Active) return;
+        if (!pairingState.Active || Muted?.Invoke() == true) return;
         listener.SendBody(args.Length == 0 ? $"e {verb}" : $"e {verb} {string.Join(' ', args)}");
     }
 
@@ -181,6 +186,7 @@ public sealed class BodySync : IDisposable
             }
             return;
         }
+        if (words[0] == "e" && words.Length >= 2 && words[1] is not ("start" or "end") && Muted?.Invoke() == true) return;
         if (words[0] == "e" && words.Length >= 2 && events.TryGetValue(words[1], out var handlers))
             foreach (var handler in handlers)
             {

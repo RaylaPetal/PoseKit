@@ -30,6 +30,9 @@ public sealed unsafe class Oral : IBodyWriter
     public sealed class Run
     {
         public float Phase, Weight;
+        /// A bob: how much faster than set (the climax sequence building up, eased), and how far it's gone down to its
+        /// deepest and held there (the shaft's owner coming in it, 0..1).
+        public float Pace = 1f, Come;
         public bool Lick, Rim;
         /// A lick: the mouth this much further off the skin (cm).
         public float Gap;
@@ -77,6 +80,15 @@ public sealed unsafe class Oral : IBodyWriter
 
     /// Where a character has their anus set up, for a rimjob; not set: the default spot.
     public Func<nint, DpsHole>? AnusOf;
+
+    /// The climax sequence's speed over the DPS's own (1: none), and whether a shaft is coming in what it's in.
+    public Func<float>? SequenceSpeed;
+    public Func<nint, bool>? ComingInside;
+    /// A mouth's bobs or licks a minute as its row has them now: the owner, the kind (<see cref="DpsRates"/>), as set.
+    public Func<nint, int, float, float>? Rate;
+
+    /// A mouth owner's speed as set, for the row: bobs or licks a minute.
+    public float SpeedSet(nint owner, bool lick) => lick ? SetOf(owner).LickSpeed : SetOf(owner).BobSpeed;
 
     // ---------------------------------------------------------------- the settings
 
@@ -140,6 +152,9 @@ public sealed unsafe class Oral : IBodyWriter
             }
             run.Lick = link.Licks;
             run.MouthHole = link.Hole;
+            // As fast as its row in the DPS window has it now.
+            if (Rate != null)
+                set = set with { BobSpeed = Math.Clamp(Rate(link.Receiver, DpsRates.Bob, set.BobSpeed), 10f, 120f), LickSpeed = Math.Clamp(Rate(link.Receiver, DpsRates.Lick, set.LickSpeed), 10f, 150f) };
             run.Set = set;
             run.Frame = frame.Number;
             if (run.Rim != link.Rim)
@@ -189,7 +204,18 @@ public sealed unsafe class Oral : IBodyWriter
             run.Weight = run.Lick ? 0f : MathF.Max(0f, run.Weight - dt / (run.Kneel ? LickEase : Ease));
             return going;
         }
-        run.Phase = OralMath.Advance(run.Phase, run.Lick ? run.Set.LickSpeed : run.Set.BobSpeed, dt, out var topped);
+        var speed = run.Lick ? run.Set.LickSpeed : run.Set.BobSpeed;
+        var held = 0f;
+        if (!run.Lick)
+        {
+            // S&G: a little faster as the climax builds, then down to as deep as it's set to go and held while the shaft
+            // comes in it, the bob stopped; back to bobbing after.
+            run.Pace = OralMath.Pace(run.Pace, SequenceSpeed?.Invoke() ?? 1f, dt);
+            speed *= run.Pace;
+            run.Come = OralMath.Come(run.Come, ComingInside?.Invoke(from.Actor) == true, dt);
+            held = OralMath.SmoothStep(run.Come);
+        }
+        run.Phase = OralMath.Advance(run.Phase, speed, dt, out var topped, held);
         var ask = new LeanAsk { Lick = run.Lick, Fresh = run.Lick && run.Weight <= 0f };
         var fresh = run.Weight <= 0f;
         Vector3 goal, facing, along = Vector3.Zero;
@@ -325,7 +351,7 @@ public sealed unsafe class Oral : IBodyWriter
             if (!inReach) miss = $"out of reach: the mouth {far * 100f:0} cm from the shaft's base, {2.2f * length * 100f:0} at most";
             along = far > 0.02f ? toEntry / far : Bones.SafeNormal(way, Vector3.UnitZ);
         }
-        var bob = OralMath.Bob(baseAt, entry, along, length, run.Set.BobFrom, run.Set.BobTo, run.Phase);
+        var bob = OralMath.Bob(baseAt, entry, along, length, run.Set.BobFrom, run.Set.BobTo, run.Phase, run.Come);
         goal = lips + bob.ToMiddle;
         stroke = bob.Stroke;
         facing = along;

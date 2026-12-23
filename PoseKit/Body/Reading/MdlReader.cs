@@ -19,6 +19,7 @@ public sealed class MdlReader
         public string Material = string.Empty;                   // its material's name (hair meshes say so)
         public int Total;                                        // (how many vertices it has - Vertices: only those drawn, when told what's shown)
         public List<(Vector3 Position, Vector3 Normal, byte[] Indices, float[] Weights)> Vertices = new();
+        public List<int>? Triangles;                             // (asked for: its triangles, indexed into the kept Vertices; -1 a vertex not kept)
         public List<uint> Parts = new();                         // (each kept vertex's piece: its submesh's attributes - when told what's shown)
         public bool Hidden;                                      // (told what's shown: none of its pieces are - Vertices still has them all)
         public List<uint> Pieces = new();                        // (every submesh's attributes, shown or not)
@@ -34,7 +35,8 @@ public sealed class MdlReader
     /// <param name="shown">The model's attributes and shape keys switched on as it's drawn: then only the vertices the
     /// shown parts are drawn with are kept - a part hidden (an attribute off) left out, a shape key on (a flat chest made of
     /// the big one, say) as that shape. Without it: every vertex.</param>
-    public static MdlReader Read(byte[] data, bool rigidToo = false, (uint Attributes, uint Shapes)? shown = null)
+    public static MdlReader Read(byte[] data, bool rigidToo = false, (uint Attributes, uint Shapes)? shown = null,
+        Predicate<string>? keepTriangles = null)
     {
         var result = new MdlReader();
         using var stream = new MemoryStream(data);
@@ -214,8 +216,22 @@ public sealed class MdlReader
             if (position == null || (!rigidToo && (weights == null || indices == null))) { result.Meshes.Add(data0); continue; }
             data0.Total = mesh.VertexCount;
             uint[]? parts = null;
+            int[]? remap = null;
+            if (keepTriangles != null && Array.Exists(data0.Bones, keepTriangles))
+            {
+                data0.Triangles = new();
+                remap = new int[mesh.VertexCount];
+                Array.Fill(remap, -1);
+            }
             var used = shown is { } on ? UsedVertices(data, indexOffset[0], mesh.StartIndex, mesh.IndexCount, mesh.VertexCount, mesh.SubmeshIndex, mesh.SubmeshCount,
-                submeshes, shapes, shapeMeshes, shapeValues, on.Attributes, on.Shapes, out parts, out data0.Hidden) : null;
+                submeshes, shapes, shapeMeshes, shapeValues, on.Attributes, on.Shapes, data0.Triangles, out parts, out data0.Hidden) : null;
+            if (shown == null && data0.Triangles is { } raw)
+            {
+                var start = indexOffset[0] + mesh.StartIndex * 2L;
+                var end = start + mesh.IndexCount * 2L;
+                if (end <= data.LongLength)
+                    for (var at = start; at < end; at += 2) raw.Add(BitConverter.ToUInt16(data, (int)at));
+            }
             for (var v = 0; v < mesh.VertexCount; v++)
             {
                 if (used != null && !used[v]) continue;
@@ -227,9 +243,12 @@ public sealed class MdlReader
                 var w = new float[wBytes.Length];
                 for (var k = 0; k < w.Length; k++) w[k] = wBytes[k] / 255f;
                 var n = normal is { } ne ? ReadNormal(data, VertexAt(vertexOffset[0], mesh.BufferOffset, mesh.Stride, ne, v), ne.Type) : Vector3.Zero;
+                if (remap != null) remap[v] = data0.Vertices.Count;
                 data0.Vertices.Add((p.Value, n, iBytes, w));
                 data0.Parts.Add(parts != null && used != null ? parts[v] : 0);
             }
+            if (remap != null && data0.Triangles is { } indices0)
+                for (var i = 0; i < indices0.Count; i++) indices0[i] = indices0[i] >= 0 && indices0[i] < remap.Length ? remap[indices0[i]] : -1;
             result.Meshes.Add(data0);
         }
         return result;
@@ -240,7 +259,7 @@ public sealed class MdlReader
     private static bool[]? UsedVertices(byte[] data, uint lodIndexOffset, uint startIndex, uint indexCount, int vertexCount, int submeshFirst, int submeshCount,
         (uint IndexOffset, uint IndexCount, uint Attributes)[] submeshes, (ushort Start, ushort Count)[] shapes,
         (uint MeshIndexOffset, uint ValueCount, uint ValueOffset)[] shapeMeshes, (ushort BaseIndex, ushort Replacing)[] shapeValues,
-        uint attributesOn, uint shapesOn, out uint[] parts, out bool noneShown)
+        uint attributesOn, uint shapesOn, List<int>? triangles, out uint[] parts, out bool noneShown)
     {
         parts = new uint[vertexCount];   // (the piece each vertex is drawn in: the first shown submesh using it)
         noneShown = false;
@@ -268,7 +287,11 @@ public sealed class MdlReader
         var any = false;
         if (submeshCount <= 0)
         {
-            foreach (var v in index) if (v < vertexCount) { used[v] = true; any = true; }
+            foreach (var v in index)
+            {
+                triangles?.Add(v);
+                if (v < vertexCount) { used[v] = true; any = true; }
+            }
             return any ? used : null;
         }
         for (var s = submeshFirst; s < submeshFirst + submeshCount && s < submeshes.Length; s++)
@@ -279,6 +302,7 @@ public sealed class MdlReader
             {
                 if (i < startIndex || i - startIndex >= indexCount) continue;
                 var v = index[i - startIndex];
+                triangles?.Add(v);
                 if (v < vertexCount) { if (!used[v]) parts[v] = sub.Attributes; used[v] = true; any = true; }
             }
         }

@@ -86,9 +86,25 @@ public sealed unsafe class Body
         return true;
     }
 
+    /// How much higher a bone was drawn last frame than PoseKit left it (model, m): Customize+ and the like come after
+    /// us, and longer legs go down standing and forward bent. False: not measured within the last few frames.
+    public bool DrawnHigher(int index, out float higher)
+    {
+        higher = 0f;
+        if (left == null || drawnAll == null || index < 0 || index >= left.Length || index >= drawnAll.Length) return false;
+        if (drawnSerial != leftSerial || Environment.TickCount64 - leftAt > 250) return false;
+        higher = drawnAll[index].M42 - left[index].M42;
+        return float.IsFinite(higher);
+    }
+
+    private long leftAt;
+    private int leftSerial, drawnSerial = -1;
+
     /// End of the bone stage: the bones as PoseKit leaves them.
     internal void NoteLeft()
     {
+        leftAt = Environment.TickCount64;
+        leftSerial++;
         var count = Math.Min(Pose->ModelPose.Length, Pose->Skeleton->Bones.Length);
         if (left == null || left.Length != count) left = new Matrix4x4[count];
         for (var i = 0; i < count; i++) left[i] = Bones.Matrix(Pose->ModelPose[i]);
@@ -136,6 +152,7 @@ public sealed unsafe class Body
         localChange = local;
         change = delta;
         drawnAll = posts;
+        drawnSerial = leftSerial;
     }
 
     internal bool Begin()
@@ -242,7 +259,19 @@ public sealed unsafe class BodyPipeline : IBoneWriter
         frame = new BodyFrame(this);
     }
 
+    /// Hair under a tipped head (Body/Hair): told how the game left it as a body starts, hung again as it finishes.
+    public Hair.HairFall? Hair { get; set; }
+
     public void Register(BodySlot slot, IBodyWriter writer) => slots[(int)slot].Add(writer);
+
+    /// A writer put just before one already in the slot (last if that one isn't there), for a stage made later than
+    /// the one it must run ahead of.
+    public void InsertBefore(BodySlot slot, IBodyWriter before, IBodyWriter writer)
+    {
+        var list = slots[(int)slot];
+        var at = list.IndexOf(before);
+        list.Insert(at < 0 ? list.Count : at, writer);
+    }
 
     /// Asks for a character's body to be started this frame. Framework thread, every frame it's needed.
     public void Want(nint actor)
@@ -264,6 +293,7 @@ public sealed unsafe class BodyPipeline : IBoneWriter
         // A character gone from the object table may have left a freed pointer behind: never touched again.
         present.Clear();
         foreach (var obj in Plugin.ObjectTable) present.Add(obj.Address);
+        if (Hair != null) Hair.Self = Plugin.ObjectTable[0]?.Address ?? 0;
         started.Clear();
         foreach (var actor in wanted)
             if (present.Contains(actor)) Start(actor);
@@ -331,6 +361,7 @@ public sealed unsafe class BodyPipeline : IBoneWriter
         for (var i = 0; i < count; i++) body.Before[i] = pose->ModelPose[i];
         body.BeforeCount = count;
         started.Add(actor);
+        Hair?.Note(body, frame.Number);
     }
 
     private static hkaPose* PartialPose(Body body, int p)
@@ -342,11 +373,10 @@ public sealed unsafe class BodyPipeline : IBoneWriter
     }
 
     /// Records what changed this frame, and moves the hung skeletons with the bones they hang on. True: something was written.
-    private static bool Finish(Body body)
+    private bool Finish(Body body)
     {
         var pose = body.Pose;
         if (pose == null) return false;
-        body.NoteLeft();
         // Bones written last frame and not this one keep no memory: they were put back already in Start.
         body.Last.Clear();
         var count = Math.Min(body.BeforeCount, pose->ModelPose.Length);
@@ -380,6 +410,9 @@ public sealed unsafe class BodyPipeline : IBoneWriter
                     body.Last[((long)p << 16) | (uint)i] = (start, result, default, false);
                 }
             }
+        Hair?.Hang(body, frame.Dt, frame.Number);
+        // The bones as PoseKit leaves them, the hair included: what other plugins do after is measured against this.
+        body.NoteLeft();
         return body.Last.Count > 0;
     }
 }

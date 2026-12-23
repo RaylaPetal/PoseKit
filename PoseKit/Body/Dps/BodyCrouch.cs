@@ -11,8 +11,10 @@ namespace PoseKit.Body.Dps;
 /// with the legs the kiss lean has (<see cref="Legs"/>); walking stands them up again. The partner sees it (profile key
 /// <c>cr</c>, S&amp;G's too).
 /// </summary>
-/// <remarks>Adapted from Slappy &amp; Grabby (GPL-3.0, see THIRD-PARTY-NOTICES.md). S&amp;G also has a crouch key with the
-/// mouse wheel; here only the DPS sets the level.</remarks>
+/// <remarks>Adapted from Slappy &amp; Grabby (GPL-3.0, see THIRD-PARTY-NOTICES.md). The level above is the one a DPS
+/// sets by itself, as it was. Crouching by hand (S&amp;G's crouch key and wheel, 0.1.17xx) is a second level on S&amp;G's
+/// newer scale (<see cref="KissSolve.HandLegs"/>: 0 to 1 squatting, to 1.4 on the knees and sat back, to 2 folded over,
+/// past 2 risen on the knees); while it's above 0 it is the one that counts.</remarks>
 public sealed class BodyCrouch : IBodyWriter
 {
     /// Past 1: folded forward, sat on the heels (S&amp;G's CrouchMost).
@@ -37,10 +39,15 @@ public sealed class BodyCrouch : IBodyWriter
     private Func<nint> partnerActor = () => 0;
     private Func<bool> on = () => true;
     private float partnerLevel;
+    private float handLevel, partnerHand, sentHand;
+    private long handChangedAt;
+    private bool held, partnerKnown;
+    private BodySync? bodySync;
+    private double loggedAt;
 
     public BodyCrouch()
     {
-        Legs = new KissLean(this) { Holding = HandBusy };
+        Legs = new KissLean(this) { Holding = HandBusy, HeldDown = actor => held && actor == Local };
         BeforeHands = new Step(CrouchBeforeHands);
         AfterLeans = new Step(frame => Legs.HoldAll(frame));
     }
@@ -66,6 +73,9 @@ public sealed class BodyCrouch : IBodyWriter
         dps = state;
         partnerActor = partner;
         on = dpsOn;
+        bodySync = sync;
+        sync.OnEvent("cw", args => partnerHand = args.Length > 0 && BodySync.TryNumber(args[0], out var down) && float.IsFinite(down)
+            ? Math.Clamp(down, 0f, KissSolve.HandTop) : 0f);
         sync.AddProfileKey("cr",
             () => LevelOf(Plugin.ObjectTable.LocalPlayer?.Address ?? 0) is > 0.001f and var level ? BodySync.Number(level) : null,
             value => partnerLevel = value != null && BodySync.TryNumber(value, out var sent) ? Math.Clamp(sent, 0f, Most) : 0f);
@@ -76,11 +86,77 @@ public sealed class BodyCrouch : IBodyWriter
     public float LevelOf(nint actor) =>
         actor == 0 ? 0f : levels.TryGetValue(actor, out var level) ? level : partnerLevel > 0f && actor == partnerActor() && on() ? partnerLevel : 0f;
 
+    // Taken each framework tick: the writers ask from the bone stage.
+    private nint Local;
+
+    // A companion's level, set in its panel: the framework tick writes, the bone stage reads.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, float> setLevels = new();
+
+    /// A level by hand for someone of this screen's own (a companion); 0 takes it off.
+    public void SetHandLevel(nint actor, float level)
+    {
+        if (actor == 0) return;
+        if (level <= 0.001f) setLevels.TryRemove(actor, out _);
+        else setLevels[actor] = Math.Clamp(level, 0f, KissSolve.HandTop);
+    }
+
+    /// How far down a character is by hand, on the wheel's scale; 0 when not. The partner's as they sent it.
+    public float HandLevelOf(nint actor) =>
+        actor == 0 || !on() ? 0f : actor == Local ? handLevel : setLevels.TryGetValue(actor, out var set) ? set : actor == partnerActor() ? partnerHand : 0f;
+
+    /// This player's own level by hand.
+    public float HandLevel => handLevel;
+
+    /// The crouch key, every framework tick: whether it's held, and the wheel's notches since (above 0: up).
+    public void Hand(bool keyHeld, float notches)
+    {
+        held = keyHeld && on();
+        if (!held || notches == 0f) return;
+        Notch(-notches);
+    }
+
+    /// Down by this many notches of the wheel (below 0: up), from wherever a DPS or a lean already has the legs
+    /// (S&amp;G's UpdateCrouch).
+    public void Notch(float notches)
+    {
+        var me = Local;
+        if (me == 0 || !on() || notches == 0f || Plugin.ObjectTable.LocalPlayer is not { } player || Lalafells.Is(player)) return;
+        if (handLevel <= 0.001f && Legs.WheelLevelOf(me) is > 0.02f and var now)
+            handLevel = now > KissSolve.HandMost
+                ? KissSolve.HandRisen + MathF.Round((now - KissSolve.HandRisen) / KissSolve.HandStep) * KissSolve.HandStep
+                : MathF.Round(now / KissSolve.HandStep) * KissSolve.HandStep;
+        handLevel = KissSolve.HandWheel(handLevel, notches * KissSolve.HandStep);
+        handChangedAt = Environment.TickCount64;
+    }
+
     /// Every framework tick: whoever walked off stands up, and the bodies still being posed are asked for.
     public void Tick(BodyPipeline pipeline)
     {
+        Local = Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
+        // Walked off: up, and standing once they stop; the key still held: kept down, moving or not.
+        if (handLevel > 0f && !held && Legs.Moved(Local))
+        {
+            handLevel = 0f;
+            handChangedAt = Environment.TickCount64;
+        }
+        // The partner is told once the wheel has been still a moment (a tell each notch would fill the queue), and again
+        // when they've just paired.
+        if (bodySync is { } sync)
+        {
+            var known = sync.PartnerSent;
+            if (known && !partnerKnown && handLevel > 0.001f) sentHand = -1f;
+            if (!known) partnerHand = 0f;
+            partnerKnown = known;
+            if (MathF.Abs(sentHand - handLevel) > 0.001f && Environment.TickCount64 - handChangedAt > 300)
+            {
+                sentHand = handLevel;
+                sync.SendEvent("cw", BodySync.Number(handLevel));
+            }
+        }
+        if (handLevel > 0.001f && on()) pipeline.Want(Local);
         if (!on())
         {
+            handLevel = partnerHand = 0f;
             levels.Clear();
             seen.Clear();
             Legs.Forget();
@@ -97,7 +173,7 @@ public sealed class BodyCrouch : IBodyWriter
         {
             if (DpsState.Alive(actor)) pipeline.Want(actor);
         }
-        if (partnerLevel > 0f) WantAlive(partnerActor());
+        if (partnerLevel > 0f || partnerHand > 0f) WantAlive(partnerActor());
         foreach (var actor in seen.Keys) WantAlive(actor);
         foreach (var actor in Legs.Stances.Keys) WantAlive(actor);
     }
@@ -132,7 +208,9 @@ public sealed class BodyCrouch : IBodyWriter
         Legs.Begin(frame);
         var who = new HashSet<nint>(levels.Keys);
         who.UnionWith(seen.Keys);
-        if (partnerLevel > 0f) who.Add(partnerActor());
+        if (partnerLevel > 0f || partnerHand > 0f) who.Add(partnerActor());
+        if (handLevel > 0f) who.Add(Local);
+        who.Remove(0);
         foreach (var actor in who)
         {
             if (early.Contains(actor)) continue;
@@ -153,6 +231,9 @@ public sealed class BodyCrouch : IBodyWriter
     public void CrouchOne(Body body, float level)
     {
         var now = Environment.TickCount64;
+        // Down by hand: that's the level, on the wheel's own scale.
+        var byHand = HandLevelOf(body.Actor);
+        if (byHand > 0.001f) level = byHand;
         if (level > 0.001f) seen[body.Actor] = now;
         else if (!seen.TryGetValue(body.Actor, out var last)) return;
         else if (now - last > RisesFor)
@@ -160,7 +241,7 @@ public sealed class BodyCrouch : IBodyWriter
             seen.Remove(body.Actor);
             return;
         }
-        var legs = KissSolve.CrouchLegs(level);
+        var legs = byHand > 0.001f ? KissSolve.HandLegs(byHand) : KissSolve.CrouchLegs(level);
         // PoseKit's own: on the knees for a hand, they're a little apart, as someone kneels to work with their hands
         // (S&G's crouch keeps them together; its lick spreads them wider).
         if (legs.Kneel && (HandBusy(body.Actor, 0) || HandBusy(body.Actor, 1))) legs.Spread = HandSpread;
@@ -174,6 +255,12 @@ public sealed class BodyCrouch : IBodyWriter
         Legs.ArmsNote(body);
         Legs.Legs(body, unit, default, default, default, 0f, true, legs);
         Legs.ArmsPutBack(body);
+        if (byHand > 0.001f && body.Actor == Local && Plugin.Log.MinimumLogLevel <= Serilog.Events.LogEventLevel.Debug
+            && now / 1000.0 - loggedAt > 1.0)
+        {
+            loggedAt = now / 1000.0;
+            Plugin.Log.Debug($"[body] crouch {Legs.Describe(body, byHand, legs)}");
+        }
     }
 
     /// Sets how far down a character is crouched (S&amp;G sets its crouchLevel so); 0 stands them up again.

@@ -23,6 +23,12 @@ public struct LeanAsk
     public float Sway;
     /// Eased in again from nothing: the reach for the spot too.
     public bool Fresh;
+    /// A kiss: the head rolled side to side and nodded on the spot (degrees; S&amp;G's tilt).
+    public Vector2 Tilt;
+    /// How much of what each joint may bend this lean may use; 0 is all of it (S&amp;G's amount).
+    public float Amount;
+    /// The legs may go up on tiptoes: the shorter of two, mouth to mouth.
+    public bool Tiptoe;
 }
 
 /// <summary>
@@ -32,9 +38,9 @@ public struct LeanAsk
 /// restores frozen poses and carries the face and hair along, so S&amp;G's own bookkeeping for that isn't needed.
 /// </summary>
 /// <remarks>Adapted from Slappy &amp; Grabby (GPL-3.0, see THIRD-PARTY-NOTICES.md): Kiss.cs and KissLegs.cs. Left out,
-/// because nothing in PoseKit feeds them: the kiss itself, lips picked by a click, grabbing and carrying (S&amp;G keeps a
+/// because nothing in PoseKit feeds them: lips picked by a click, and carrying (S&amp;G keeps a
 /// hand that holds something in place while the body leans away).</remarks>
-public sealed unsafe class KissLean
+public sealed unsafe partial class KissLean
 {
     private const float Deg = MathF.PI / 180f;
 
@@ -79,6 +85,14 @@ public sealed unsafe class KissLean
         /// The frame a lick began anew on these legs: where the hips go is taken as it is that frame and the next.
         public long LickPlanFrom = -10;
         public readonly Vector3[] KneeShown = new Vector3[2], AnkleShown = new Vector3[2], FootShown = new Vector3[2];
+        /// Put right for how the legs are really drawn (Customize+ and the like after us): the body this much lower
+        /// (model, m) as shown, eased; as measured squatting (kept once on the knees) and on the knees; frames waited,
+        /// standing, to measure.
+        public float CompShown, CompSquat, CompKneel;
+        public int Waited;
+        /// How far down these legs are as a level of the crouch wheel (<see cref="KissSolve.HandLevelOf"/>); 0 until
+        /// half way into it.
+        public float WheelLevel;
 
         /// How far down on the knees they are drawn, 0 to 1.
         public float Down => KneelShown * Bones.SmoothStep(Math.Clamp(W, 0f, 1f));
@@ -94,6 +108,30 @@ public sealed unsafe class KissLean
     private readonly Quaternion[] armsWere = new Quaternion[2];
     private readonly bool[] armsHad = new bool[2];
     private float armsHang = 1f, firstMost = 32f, amount = 1f;
+    // This frame's legs as drawn against as left, for Place: measured at all, the knees' and the feet's, and how far down
+    // the feet are drawn standing (per character, kept).
+    private bool measured, standKnown;
+    private float kneesHigher, feetHigher, standHigher;
+    private readonly Dictionary<nint, float> standDrawn = [];
+
+    /// How far down a character's legs are as a level of the crouch wheel, whatever put them there; 0 when they aren't.
+    public float WheelLevelOf(nint actor) =>
+        stances.TryGetValue(actor, out var stance) && stance.DoneFrame >= frame - 2 ? stance.WheelLevel : 0f;
+
+    /// For the log: a crouch by hand as wanted against as drawn (S&amp;G's CrouchLog).
+    public string Describe(Body body, float level, KissLegs legs)
+    {
+        var text = FormattableString.Invariant($"level {level:0.00} {(legs.Kneel ? "on the knees" : "squatting")} (drop {legs.Drop:0.000}), heels lift {(HeelsLift?.Invoke(body) ?? 0f) * 1000f:0} mm");
+        if (stances.TryGetValue(body.Actor, out var st))
+            text += FormattableString.Invariant($", put right for how it's drawn: down {st.CompShown * 1000f:0.0} mm (squat {st.CompSquat * 1000f:0.0}, knees {st.CompKneel * 1000f:0.0}; standing the feet are drawn {(standDrawn.TryGetValue(body.Actor, out var sd) ? sd * 1000f : float.NaN):0.0})");
+        return text + (measured ? FormattableString.Invariant($" | last frame, drawn against left: feet {feetHigher * 1000f:0.0} mm, knees {kneesHigher * 1000f:0.0} mm") : " | as drawn: not measured yet");
+    }
+
+    /// A heels plugin's lift for the shoes (model, m), taken off a body on its knees; 0 when unknown.
+    public Func<Body, float>? HeelsLift;
+
+    /// Down by hand with the key held: kept down while moving.
+    public Func<nint, bool>? HeldDown;
     private long frame;
     private float dt = 1f / 60;
 
@@ -153,6 +191,24 @@ public sealed unsafe class KissLean
         // Only if it's where a mouth could be.
         return float.IsFinite(local.X) && local.Z > 0.03f * unit && local.Length() < 0.25f * unit ? local + new Vector3(0f, 0f, 0.004f * unit) : lips;
     }
+
+    /// The lips against the head, eased (S&amp;G's KissLipsSteady): they're read off the face, which can still have some of
+    /// what the mouth and the face did to it last frame on it. As read, they went back and forth with that each frame, and
+    /// the head with them, bobbing on a shaft. Read once a frame; a jump (another face) is taken at once.
+    private Vector3 LipsSteady(Body body, Vector3 read, float unit)
+    {
+        var had = lipsSteady.TryGetValue(body.Actor, out var was);
+        if (had && was.Frame == frame) return was.Local;
+        var local = had && frame - was.Frame <= 5 && Vector3.Distance(was.Local, read) < 0.1f * unit
+            ? was.Local + (read - was.Local) * MathF.Min(1f, dt / LipsEase) : read;
+        if (lipsSteady.Count > 64) lipsSteady.Clear();
+        lipsSteady[body.Actor] = (frame, local);
+        return local;
+    }
+
+    /// Seconds to make up most of a change of the lips' read spot.
+    private const float LipsEase = 0.25f;
+    private readonly Dictionary<nint, (long Frame, Vector3 Local)> lipsSteady = [];
 
     /// Where the lips are as the head is now, and which way the face looks (model).
     private static bool Mouth(Body body, int head, Quaternion restHead, Vector3 lips, out Vector3 at, out Vector3 looks)
@@ -325,7 +381,7 @@ public sealed unsafe class KissLean
         var goal = Mine(worldSpot);
         var facing = worldFacing == Vector3.Zero ? Vector3.Zero : Vector3.Transform(worldFacing, toMine);
         if (!float.IsFinite(goal.X + goal.Y + goal.Z)) return Missed("the spot isn't finite");
-        amount = 1f;
+        amount = ask.Amount > 0f ? Math.Clamp(ask.Amount, 0f, 1f) : 1f;
         for (var j = 0; j < Chain.Length; j++)
         {
             joint[j] = body.Index(Chain[j]);
@@ -338,7 +394,7 @@ public sealed unsafe class KissLean
         var unit = BodyCrouch.Unit(body);
         if (unit <= 0f) return Missed("no body size");
         if (!Bones.ReferenceModelTurn(body.Pose, head, out var restHead)) return Missed("no rest pose");
-        var lips = LipsOf(body, head, restHead, unit);
+        var lips = LipsSteady(body, LipsOf(body, head, restHead, unit), unit);
 
         // The arms as they were held before any of it: turned back to that after, not swung along with the back.
         int armLeft = body.Index("j_ude_a_l"), armRight = body.Index("j_ude_a_r");
@@ -355,7 +411,7 @@ public sealed unsafe class KissLean
         if (legs || byHand > 0.001f)
         {
             onLegs = Legs(body, unit, lips, ask.LegsAt is { } legsAt ? Mine(legsAt) : goal, facing, w, true,
-                byHand > 0.001f ? KissSolve.CrouchLegs(byHand) : null, lick: ask.Lick);
+                byHand > 0.001f ? KissSolve.CrouchLegs(byHand) : null, lick: ask.Lick, tiptoe: ask.Tiptoe);
             leanHang = armsHang;
             armsHang = 1f;
             stances.TryGetValue(actor, out var down);
@@ -413,6 +469,16 @@ public sealed unsafe class KissLean
                 var turn = angle > 0.02f && float.IsFinite(angle)
                     ? Quaternion.Slerp(Quaternion.Identity, Bones.FromTo(looks, onto), w * MathF.Min(1f, 35f * Deg / angle))
                     : Quaternion.Identity;
+                // The kissing itself: the head rolled side to side (and turned a little with it), nodded up and down, on
+                // the spot: the lips are put back on it after.
+                if (ask.Tilt != Vector2.Zero)
+                {
+                    var forward = Bones.SafeNormal(Vector3.Transform(looks, turn), Vector3.UnitZ);
+                    var right = Bones.SafeNormal(Vector3.Cross(Vector3.UnitY, forward), Vector3.UnitX);
+                    var about = Quaternion.CreateFromAxisAngle(forward, ask.Tilt.X * w * Deg) * Quaternion.CreateFromAxisAngle(Vector3.UnitY, ask.Tilt.X * 0.35f * w * Deg) *
+                        Quaternion.CreateFromAxisAngle(right, ask.Tilt.Y * w * Deg);
+                    turn = Quaternion.Normalize(about * turn);
+                }
                 if (turn != Quaternion.Identity && float.IsFinite(turn.W) && float.IsFinite(turn.X))
                 {
                     Turn(body, head, headPivot, turn);
@@ -503,7 +569,12 @@ public sealed unsafe class KissLean
                 move.Frame = frame;
             }
             moves[actor] = move;
-            if (move.Moved > 0 && move.Moved >= frame - 20)
+            // A mouth's own DPS (a bob knelt to, a lick) is never walked off: moved about while it's going, the knees eased
+            // out and the lean snapped back once they were gone; too far off, the DPS lets go of it itself. Nor down by
+            // hand with the key held (S&G 0.1.17xx).
+            var oralHere = OralLegs.TryGetValue(actor, out var oralNow) && oralNow.Frame >= frame - 2;
+            var heldHere = manual != null && HeldDown?.Invoke(actor) == true;
+            if (move.Moved > 0 && move.Moved >= frame - 20 && !oralHere && !heldHere)
             {
                 if (stance == null) return asking;
                 asking = false;
@@ -597,6 +668,24 @@ public sealed unsafe class KissLean
         }
         if (stance.DoneFrame == frame) return true;
         stance.DoneFrame = frame;
+        // Where the legs were drawn last frame against where we left them. Standing still, as the game has them: how far
+        // off the feet are drawn so, which a squat keeps them at; not known yet, a few frames waited before anything moves.
+        var wasUp = stance.W <= 0f;
+        measured = body.DrawnHigher(ankle[0], out var a0) & body.DrawnHigher(ankle[1], out var a1) & body.DrawnHigher(knee[0], out var k0) & body.DrawnHigher(knee[1], out var k1);
+        feetHigher = 0.5f * (a0 + a1);
+        kneesHigher = 0.5f * (k0 + k1);
+        standKnown = standDrawn.TryGetValue(actor, out standHigher);
+        if (wasUp && measured && MathF.Abs(feetHigher) < 0.3f)
+        {
+            if (standDrawn.Count > 64) standDrawn.Clear();
+            standDrawn[actor] = standHigher = feetHigher;
+            standKnown = true;
+        }
+        if (wasUp && !standKnown && stance.Waited < 8 && (asking || stance.Held))
+        {
+            stance.Waited++;
+            return true;
+        }
         stance.W = Math.Clamp(stance.W + (asking || stance.Held || crouch.LevelOf(actor) > 0.001f ? dt : -dt) / (stance.To.Kneel ? 0.9f : 0.5f), 0f, 1f);
         if (stance.W <= 0f && !asking)
         {
@@ -651,8 +740,17 @@ public sealed unsafe class KissLean
             armsHang = 1f - Math.Clamp(folded / KissSolve.CrouchBowMost, 0f, 1f);
         }
 
-        var hipsTo = to.Kneel ? KissSolve.SideKneeling(b, to.KneeZ, to.Sit, to.Spread) : KissSolve.SideStanding(b, to.Drop, to.Lean, to.Step, out _);
-        var haraTo = forward * (hipsTo.X * unit) + Vector3.UnitY * (hipsTo.Y * unit);
+        // Down on the knees: a heels plugin's lift for the shoes taken back off, the knees on the floor, not as high off it
+        // as the heels had them.
+        var heelsDrop = to.Kneel ? HeelsLift?.Invoke(body) ?? 0f : 0f;
+        if (!float.IsFinite(heelsDrop)) heelsDrop = 0f;
+        // Down by hand, on the knees: from as low as the deepest squat has the hips (this body's own legs, its heels taken
+        // off) sat back on to the heels, the knees as far forward as keeps the hips where the squat had them.
+        float sitNow = to.Sit, kneeZ = to.KneeZ;
+        if (to.Kneel && to.Straight) KissSolve.HandKneel(b, to, (heelsDrop + stance.CompKneel - stance.CompSquat) / unit, out sitNow, out kneeZ);
+        var hipsTo = to.Kneel ? KissSolve.SideKneeling(b, kneeZ, sitNow, to.Spread) : KissSolve.SideStanding(b, to.Drop, to.Lean, to.Step, out _, to.Straight);
+        stance.WheelLevel = stance.W >= 0.5f ? KissSolve.HandLevelOf(b, to, sitNow) : 0f;
+        var haraTo = forward * (hipsTo.X * unit) + Vector3.UnitY * (hipsTo.Y * unit - heelsDrop);
         stance.HaraShown += (haraTo - stance.HaraShown) * glide;
         // Where they're going: taken as it is till a lick's reach has begun, then glided to as the hips are.
         stance.HaraTo = haraTo;
@@ -676,10 +774,10 @@ public sealed unsafe class KissLean
             if (to.Kneel)
             {
                 // Sat back: the knees a little apart; licking: spread wide, the feet a little in behind them.
-                var apart = to.Spread > 0f ? MathF.CopySign(to.Spread * unit, aside) : aside * (1f + 0.5f * Math.Clamp(to.Sit / (68f * Deg), 0f, 1f));
+                var apart = to.Spread > 0f ? MathF.CopySign(to.Spread * unit, aside) : aside * (1f + 0.5f * Math.Clamp(sitNow / (68f * Deg), 0f, 1f));
                 var inward = to.Spread > 0f ? 0.2f * apart / unit : 0f;
                 const float rise = KissSolve.KneeUp - KissSolve.AnkleUp;
-                kneeAt = left * apart + forward * (to.KneeZ * unit) + Vector3.UnitY * (KissSolve.KneeUp * unit);
+                kneeAt = left * apart + forward * (kneeZ * unit) + Vector3.UnitY * (KissSolve.KneeUp * unit - heelsDrop);
                 var flat = MathF.Sqrt(MathF.Max(b.Shin * b.Shin - rise * rise - inward * inward, 0f)) * unit;
                 ankleAt = kneeAt - forward * flat - left * (inward * unit) - Vector3.UnitY * (rise * unit);
                 footAt = Bones.SafeNormal(-forward * 0.11f - Vector3.UnitY * 0.03f, -forward);
@@ -718,6 +816,19 @@ public sealed unsafe class KissLean
             if (!body.Read(ankle[side], out var ankleLast, out _) || !body.Read(toe[side], out var toeLast, out _)) continue;
             Turn(body, ankle[side], ankleLast, Bones.FromTo(toeLast - ankleLast, legFoot[side]));
         }
+        // Put right for how it's drawn: the whole body down (or up) so that, drawn, the feet of a squat are as high as
+        // they're drawn standing, and the knees of a kneel on the floor (S&G 0.1.17xx).
+        static float Within(float v) => Math.Clamp(v, -0.12f, 0.12f);
+        if (measured && float.IsFinite(kneesHigher) && float.IsFinite(feetHigher))
+        {
+            if (!to.Kneel && stance.KneelShown < 0.05f) stance.CompSquat = standKnown ? Within(feetHigher - standHigher) : 0f;
+            stance.CompKneel = Within(kneesHigher);
+        }
+        var squatNow = measured && standKnown && !to.Kneel ? Within(feetHigher - standHigher) : stance.CompSquat;
+        var comp = squatNow + (stance.CompKneel * all - squatNow) * Math.Clamp(stance.KneelShown, 0f, 1f);
+        if (!float.IsFinite(comp)) comp = 0f;
+        stance.CompShown += (comp - stance.CompShown) * MathF.Min(1f, dt / 0.08f);
+        if (MathF.Abs(stance.CompShown) > 0.0002f) Bones.MoveSubtree(pose, body.Subtree(hara), new Vector3(0f, -stance.CompShown, 0f));
     }
 
     /// Whether the legs of this character were placed this frame already.

@@ -15,6 +15,13 @@ public struct KissLegs
     public float Spread;
     /// Down by hand past sat on the heels: folded forward over the knees (radians at the hips).
     public float Bow;
+    /// Down by hand: the hips straight down over where they stand (squatting, not moved back as a kiss's bent knees have
+    /// them); on the knees, the knees put forward of them as far as that takes.
+    public bool Straight;
+    /// Down by hand, on the knees: how far from as low as the deepest squat had them to sat on the heels, 0..1.
+    public float KneelT;
+    /// Down by hand, on the knees, risen: the hips as high as a squat at this level of the wheel (0: not).
+    public float Rise;
     /// How hard it is on the body: the least of the ways tried.
     public float Cost;
     /// What it was worked out for.
@@ -227,10 +234,18 @@ public static class KissSolve
     }
 
     /// Standing: where the hips' joint goes (and the knee, for what's in its way).
-    public static Vector2 SideStanding(in KissSide b, float drop, float lean, float step, out Vector2 knee)
+    public static Vector2 SideStanding(in KissSide b, float drop, float lean, float step, out Vector2 knee, bool straight = false)
     {
         var ankle = b.Ankle + new Vector2(step, 0f);
-        var hip = ankle + Pitch(lean, b.Hip - b.Ankle) - new Vector2(0.3f * drop, drop);
+        var hip = ankle + Pitch(lean, b.Hip - b.Ankle) - new Vector2(straight ? 0f : 0.3f * drop, drop);
+        // Squatting straight down, deep: the feet flat, the shins tipped forward no further than an ankle bends; past that
+        // the hips go back as far as it takes. Straight down all the way, the shins ended up flat and the heels came up.
+        if (straight && b.Thigh > 0.05f && b.Shin > 0.05f)
+        {
+            var kneeMost = ankle + b.Shin * new Vector2(MathF.Sin(SquatShinMost), MathF.Cos(SquatShinMost));
+            var dy = hip.Y - kneeMost.Y;
+            if (MathF.Abs(dy) < b.Thigh) hip.X = MathF.Min(hip.X, kneeMost.X - MathF.Sqrt(b.Thigh * b.Thigh - dy * dy));
+        }
         var far = MathF.Min(Vector2.Distance(hip, ankle), b.Thigh + b.Shin - 1e-4f);
         var bend = MathF.Acos(Math.Clamp((b.Thigh * b.Thigh + far * far - b.Shin * b.Shin) / (2 * b.Thigh * far), -1f, 1f));
         knee = hip + b.Thigh * Pitch(-bend, (ankle - hip) / MathF.Max(far, 1e-4f));
@@ -376,7 +391,97 @@ public static class KissSolve
         return cost;
     }
 
-    /// How far down (S&amp;G's CrouchLegs): the knees bent more and more to 0.4, then on both knees, upright, sat back to
+    // ---------------------------------------------------------------- down by hand (S&G's Crouch.cs, 0.1.17xx)
+
+    /// Squatting: the shins tipped forward at most this far (radians).
+    public const float SquatShinMost = 50f * MathF.PI / 180f;
+
+    /// The wheel's levels: to <see cref="HandSquat"/> squatting, the feet flat, right down into a deep squat; to
+    /// <see cref="HandSat"/> on the knees, from as low as the squat left them to sat back on the heels; to
+    /// <see cref="HandMost"/> folded forward over the knees. Past that: on the knees, risen (come back up from kneeling
+    /// they straighten up on their knees first), <see cref="HandRisen"/> + how far above the deepest squat.
+    public const float HandSquat = 1f, HandSat = 1.4f, HandMost = 2f, HandKneelUp = 0.25f, HandRisen = HandMost + 0.01f, HandTop = HandRisen + HandKneelUp;
+
+    /// A notch of the wheel (40 from standing to right down, 20 of them squatting); the hips' drop at the deepest squat
+    /// (size 1); sat on the heels: this far back (degrees).
+    public const float HandStep = 0.05f, HandSquatDrop = 0.55f, HandSitMost = 68f;
+
+    /// The wheel turned: down by this much (up: below 0) from a level (S&amp;G's CrouchWheel).
+    public static float HandWheel(float level, float down)
+    {
+        if (level > HandMost)
+        {
+            var high = HandSquat - (level - HandRisen) + down;
+            if (high > HandSquat + 1e-4f) return MathF.Min(high, HandMost);
+            if (high < HandSquat - HandKneelUp - 1e-4f) return MathF.Max(high, 0f);
+            return HandRisen + (HandSquat - high);
+        }
+        // Kept on the wheel's own notches: added up notch by notch, the deepest squat came out a hair past it.
+        var next = MathF.Round((level + down) / HandStep) * HandStep;
+        level = MathF.Round(level / HandStep) * HandStep;
+        if (down < 0f && level > HandSquat + 1e-4f && next < HandSquat + 1e-4f) return HandRisen + Math.Clamp(HandSquat - next, 0f, HandKneelUp);
+        return Math.Clamp(next, 0f, HandMost);
+    }
+
+    /// How far down by hand, as legs (S&amp;G's CrouchLegs now).
+    public static KissLegs HandLegs(float level)
+    {
+        level = Math.Clamp(level, 0f, HandTop);
+        if (level > HandMost)
+            return new KissLegs { Ok = true, Kneel = true, KneeZ = 0.12f, Straight = true, Rise = Math.Clamp(HandSquat - (level - HandRisen), HandSquat - HandKneelUp, HandSquat) };
+        if (level <= HandSquat + 0.001f)
+            return new KissLegs { Ok = true, Drop = HandSquatDrop * MathF.Min(level, HandSquat) / HandSquat, Straight = true };
+        var along = (MathF.Min(level, HandSat) - HandSquat) / (HandSat - HandSquat);
+        return new KissLegs
+        {
+            Ok = true, Kneel = true, KneeZ = 0.12f, Straight = true, KneelT = along, Sit = (50f + along * (HandSitMost - 50f)) * MathF.PI / 180f,
+            Bow = MathF.Max(level - HandSat, 0f) / (HandMost - HandSat) * CrouchBowMost,
+        };
+    }
+
+    /// Down by hand, on the knees: how far sat back and how far forward the knees, so the hips are where the deepest squat
+    /// had them (this body's own legs), on to the heels, or risen as high as the squat at that level. <paramref name="lower"/>:
+    /// how much lower the knees are put than the squat's feet were (a heels lift taken off, what's put right for how it's
+    /// drawn), of the body's unit.
+    public static void HandKneel(in KissSide b, in KissLegs to, float lower, out float sit, out float kneeZ)
+    {
+        const float most = HandSitMost * MathF.PI / 180f;
+        var thigh = SideThigh(b, to.Spread);
+        var squatHip = SideStanding(b, HandSquatDrop, 0f, 0f, out _, true) + (b.Hip - b.Hara);
+        var level = (squatHip.Y - KneeUp + lower) / MathF.Max(thigh, 0.05f);
+        var from = Math.Clamp(MathF.Acos(Math.Clamp(level, -1f, 1f)), 0f, most);
+        sit = from + (most - from) * Math.Clamp(to.KneelT, 0f, 1f);
+        if (to.Rise > 0f)
+        {
+            var riseHip = SideStanding(b, HandSquatDrop * to.Rise / HandSquat, 0f, 0f, out _, true) + (b.Hip - b.Hara);
+            sit = MathF.Acos(Math.Clamp((riseHip.Y - KneeUp + lower) / MathF.Max(thigh, 0.05f), -1f, 1f));
+        }
+        kneeZ = squatHip.X + thigh * MathF.Sin(sit);
+    }
+
+    /// Legs got down by something else (a kiss, a mouth, a hand's kneel), as a level of the wheel: the wheel takes it on
+    /// from there, not from standing. <paramref name="sit"/>: how far sat back they are now.
+    public static float HandLevelOf(in KissSide b, in KissLegs to, float sit)
+    {
+        float level;
+        if (!to.Kneel) level = MathF.Max(to.Drop, 0f) / HandSquatDrop * HandSquat;
+        else
+        {
+            var thigh = SideThigh(b, to.Spread);
+            level = (b.Hip.Y - (KneeUp + thigh * MathF.Cos(sit))) / HandSquatDrop * HandSquat;
+            if (level <= HandSquat) level = HandRisen + Math.Clamp(HandSquat - level, 0f, HandKneelUp);
+            else
+            {
+                const float most = HandSitMost * MathF.PI / 180f;
+                var squatHip = SideStanding(b, HandSquatDrop, 0f, 0f, out _, true) + (b.Hip - b.Hara);
+                var from = MathF.Acos(Math.Clamp((squatHip.Y - KneeUp) / MathF.Max(thigh, 0.05f), -1f, 1f));
+                level = HandSquat + Math.Clamp((sit - from) / MathF.Max(most - from, 0.01f), 0f, 1f) * (HandSat - HandSquat);
+            }
+        }
+        return float.IsFinite(level) ? Math.Clamp(level, 0f, HandTop) : 0f;
+    }
+
+    /// How far down (S&amp;G's CrouchLegs as it was): the knees bent more and more to 0.4, then on both knees, upright, sat back to
     /// the heels at 1, folded forward past that to <see cref="CrouchMost"/>.
     public static KissLegs CrouchLegs(float level)
     {

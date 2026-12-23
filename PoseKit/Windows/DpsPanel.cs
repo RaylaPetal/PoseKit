@@ -70,6 +70,126 @@ public static class DpsPanel
                 PoseKitUi.TextWrappedDisabled($"{(side == 0 ? "Left" : "Right")} hand {why}.");
     }
 
+    /// How fast the DPS's animation plays for both (S&amp;G's DPS speed), shown while a DPS runs. Right click: 100%.
+    /// The toy remote: each one going with its Stop, and the way to its window.
+    private static void DrawRemote(Plugin plugin)
+    {
+        if (!plugin.Configuration.RemoteToysOn && !plugin.Configuration.ToyboxOn) return;
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(PoseKitUi.Muted, "Toys");
+        if (plugin.Configuration.ToyboxOn)
+        {
+            ImGui.SameLine();
+            if (ImGui.Button("Toybox...##PoseKitDpsToybox")) plugin.ToggleToybox();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("A toy in each hand, taken in and out of a spot: yours or your partner's.");
+        }
+        if (!plugin.Configuration.RemoteToysOn) return;
+        ImGui.SameLine();
+        if (ImGui.Button("Remote...##PoseKitDpsRemote")) plugin.ToggleRemote();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("The toy remote: buzz your partner's worn toys, or your own.");
+        foreach (var (label, stop) in plugin.ToyRemote.Rows())
+        {
+            if (PoseKitUi.DangerButton($"Stop##PoseKitDpsRemote{label}")) stop();
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(label);
+        }
+    }
+
+    private static void DrawSpeed(Plugin plugin)
+    {
+        if (!plugin.Dps.Active) return;
+        var speed = plugin.DpsSpeed;
+        nint me = Plugin.ObjectTable.LocalPlayer?.Address ?? 0, partner = plugin.Dps.PartnerActor;
+        var why = speed.WhyNot(me, partner);
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(PoseKitUi.Muted, "Animation");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(180 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
+        var percent = speed.Value * 100f;
+        using (ImRaii.Disabled(why != null))
+        {
+            if (ImGui.SliderFloat("Speed##PoseKitDpsSpeed", ref percent, 0f, Body.Dps.SpeedRules.Most * 100f, "%.0f%%")) speed.Set(percent / 100f);
+            if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) speed.Set(1f);
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(why ?? (speed.PartnerKnows ? "How fast the animation plays for both of you. Either of you can move it. Right click: 100%."
+                : "How fast the animation plays for both of you on your screen. Your partner's version won't see it. Right click: 100%."));
+    }
+
+    private static readonly string[] RateNames = ["Left hand", "Right hand", "Mouth", "Tongue"];
+
+    /// A speed for each hand and mouth in a DPS now, the two players' alike: moved by whoever's it is or by the one it's on
+    /// (S&amp;G's DpsRates). Right click: back to as set.
+    private static void DrawRates(Plugin plugin)
+    {
+        var rates = plugin.DpsRates;
+        nint me = Plugin.ObjectTable.LocalPlayer?.Address ?? 0, partner = plugin.Dps.PartnerActor;
+        var label = ImGui.CalcTextSize("Where").X + ImGui.GetStyle().ItemSpacing.X * 2;
+        var first = true;
+        foreach (var owner in new[] { me, partner })
+        {
+            if (owner == 0 || (owner == partner && owner == me)) continue;
+            for (var kind = 0; kind < 4; kind++)
+            {
+                if (!rates.Used(owner, kind)) continue;
+                var set = kind >= Body.Dps.DpsRates.Bob ? plugin.Oral.SpeedSet(owner, kind == Body.Dps.DpsRates.Lick) : plugin.DpsHands.SetOf(owner, kind).Speed;
+                if (kind <= Body.Dps.DpsRates.RightHand && plugin.DpsHands.ModeOf(owner, kind) == 3) continue;
+                var value = rates.Shown(owner, kind, set);
+                if (first)
+                {
+                    ImGui.Spacing();
+                    ImGui.AlignTextToFramePadding();
+                    ImGui.TextColored(PoseKitUi.Muted, "Speed");
+                    first = false;
+                }
+                ImGui.SameLine(label);
+                var (min, max) = Body.Dps.DpsRates.Range[kind];
+                ImGui.SetNextItemWidth(180 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
+                using (ImRaii.Disabled(!rates.Slides(owner)))
+                {
+                    if (ImGui.SliderFloat($"{(owner == me ? "Your" : "Their")} {RateNames[kind].ToLowerInvariant()}##PoseKitRate{(owner == me ? 0 : 1)}{kind}", ref value, min, max, "%.0f a minute"))
+                        rates.Change(owner, kind, value);
+                    if (ImGui.IsItemDeactivatedAfterEdit()) rates.Commit(owner, kind);
+                    if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) rates.Reset(owner, kind);
+                }
+                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                    ImGui.SetTooltip(rates.Slides(owner) ? owner == me ? "How fast it goes while this lasts. Right click: back to your setting." : "Asks your partner's side to go this fast."
+                        : "Your partner's version doesn't take a speed from you.");
+                ImGui.NewLine();
+            }
+        }
+    }
+
+    /// Who the row's DPS is with, once there's a choice: the partner, a companion, an actor in GPose.
+    private static void DrawWith(Plugin plugin, nint with)
+    {
+        var others = plugin.Bodies.Others();
+        if (others.Count == 0 || (others.Count == 1 && others[0].Kind == Body.BodyKind.Partner)) return;
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(PoseKitUi.Muted, "With");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(200 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
+        var partner = plugin.PairingState.Active ? plugin.PairingState.Peer?.Name ?? "your partner" : "";
+        var label = with != 0 ? plugin.Bodies.NameOf(with) : partner.Length > 0 ? partner : "nobody picked";
+        using (var combo = ImRaii.Combo("##PoseKitDpsWith", label))
+        {
+            if (combo)
+            {
+                if (partner.Length > 0 && ImGui.Selectable($"{partner} (your partner)", with == 0)) plugin.Bodies.With = 0;
+                foreach (var (actor, name, kind) in others)
+                    if (kind != Body.BodyKind.Partner && ImGui.Selectable($"{name}##{actor:X}", with == actor)) plugin.Bodies.With = actor;
+            }
+        }
+        if (with != 0)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(PoseKitUi.Muted, "this screen only");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("With one of your own, nothing is sent to your partner, and what they do isn't shown on you meanwhile.");
+        }
+    }
+
     // What the row is set to: this session's, following whatever DPS is running until the player changes it.
     private static Body.Spot rowSpot = Body.Spot.Pussy;
     private static string followed = "";
@@ -82,8 +202,10 @@ public static class DpsPanel
         var configuration = plugin.Configuration;
         if (!configuration.DpsOn) return;
         ImGui.Spacing();
+        var with = plugin.Bodies.With;
         var unavailable = TogetherPanel.LalafellReason(plugin, "DPS isn't available for Lalafells.") ??
-                          (plugin.PairingState.Active ? null : "Pair with someone first.");
+                          (plugin.PairingState.Active || with != 0 ? null : "Pair with someone first, or add a companion.");
+        DrawWith(plugin, with);
         var current = plugin.Dps.Current;
         // A DPS that started or changed by itself: the row shows it.
         var running = current is { } c0 ? $"{c0.Spot}|{c0.IGive}|{c0.Anal}|{c0.BothHands}" : "";
@@ -152,7 +274,10 @@ public static class DpsPanel
             ImGui.TextColored(PoseKitUi.Muted, now.On ? $"Running with {now.Partner}" : $"Starting with {now.Partner}...");
         }
 
+        DrawSpeed(plugin);
+        DrawRates(plugin);
         DrawSelf(plugin);
+        DrawRemote(plugin);
 
         void SetMine(bool value)
         {

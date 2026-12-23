@@ -71,6 +71,20 @@ public static class HandMath
         return StrokeGrip(phase, two ? MathF.Min(lowest + handWidth, 0.9f) : lowest, amount);
     }
 
+    /// A stroke on a shaft that's in someone's mouth too (S&amp;G's StrokeUnderLips): the hand kept below the lips, its
+    /// stroke squeezed into what's left out of the mouth; all the way in, held at the base. <paramref name="inside"/>: how
+    /// far the shaft is in the mouth (m).
+    public static float StrokeUnderLips(float grip, float shaftLength, float inside)
+    {
+        var length = MathF.Max(shaftLength, 0.05f);
+        if (!float.IsFinite(inside)) return grip;
+        var handHalf = Math.Clamp(0.05f / length, 0.06f, 0.3f);
+        var top = Math.Clamp((length - inside) / length - handHalf, 0f, 1.08f);
+        var lowest = Math.Clamp(0.065f / length, GripMin + 0.03f, 0.6f);
+        if (top <= lowest) return lowest;
+        return lowest + (grip - lowest) * (top - lowest) / (1.08f - lowest);
+    }
+
     /// A stroke's phase a frame on, at so many a minute (10 to 240).
     public static double Advance(double phase, float dt, float perMinute)
     {

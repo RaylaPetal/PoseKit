@@ -218,10 +218,145 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   MouthHoles slot, after the kneel and lean) holds the shaft's base and rests the other hand on a thigh (`OralHands`). It notes `ShaftTouches`, `DpsState.NoteHand` and `BodyReactions.FingerNote`. `TitsStroke` is S&G's
   titjob (build-up before coming via `ClimaxService.ComeLater`, skin-read cleavage, crouch to the shaft; profile key `tj`).
   Both hands go on one shaft (`HandMath.StrokeGripAt` two), and `DpsState.SelfHands` (event `sh <side> <0|1|2>`, the DPS
-  row's Self) is a hand on oneself, kept out of `Links`, which are always between two characters; S&G's solo climax
-  build-up isn't ported.
+  row's Self) is a hand on oneself, kept out of `Links`, which are always between two characters.
+- DPS poses at S&G 0.1.1775 (dps-poses-parity; the plan is `openspec/changes/dps-poses-parity/design.md`):
+  - Tapping (`DpsHands.Pat.cs`, pure `PatMath`/`TapSet`, S&G's PenisPat.cs): a hand on a soft penis taps it instead of
+    stroking (per hand: only a soft one, never, always; profile keys `tl tr`). Its `Knock` writer goes right after
+    `PenisSoft` in the SoftPenis slot; a landing raises `DpsHands.Tapped` (sound, moan) and `PenisSoft.Tapped`.
+  - Rates (`DpsRates`, S&G's DpsRates.cs): each hand's and the mouth's speed for this DPS, moved by either of the two in
+    the DPS row; profile key `rk` says whether a player takes the partner's, events `rt <kind> <value|->` (asked) and
+    `rw <kind> <value>` (taken). `DpsHands.Rate` and `Oral.Rate` read it.
+  - Crouch by hand (`BodyCrouch.Hand`/`Notch`, pure `KissSolve.HandWheel/HandLegs/HandKneel`, S&G's Crouch.cs): a held
+    quick key with the mouse wheel (`Input/WheelHook.cs`, a window subclass after S&G's PhoneMouse.cs, on only while
+    the key is down) or the lower/higher keys step the level: squat to 1, sat on the heels to 1.4, bowed to 2, risen on
+    the knees past it. It starts from where a DPS or kiss already has the legs (`KissLean.WheelLevelOf`). Event
+    `cw <level>`; `cr` stays the automatic level's key. `KissLean` puts right how the legs are drawn against how it left
+    them (`Body.DrawnHigher`, `CompShown`) and takes a heels plugin's lift off a kneel (`Plugin.HeelsLift`).
+  - A climax of one's own (`Climax/SoloClimax.cs`, pure `SoloMath`, S&G's SoloClimax.cs): Cum alone with a hand on
+    oneself builds for 9 s (faster strokes, the body tensing and rocking), comes, rests; events `ss <seconds in>`, `sx`.
+    It is a writer in the Climax slot before `BodyClimax`.
+  - The shaft and the hand that holds it (`DpsHands.StrokeFollow.cs`, pure `StrokeLift`, S&G's StrokeFollow.cs): the
+    `Lift` writer (before the shaft's throbs) raises a held shaft, the `Grips` writer (after them) puts the hand back on
+    a shaft the throbs moved. Keep the Climax slot's order as `Plugin` registers it.
+  - Resting hands are shaped to what they lie on (`TouchShapes.cs`, S&G's TouchPresets tables, `DpsHands.Rest.cs`): the
+    area's hand shape and finger direction, each finger then curled onto the measured round.
+  - Hug (`Hug`, `DpsHands.Hug.cs`, pure `HugMath`, S&G's Hug.cs): `/posekit hug`, the ring, a quick key. Helper kind 5:
+    two skin points on the partner's far side picked by S&G's scoring as it starts, followed on the posed skin
+    (`SkinPose.One`). `DpsHands.HugReach` (OralTits, just before `BodyCrouch.AfterLeans`) brings the body to them first
+    with `KissLean.HandsReach` (S&G's HandsLegs: legs, then the back up to 30 degrees a joint, tiptoes when high); that
+    reach is for hands laid on someone only, never a hand DPS. Events `hg 1|0`; each screen picks the points itself.
+  - Kiss (`KissAction`, S&G's short kiss): `/posekit kiss`, the ring, a quick key. Both bodies lean: `KissLean.Share`
+    (S&G's KissShare) finds where the two mouths meet by height (tiptoes for the shorter, bent knees or a kneel for the
+    taller), each head tipped 12 degrees so the noses pass; 2.5 s from when the lips meet. Events `ks 1|0`. Registered
+    after `LickClean`, before `BodyCrouch`. `KissFace` (framework thread, S&G's Expressions.cs) holds the game's own
+    Pucker Up face pose on both through the timeline's face slot and takes it off with Straight Face; never an emote.
+    `BodySound.Kiss` plays as the lips meet, each second held and as they part (S&G's timing; the takes are the soft
+    closed-mouth `suck_2` ones, S&G's kiss files can't be copied). Setting `KissSounds`.
 - Whose settings: `DpsSessions.WhoseOf` (`BodyWhose`). A partner who sent no profile gets S&G's answer per setting, not the
   defaults. `SpotEditor` sets this player's pussy, anus and mouth spots by a click on the skin.
+- Expressions at S&G 0.1.1775 (dps-expressions): `FaceMotion` (pure, S&G's FaceDynamics.cs) is each face's motion on top
+  of the reactive poses: the jaw on the playing moan's own samples (`Faces.Voice`, queued by `BodySounds`), a kick on each
+  impact, eyes that wander and roll, the climax on the body's own clock (`Faces.NoteClimax`, from `BodyClimax.Started`
+  and `ClimaxService.ShaftCame`). `ExpressionStyles` holds S&G's eight styles (profile keys `xr xg`: style and tongue as
+  receiver and giver), blended in `Faces.Wear` with the reactions at 0.4 over them; `TongueRig` puts the tongue out past
+  the teeth (`xt` lift and side). `MoanVoice` (pure, S&G's MoanDynamics.cs) is when a voice moans; `BodySounds.Moans`
+  runs one per character and S&G's rules round it (`MoanPeak`, `RoomBeforePeak`). The takes aren't graded by strength, so
+  a moan's energy is only in its gain. Drool (`Fluids.Drool.cs`, pure `DroolSim`, S&G's Drool.cs; key `xd`): a strand
+  on `StandInShape.Strand` per face, from the point `Faces.DroolFrom` gives, within 4 m of the camera: a spot the player
+  clicked on their lip or tongue (`DroolPicker`, pure `DroolSkin`, S&G's DroolPick.cs/DroolMesh.cs; the face skin's lip
+  and tongue surfaces with triangles are `SkinCloud.Lip`/`Tongue`, `MdlReader`'s `keepTriangles`; saved as a rest
+  position, profile key `xp`), else S&G's automatic placing plus the player's nudge. While picking, `Faces.Pick` holds
+  the face in its drooling look.
+- The DPS's animation speed (`DpsSpeed`, pure `SpeedRules`; dps-speed, S&G's DpsSpeed.cs): 0 to 400% for both
+  characters' base animation (`LoopReader.BaseControls`), in the DPS row and `/posekit speed`. It is the one writer of
+  animation speed and keeps each control's own speed: `ClimaxService` builds from `Value` (`SequenceMath.SpeedFrom`) and
+  writes only through `Drive`/`HoldAt`/`Release`. Never call `LoopReader.SetSpeed` or `Hold` from anywhere else. Event
+  `sp <speed> <count>` (a count not seen before wins), profile key `sv` (the build knows the speed); 100% again as a DPS
+  starts and ends. `PartnerLoopSync` rests under 5%.
+- Limp limbs (`Limp/`, limp-limbs; S&G's Dangle.cs): `LimpParts` holds S&G's spec, limit and style tables, `LimpSwing`
+  the pure movement (a rod under gravity, a slump for the back, a spring on the body for short parts, the knee's hinge,
+  joint limits), `Limp` the writer, last in OralTits (after `BodyCrouch.AfterLeans`). `/posekit limp`, a quick key, the
+  Body settings' Limp limbs section; profile keys `lp ls lt ly`. An arm a hand is using (`DpsHands.ArmTaken`) is left
+  alone, arm included (S&G leaves only the hand and fingers). The penis (`LimpParts.Penis`, the erect chain) is its own
+  writer, `Limp.Shaft`, put before `PenisSoft` in the SoftPenis slot (`BodyPipeline.InsertBefore`): not while its owner is
+  a DPS giver, a hand strokes it or a line-up runs, and held still under a resting hand. "NPCs too" (`LimpNpcs`, this
+  screen only): event and battle NPCs within 18 m of the camera, nearest 12, and a cutscene's actors (up to 40) hang as
+  the player is set. No balloons, carry, weapons or humanized pets.
+- Slaps (`Slaps/`, slaps; S&G's Interaction.cs, Physics.cs, Bodies.cs): `SlapZones` (pure) holds S&G's ten parts and its
+  bone spring (`SlapSpring`), `Slaps` the rest: a mode (`/posekit slap`, the ring, a quick key; S&G's is a held key) that
+  draws a ring on each part of the player and the partner, a click slaps (left or right hand by the button, Shift both
+  sides). A writer in BellyJiggle after `Jiggle`: the springs go on top of the jiggle, the shaft is left to a DPS or a
+  hand. The hand is a quick kind-4 helper (`DpsHands.SlapHelp`/`Slappers`/`SlapHeld`, `Hold.Quick`), the hit lands as
+  the swing does; a penis is slapped from the slapper's side, fingers along the shaft (`ShaftSide`, S&G's SlapShaftSide). Event `sl <who 0|1> <zone> <both> <hand>`, profile key `sa` ("0": can't be slapped); `Landed` feeds
+  `RealToys.Slapped`. Sound `BodySound.Slap` (`sounds/slap_0_*.ogg`, the pack's Spanks), five a second at most from the
+  partner.
+- Mouse grabs (`Slaps/Slaps.Grab.cs`, mouse-grabs; S&G's Interaction.cs, Physics.cs): in Slap mode a click shorter than
+  0.18 s is a slap, a longer press grabs: the part's spring is held at `SlapSpring.GrabTargets` of the drag (flat to the
+  camera, `ScreenToWorldMove`), squeezed, with S&G's shares per part (`SlapZones.GrabOf`), and let go past 30% over
+  reach. A press on bare skin rests a hand there that slides with the mouse (`SkinPick`, `SkinPose.One`). Ctrl on
+  release keeps the hand (`LastHeld`, which Undress reads). Hands are kind-4 helpers through `DpsHands.SlapHelp`.
+  Events `gr <who> <hand> <zone|-1> <both> <x y z>` (4 a second while it moves) and `gx <hand>`. Not built: ears, tail
+  and hair pulls (S&G's LooseChains), the tail drag and fit, the elbow wheel, walking over, the hand preview.
+- Undress (`Undress/Undress.cs`, undress; S&G's Undress.cs): `/posekit undress` or a key takes off the piece under the
+  hand placed last (S&G's slot rule: gloves near a wrist, headwear above the neck, shoes below the shin, legwear below
+  the pelvis, else the top) through Glamourer's IPC (`SetItem.V3` with item 0, the state kept first for
+  `ApplyState`), only ever on the local character: the partner is asked (`ud <slot|99>`, answer `ua 0|1`, a refusal
+  holds 15 s) and their own game does it. `/posekit redress [partner]`. Not built: S&G's underwear layer and
+  PartialUndress.
+- Hair fall (`Hair/`, hair-fall; S&G's HairFall.cs): `HairStrands`/`HairFile` are S&G's file nearly as it is (the
+  game's `.phyb` physics read, each lock settled hanging still). `HairFall` is called by `BodyPipeline` only: `Note` at
+  the end of `Start` (the hair as the game left it; the frozen-pose rule has already put our writes back) and `Hang`
+  in `Finish` after the hung skeletons moved and before `NoteLeft`. From a 2 degree tip, the turn between hanging from
+  the game's head and from ours goes on each strand bone, eased 0.12 s; its writes go into `Body.Last`. Setting
+  `HairFallOn`; off for the session after two failures.
+- The roster and companions (own-actors; S&G's Actors.cs): `Bodies` answers who "the other body" is (`With`: a companion
+  or a GPose actor the player picked, else the partner) and whether that is the partner's to hear (`Synced`). Nothing
+  else was re-keyed: `DpsSessions.PartnerActor` returns `Bodies.Other`'s pick, `WhoseOf` still knows only the real partner
+  (a companion is `Anyone`, so it gets the player's own settings), and `BodySync.Muted` stops events both ways while
+  someone of this screen's own is picked (the partner's `start` un-picks them). A DPS with a companion is the old Debug
+  path: a `Local` session (`StartFromRow`/`StartFromPlay` with `With` set). `DpsSessions.Scenes` are links between two
+  bodies that aren't the player (`DpsState.SetSceneLinks`, after `OwnLinks` in `Links`); a scene moves nobody into
+  place. `Companions/Companions.cs` is the Debug `TestPartner` made general: up to six, a copy of the player (Penumbra's
+  cutscene parent gives it the player's mods and animations) or a look from an MCDF file (`McdfReader`, pure and checked
+  like a shared mod; `Looks`: a name of its own, a Penumbra temporary collection, Glamourer, Customize+; files unpacked
+  under the config dir's `looks/`, deleted with the companion and swept on load). Removed on zone change, logout, a duty,
+  PvP and unload, each with a `[companions]` log line. Per companion: place, turn, lying, offset, crouch
+  (`BodyCrouch.SetHandLevel`), genitals (`BodyRegistry.SetSentMode`), "put into my animation" (`BaseOverride`, both
+  restarted in step). Never touch a companion off the framework thread but in its `BeforeDraw`. `ClimaxService.OtherComes`
+  is the ring's "Make them come". Not built: a full body profile per companion (only genitals; spots are the player's
+  on a copy), leading or carrying, a companion seen by others.
+- GPose (own-actors): `Bodies.Drawn(actor)` maps the player and the partner to their GPose copies (object index 200 and
+  up, same name and world) while `IsGPosing`, and `Bones.Pose` goes through it. So every session, crouch level and hand
+  stays keyed by the original character and simply draws on the copy; nothing is re-keyed on entering or leaving. Others
+  in the scene (another plugin's actors) are `BodyKind.Actor`: they can be picked as `With` and put in scenes, with
+  their genitals set for as long as GPose lasts. `Configuration.ShowInGpose` keeps PoseKit's windows there
+  (`UiBuilder.DisableGposeUiHide`). All bone writes go through `Body`, `FaceBones` or `Body.Last` (hair), which is what
+  keeps a paused pose from adding up; a new writer must not keep bone memory of its own. Animation speed, restarts and
+  loop sync still act on the originals, not the copies.
+- The Toybox (`Toybox/`, toys groups 2 and 3; S&G's ToyBox.cs, GripTables.cs): `ToyDefs` (pure: the six toys with S&G's
+  numbers, the stroke patterns, `Profile` for how thick each is drawn) and `ToyShape` (pure: `Bend` the sag out of the
+  hand, `ArcInto` the curve into a spot), `Toybox` (framework thread: a `ToySlot` per hand in `Configuration`, held and
+  Motion for the session, the partner's as sent; and the cum stage's third guest, `CumStage.Third`: each toy's joints from
+  the hand as the frame left it, drawn with `StandInShape.Toy`'s six tubes). The arm is `DpsHands.Toy.cs` (`PoseToys`,
+  last in `DpsHands.Write`): the plain arm to S&G's held pose plus the player's sliders, in Motion to the nearest spot
+  (`HeldToyRun`), the hand shaped from `GripTables` (S&G's GripTableData.cs numbers) and each finger closed on the toy.
+  A hand with a DPS, a grab or a helper on it keeps the toy but isn't posed. There is no shaft source: a toy calls
+  `DpsState.NoteDepth` with a giver that is nobody (a negative id), and `DpsBend` is untouched; a spot a real DPS has gets
+  no toy notes. The wand is felt through `WornToyStage.Feel`. Event `ty <hand> 0|1 …` (on a change, four a second at
+  most, again on a new pairing), profile key `tb` ("0": no toys on me). `/posekit toybox [motion|stop]`, the ring, the
+  DPS row, quick keys. It lives outside `Toys/` because it syncs. Not built: S&G's toy models and hand gizmos, the collar
+  swing, the hold deep while the one it's in comes.
+- The toy remote (`Remote/`, toy-remote; S&G's RemoteToy.cs, RemoteToyProps.cs): `RemotePatterns` (pure: the four toys,
+  the six patterns, `WornSet`/`RemoteSource` as sent), `ToyRemote` (framework thread: this player's remote on their own
+  toys or the partner's, the ask and its answer, `Runs` for the bone stage), `WornToyStage` (the cum stage's second
+  guest, `CumStage.More`: each toy placed on the finished frame, S&G's tremble, moans and face, the motor sound, a
+  kind-4 hand to the strongest toy through `DpsHands.ToyHelp`), `Windows/RemoteWindow.cs` (`/posekit remote [stop]`,
+  the ring, the DPS row). Toys are drawn with `StandInShape.Toy` (tubes and balls, `FluidMaterial.Kind.Toy`; the vibrator is S&G's curved one on its
+  own joints, bent along the way in, drawn as one tube), one
+  stand-in and one colour a wearer; a new colour is a new stand-in, so the picker applies on release. Profile key `rg`
+  (always sent while on), events `rq`, `ra 0|1`, `rl <0 own|1 yours> <pattern> <speed> <four levels> <button>` (on a
+  change, four a second at most), `rx 0|1`. An allow holds for the pairing; a refusal 20 s, an end 8 s. It never
+  drives a real toy: whether a remote may is the user's open decision, and `Toys/` stays without `BodySync`.
 - `Reactions/` (body-reactions): `BodyReactions` turns the bend's `DepthChanged` notes into S&G's impacts and mouth strokes
   (public `Impact`/`MouthStroke` events for sounds), holds each body's jiggle, hole and mouth state, whose settings apply
   (`SettingsOf`: the partner's sent profile keys `jg jgs jgd jgr mo ho hg fm` on the partner, own on anyone else) and the
@@ -297,8 +432,15 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   settings carry over.
 - `Windows/DpsWindow.cs` (`/posekit dps`, a quick key, the quick library's button) shows the running DPS and draws
   `DpsPanel`'s row, the same one the Together panel draws.
-- Debug only: `BoneTest` (`/posekit bonetest [bend]`), `StandInTest` (`/posekit standintest`, `/posekit fluidtest [rrggbb]`) and "Debug: body tests" in
+- Debug only (the test partner is now the first companion): `BoneTest` (`/posekit bonetest [bend]`), `StandInTest` (`/posekit standintest`, `/posekit fluidtest [rrggbb]`) and "Debug: body tests" in
   the settings (genitals, notes, spot markers, a DPS forced with the target on this screen, each reaction alone).
+
+**Real toys** (`Toys/`, toys change, S&G's Toys.cs/ToyMixer.cs/ToyLink.cs): `RealToys` feeds the player's own hardware
+toys from `BodyReactions.Impact`, `DpsState.DepthChanged` and `HandMoved`, for the local character only; `ToyMixer` (pure:
+level, pulses, `ToyStroke`, `ToyGate`) and `ToyLink` (its own thread, Buttplug C# to Intiface Central on this PC, latest
+value only, zero when the game is quiet 0.5 s) are S&G's files nearly as they are, formatting included. Off until turned
+on; Stop button, `/posekit toys stop` and a quick key zero everything and turn it off. Nothing about toys may ever go in
+a pairing message: no `BodySync` in `Toys/`. The in-game Toybox is `Body/Toybox/`.
 
 **Freecam** (`Camera/`): see `PoseKit/Camera/README.md`.
 

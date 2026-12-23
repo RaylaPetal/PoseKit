@@ -22,6 +22,12 @@ public enum BodySound
     Moan,
     /// A shaft throbbing as it comes.
     Throb,
+    /// Lips on lips: a soft, wet smack.
+    Kiss,
+    /// An open hand on skin.
+    Slap,
+    /// A toy's motor, a second of it; pieces follow one another while it runs.
+    Vibe,
 }
 
 /// <summary>
@@ -75,6 +81,10 @@ public static class SoundSynth
             BodySound.Stroke => Stroke(WayOf(kind, take), random),
             BodySound.Finger => Finger(random),
             BodySound.Throb => Throb(random),
+            BodySound.Kiss => Suck(2, false, random),
+            // The driest of the claps: a hand, not hips.
+            BodySound.Slap => Impact(2, random),
+            BodySound.Vibe => Vibe(random),
             _ => Moan(style, random),
         };
         return Finish(samples, Peak(kind));
@@ -86,6 +96,7 @@ public static class SoundSynth
         BodySound.Squelch or BodySound.Throb => 0.7f,
         BodySound.Gag => 0.6f,
         BodySound.Lick => 0.4f,
+        BodySound.Vibe => 0.3f,
         BodySound.Stroke => 0.8f,
         BodySound.Finger => 0.85f,
         _ => 0.5f,
@@ -150,6 +161,26 @@ public static class SoundSynth
         Ping(s, 0.01f, r, low, 0.05f, 0.25f, -0.3f);
         Noise(s, 0f, length, r, 260f, Range(r, 480f, 600f), 1.3f, 0.3f, Slip(r, length, 40f, 0.3f, t => Swell(t / length, 0.25f)));
         Wet(s, 0.02f, length * 0.8f, r.Next(10, 18), r, 350f, 1800f, 0.22f, 0.25f);
+        return s;
+    }
+
+    /// A small motor through flesh: its turn's own low tone and the overtones, each weaker, never quite steady; faded in
+    /// and out so one piece runs into the next. (S&amp;G plays recorded pieces of 1.06 s; these are made.)
+    private static float[] Vibe(Random r)
+    {
+        const float length = 1.06f;
+        var s = Buffer(length);
+        var hum = Range(r, 138f, 162f);
+        var wobble = Range(r, 4f, 7f);
+        var phase = 0.0;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var t = i / (float)Rate;
+            phase += hum * (1f + 0.012f * MathF.Sin(2 * MathF.PI * wobble * t)) / Rate;
+            var p = (float)(phase % 1.0 * 2 * Math.PI);
+            var v = MathF.Sin(p) + 0.55f * MathF.Sin(2 * p + 0.4f) + 0.32f * MathF.Sin(3 * p + 1.1f) + 0.18f * MathF.Sin(5 * p) + 0.1f * MathF.Sin(8 * p + 0.7f);
+            s[i] = v * 0.4f * Math.Clamp(MathF.Min(t / 0.06f, (length - t) / 0.06f), 0f, 1f);
+        }
         return s;
     }
 

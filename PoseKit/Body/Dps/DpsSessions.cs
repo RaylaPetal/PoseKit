@@ -167,8 +167,77 @@ public sealed unsafe class DpsSessions : IDisposable
     private Configuration Config => plugin.Configuration;
     private static double Now => Environment.TickCount64 / 1000.0;
 
-    /// The partner's character as last found (0: none), whose profile settings apply to it.
-    public nint PartnerActor => partnerSentFor;
+    /// Who the body features may touch, and who the player is with: set once by the plugin.
+    public Bodies? Roster { get; set; }
+
+    /// The other body in everything the player does: who they picked of their own (a companion, a GPose actor), else
+    /// the partner's character as last found (0: none). The partner's sent settings apply to the partner only
+    /// (<see cref="WhoseOf"/>).
+    public nint PartnerActor => Roster?.With is { } with && with != 0 ? with : partnerSentFor;
+
+    /// The player's own session is on this screen only (with a companion, forced in Debug).
+    public bool Local => session?.Local == true;
+
+    // ---------------------------------------------------------------- scenes between others
+
+    /// A DPS between two bodies neither of which need be the player: companions, GPose actors. This screen only.
+    public sealed record Scene(nint Giver, nint Receiver, Spot Spot, bool Anal);
+
+    private readonly List<Scene> scenes = [];
+    public IReadOnlyList<Scene> Scenes => scenes;
+
+    /// Starts a scene, one for each two bodies (the same two again replaces theirs). Null, or why not.
+    public string? AddScene(nint giver, nint receiver, Spot spot, bool anal)
+    {
+        if (!Config.DpsOn) return "DPS is turned off in the settings.";
+        if (giver == 0 || receiver == 0 || giver == receiver) return "Pick two different characters.";
+        if (Roster == null || Roster.KindOf(giver) == BodyKind.Unknown || Roster.KindOf(receiver) == BodyKind.Unknown) return "One of them is gone.";
+        if (giver == LocalAddress || receiver == LocalAddress) return "A DPS of your own is started from the row above.";
+        if (Roster.KindOf(giver) == BodyKind.Partner || Roster.KindOf(receiver) == BodyKind.Partner) return "A scene is between your own companions or the actors in GPose, not your partner.";
+        if (BodyRegistry.DrawnLalafell(giver) || BodyRegistry.DrawnLalafell(receiver)) return "DPS isn't available for Lalafells.";
+        var isHand = BodySpots.IsHand(spot);
+        anal &= spot == Spot.Mouth || isHand;
+        if (!isHand && spot != Spot.Mouth && !HasShaftBones(giver)) return $"{Roster.NameOf(giver)}'s body has no shaft bones to bend (it needs a body mod with them).";
+        if (isHand && !anal && !HasShaftBones(giver) && Fingered(giver) != true) return $"{Roster.NameOf(giver)}'s body has no shaft bones (it needs a body mod with them).";
+        scenes.RemoveAll(s => (s.Giver == giver && s.Receiver == receiver) || (s.Giver == receiver && s.Receiver == giver));
+        scenes.Add(new Scene(giver, receiver, spot, anal));
+        penisSoft.SnapHard(giver);
+        return null;
+    }
+
+    public void EndScene(Scene scene) => scenes.Remove(scene);
+
+    public void EndScenes() => scenes.Clear();
+
+    /// Every tick: scenes whose bodies are gone dropped, their links made (replaced only on a change).
+    private void StepScenes(List<nint> actors)
+    {
+        if (scenes.Count == 0)
+        {
+            if (sceneKeys.Count > 0)
+            {
+                sceneKeys.Clear();
+                state.SetSceneLinks([]);
+            }
+            return;
+        }
+        scenes.RemoveAll(s => !Config.DpsOn || Roster == null || !DpsState.Alive(s.Giver) || !DpsState.Alive(s.Receiver)
+                              || Roster.KindOf(s.Giver) == BodyKind.Unknown || Roster.KindOf(s.Receiver) == BodyKind.Unknown);
+        var keys = new List<(nint, nint, Spot, bool, bool)>();
+        foreach (var s in scenes)
+        {
+            var noShaft = s.Spot == Spot.Mouth ? OralLicks(s.Giver) : BodySpots.IsHand(s.Spot) && Fingered(s.Giver) == true;
+            keys.Add((s.Giver, s.Receiver, s.Spot, s.Anal, noShaft));
+            foreach (var actor in new[] { s.Giver, s.Receiver })
+                if (!actors.Contains(actor)) actors.Add(actor);
+        }
+        if (keys.Count == sceneKeys.Count && keys.TrueForAll(sceneKeys.Contains)) return;
+        sceneKeys.Clear();
+        sceneKeys.AddRange(keys);
+        state.SetSceneLinks(keys.ConvertAll(k => new DpsLink(k.Item1, k.Item2, k.Item3, HoleFor(k.Item2, LocalAddress, k.Item3), k.Item4, k.Item5)));
+    }
+
+    private readonly List<(nint, nint, Spot, bool, bool)> sceneKeys = [];
 
     /// Whose settings move this character (S&amp;G's MineFor, StyleFor, PairSentNone): see <see cref="BodyWhose"/>.
     public BodyWhose WhoseOf(nint actor) =>
@@ -253,6 +322,13 @@ public sealed unsafe class DpsSessions : IDisposable
     public void StartFromPlay(string optionName, string groupName, string modName, bool? roleGives)
     {
         var pairing = plugin.PairingState;
+        if (Config.DpsOn && Roster?.With is { } with && with != 0 && Plugin.ObjectTable.LocalPlayer is { } self && Bodies.CharacterOf(with) is { } mine)
+        {
+            // With someone of this screen's own: the same, here only.
+            if (DpsActs.Read(optionName, groupName, modName) is { } named && WhoGives(self.Address, with, named, roleGives) is { } gives)
+                Start(self, mine, named.Spot, gives, named.Anal, local: true, announce: false, fromRow: false, fromPlay: true);
+            return;
+        }
         if (!Config.DpsOn || !pairing.Active || pairing.SoloPlayEnabled) return;
         if (DpsActs.Read(optionName, groupName, modName) is not { } act) return;
         if (Plugin.ObjectTable.LocalPlayer is not { } me) return;
@@ -270,6 +346,13 @@ public sealed unsafe class DpsSessions : IDisposable
         if (!Config.DpsOn)
         {
             Refuse("DPS is turned off in the settings.");
+            return;
+        }
+        if (Roster?.With is { } with && with != 0)
+        {
+            // With a companion or a GPose actor: on this screen only, nothing sent.
+            if (Bodies.CharacterOf(with) is { } mine) Start(me, mine, spot, iGive, anal, local: true, announce: false, fromRow: true);
+            else Refuse($"{Roster.NameOf(with)} isn't there any more.");
             return;
         }
         if (!plugin.PairingState.Active)
@@ -432,6 +515,8 @@ public sealed unsafe class DpsSessions : IDisposable
             return;
         }
         if (Plugin.ObjectTable.LocalPlayer is not { } me || plugin.PairingState.Peer is not { } peer) return;
+        // The partner starts one: they come first again, over whoever of this screen's own was picked.
+        if (Roster != null) Roster.With = 0;
         if (PartnerAnchor.TryFindLive(peer) is not { } other)
         {
             sync.SendEvent("end", "gone");
@@ -469,7 +554,7 @@ public sealed unsafe class DpsSessions : IDisposable
         if (session is not { } s) return;
         session = null;
         lineUp.Cancel();
-        var link = state.Links.Count > 0 ? state.Links[0] : null;
+        var link = state.OwnLinks.Count > 0 ? state.OwnLinks[0] : null;
         state.SetLinks([]);
         if (tell && !s.Local) sync.SendEvent("end");
         if (say && why.Length > 0) Plugin.ChatGui.Print($"[PoseKit] DPS ended: {why}.");
@@ -477,7 +562,7 @@ public sealed unsafe class DpsSessions : IDisposable
     }
 
     /// The Debug test partner has no name of its own.
-    private static string NameOf(IPlayerCharacter who) => who.Name.TextValue is { Length: > 0 } name ? name : "the test partner";
+    private string NameOf(IPlayerCharacter who) => who.Name.TextValue is { Length: > 0 } name ? name : Roster?.NameOf(who.Address) ?? "your companion";
 
     private static void Refuse(string text) => Plugin.ChatGui.PrintError($"[PoseKit] {text}");
 
@@ -518,6 +603,9 @@ public sealed unsafe class DpsSessions : IDisposable
             if (peerLive != null && Vector3.Distance(peerLive.Position, me.Position) <= BodiesWithin && !Lalafells.Is(peerLive)) actors.Add(peerLive.Address);
         }
         if (session is { } s && !actors.Contains(s.Partner) && DpsState.Alive(s.Partner)) actors.Add(s.Partner);
+        // Whoever the player picked of their own is kept going like a partner, and a scene's two.
+        if (Config.DpsOn && Roster?.With is { } with && with != 0 && !actors.Contains(with) && DpsState.Alive(with) && !BodyRegistry.DrawnLalafell(with)) actors.Add(with);
+        StepScenes(actors);
         foreach (var actor in actors)
         {
             pipeline.Want(actor);
@@ -662,7 +750,7 @@ public sealed unsafe class DpsSessions : IDisposable
         s.Phase = Phase.On;
         if (Plugin.ObjectTable.LocalPlayer is not { } me) return;
         SetLinks(me.Address, s);
-        if (state.Links.Count > 0) Started?.Invoke(state.Links[0]);
+        if (state.OwnLinks.Count > 0) Started?.Invoke(state.OwnLinks[0]);
     }
 
     /// The links this session makes this frame (both hands: one per hand), replaced only when something changed. Whether
@@ -678,7 +766,7 @@ public sealed unsafe class DpsSessions : IDisposable
             var noShaft = spot == Spot.Mouth ? OralLicks(giver) : BodySpots.IsHand(spot) && Fingered(giver) == true;
             links.Add(new DpsLink(giver, receiver, spot, HoleFor(receiver, me, spot), s.Anal, noShaft));
         }
-        var now = state.Links;
+        var now = state.OwnLinks;
         var same = now.Count == links.Count;
         for (var i = 0; same && i < links.Count; i++)
             same = now[i].Giver == links[i].Giver && now[i].Receiver == links[i].Receiver && now[i].Spot == links[i].Spot &&
@@ -689,11 +777,14 @@ public sealed unsafe class DpsSessions : IDisposable
     // In the enum's own order: looked up by its number.
     private readonly DpsHole[] defaults = Array.ConvertAll([Spot.Pussy, Spot.Anus, Spot.Mouth, Spot.LeftHand, Spot.RightHand, Spot.Breasts], BodySpots.Default);
 
+    /// A copy of the player's own body (a companion that isn't from a file): the player's own spots fit it.
+    public Func<nint, bool>? OwnCopy { get; set; }
+
     /// The spot's placement on the receiver: this player's own, the partner's as sent, else the default (one instance
     /// each, so the links aren't replaced every frame).
     public DpsHole HoleOf(nint actor, Spot spot) => HoleFor(actor, LocalAddress, spot);
 
     private DpsHole HoleFor(nint receiver, nint me, Spot spot) =>
-        ((int)spot >= SpotEditor.Count ? null : receiver == me ? spots.Own(spot) : receiver == partnerSentFor ? partner.Holes[(int)spot] : null) ??
+        ((int)spot >= SpotEditor.Count ? null : receiver == me || OwnCopy?.Invoke(receiver) == true ? spots.Own(spot) : receiver == partnerSentFor ? partner.Holes[(int)spot] : null) ??
         defaults[(int)spot];
 }

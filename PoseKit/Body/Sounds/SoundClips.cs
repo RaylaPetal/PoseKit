@@ -23,6 +23,8 @@ public static class SoundClips
         var mouth = kind is BodySound.Suck or BodySound.Gag;
         var male = mouth && style >= SoundSynth.MaleFrom;
         var name = $"{kind.ToString().ToLowerInvariant()}_{(mouth ? style % SoundSynth.MaleFrom : style)}_";
+        // A kiss has no takes of its own in the pack: the soft closed-mouth ones are the nearest to it.
+        if (kind == BodySound.Kiss) name = "suck_2_";
         var takes = new List<float[]>();
         for (var i = 0; i < 32; i++)
         {

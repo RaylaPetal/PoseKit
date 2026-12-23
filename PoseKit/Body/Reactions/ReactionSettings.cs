@@ -47,6 +47,22 @@ public sealed record ReactionSettings
     public bool AnusGapes { get; init; } = true;
     public bool FacesOn { get; init; } = true;
     public float FaceStrength { get; init; } = 1f;
+    /// The expression style while taking it and while giving it (0: the reactive faces), the tongue out with each, and
+    /// the tongue's tip up or down and aside (degrees).
+    public int FaceStyle { get; init; }
+    public int FaceGiverStyle { get; init; }
+    public bool FaceTongue { get; init; }
+    public bool FaceGiverTongue { get; init; }
+    public float TongueLift { get; init; }
+    public float TongueSide { get; init; }
+    public bool Drool { get; init; }
+    /// Where the drool hangs from, picked on the face's skin at rest; zero: the tongue's tip or the lower lip.
+    public System.Numerics.Vector3 DroolAt { get; init; }
+    /// The drool's picked spot on the lip and on the tongue (rest pose; zero: not picked).
+    public System.Numerics.Vector3 DroolLip { get; init; }
+    public System.Numerics.Vector3 DroolTongue { get; init; }
+
+    public const float TongueLiftMost = 30f;
 
     /// A part's strongest setting: the belly to 1000%, the rest to 300%.
     public static float MostOf(int part) => part == Belly ? 10f : 3f;
@@ -94,14 +110,27 @@ public sealed record ReactionSettings
         AnusGapes = c.ButtholeGapes,
         FacesOn = c.FacesOn,
         FaceStrength = Math.Clamp(c.FaceStrength, 0f, 1.5f),
+        FaceStyle = c.FaceStyle,
+        FaceGiverStyle = c.FaceGiverStyle,
+        FaceTongue = c.FaceTongue,
+        FaceGiverTongue = c.FaceGiverTongue,
+        TongueLift = Turn(c.FaceTongueLift),
+        TongueSide = Turn(c.FaceTongueSide),
+        Drool = c.FaceDrool,
+        DroolAt = new System.Numerics.Vector3(c.FaceDroolX, c.FaceDroolY, c.FaceDroolZ),
+        DroolLip = new System.Numerics.Vector3(c.FaceLipRestX, c.FaceLipRestY, c.FaceLipRestZ),
+        DroolTongue = new System.Numerics.Vector3(c.FaceTongueRestX, c.FaceTongueRestY, c.FaceTongueRestZ),
     };
+
+    private static float Turn(float degrees) => float.IsFinite(degrees) ? Math.Clamp(degrees, -TongueLiftMost, TongueLiftMost) : 0f;
 
     /// A partner who sent no profile, as Slappy &amp; Grabby has a pair who sent none of it: no face, mouth, throat, openings
     /// or gapes; the jiggle, body react, belly and depths as this player has them.
     public static ReactionSettings SentNone(ReactionSettings own) => own with
     {
         MouthOpens = false, Throat = 0f, PussyOn = false, Pussy = 0f, AnusOn = false, Anus = 0f, PussyGapes = false, AnusGapes = false,
-        FacesOn = false, FaceStrength = 0f,
+        FacesOn = false, FaceStrength = 0f, FaceStyle = 0, FaceGiverStyle = 0, FaceTongue = false, FaceGiverTongue = false, Drool = false,
+        DroolLip = default, DroolTongue = default,
     };
 
     public static int ClampStyle(int style) => Math.Clamp(style, 0, Styles.Length - 1);
@@ -141,6 +170,18 @@ public sealed record ReactionSettings
             ? s with { PussyOn = n[0] != 0, Pussy = Math.Clamp(n[1], 0f, 2f), AnusOn = n[2] != 0, Anus = Math.Clamp(n[3], 0f, 2f) } : null),
         ("hg", s => s.KeyGapes(), (s, v) => Numbers(v, 2) is { } n ? s with { PussyGapes = n[0] != 0, AnusGapes = n[1] != 0 } : null),
         ("fm", s => s.KeyFaces(), (s, v) => Numbers(v, 2) is { } n ? s with { FacesOn = n[0] != 0, FaceStrength = Math.Clamp(n[1], 0f, 1.5f) } : null),
+        // PoseKit's own keys for S&G's styles (it sends them inside fm; fm stays two values for older builds).
+        ("xr", s => $"{s.FaceStyle},{B(s.FaceTongue)}", (s, v) => Numbers(v, 2) is { } n ? s with { FaceStyle = (int)Math.Clamp(n[0], 0f, 999f), FaceTongue = n[1] != 0 } : null),
+        ("xg", s => $"{s.FaceGiverStyle},{B(s.FaceGiverTongue)}", (s, v) => Numbers(v, 2) is { } n ? s with { FaceGiverStyle = (int)Math.Clamp(n[0], 0f, 999f), FaceGiverTongue = n[1] != 0 } : null),
+        ("xt", s => $"{N(s.TongueLift)},{N(s.TongueSide)}", (s, v) => Numbers(v, 2) is { } n ? s with { TongueLift = Turn(n[0]), TongueSide = Turn(n[1]) } : null),
+        ("xd", s => $"{B(s.Drool)},{N(s.DroolAt.X)},{N(s.DroolAt.Y)},{N(s.DroolAt.Z)}", (s, v) => Numbers(v, 4) is { } n && float.IsFinite(n[1] + n[2] + n[3])
+            ? s with { Drool = n[0] != 0, DroolAt = new System.Numerics.Vector3(n[1], n[2], n[3]).Length() < 0.5f ? new System.Numerics.Vector3(n[1], n[2], n[3]) : default } : null),
+        ("xp", s => $"{N(s.DroolLip.X)},{N(s.DroolLip.Y)},{N(s.DroolLip.Z)},{N(s.DroolTongue.X)},{N(s.DroolTongue.Y)},{N(s.DroolTongue.Z)}", (s, v) => Numbers(v, 6) is { } n
+            ? s with
+            {
+                DroolLip = new System.Numerics.Vector3(n[0], n[1], n[2]) is var lip && Reading.DroolSkin.ValidRest(lip) ? lip : default,
+                DroolTongue = new System.Numerics.Vector3(n[3], n[4], n[5]) is var tongue && Reading.DroolSkin.ValidRest(tongue) ? tongue : default,
+            } : null),
     ];
 
     private static float[]? Numbers(string text, int count)

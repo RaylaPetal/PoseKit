@@ -16,6 +16,7 @@ public static class BodyHandsSettings
     private static readonly Vector4 Lit = new(0.45f, 0.9f, 0.55f, 1f);
     private static readonly string[] Froms = ["The side", "The top", "Underneath"];
     private static readonly string[] ThumbWays = ["The tip", "The base"];
+    private static readonly string[] TapWays = ["Only a soft one", "Never", "Always"];
     private static readonly int[] modeWas = new int[2];
     private static int picked = 1;
 
@@ -70,6 +71,25 @@ public static class BodyHandsSettings
                     changed |= Slider("Thickness", set.Thick * 100f, -2f, 4f, "%+.1f cm", 0f, x => set.Thick = x / 100f, "Stroking only.");
                     ImGui.TreePop();
                 }
+                var tap = side == 0 ? c.TapLeft : c.TapRight;
+                if (turned) ImGui.SetNextItemOpen(mode == 3);
+                bool tapOpen;
+                using (ImRaii.PushColor(ImGuiCol.Text, Lit, mode == 3))
+                    tapOpen = ImGui.TreeNode("Tapping##tap");
+                if (tapOpen)
+                {
+                    PoseKitUi.TextWrappedDisabled("A flaccid penis can't be stroked, so the hand taps it instead: the fingers flick onto it and it swings back.");
+                    changed |= Pick("Tap##tapway", tap.Motion, TapWays, x => tap.Motion = x, "When this hand taps a penis instead of stroking it.");
+                    changed |= Slider("Speed##tap", tap.Speed, 20f, 200f, "%.0f a minute", 60f, x => tap.Speed = x, "");
+                    changed |= Slider("Strength##tap", tap.Strength * 100f, 10f, 100f, "%.0f%%", 50f, x => tap.Strength = x / 100f, "");
+                    changed |= Slider("Left / right##tap", tap.Left * 100f, -10f, 10f, "%.1f cm", 0f, x => tap.Left = x / 100f, "Toward their left (+) or their right (-).");
+                    changed |= Slider("Up / down##tap", tap.Up * 100f, -10f, 10f, "%.1f cm", 0f, x => tap.Up = x / 100f, "");
+                    changed |= Slider("Forward / back##tap", tap.Forward * 100f, -5f, 5f, "%.1f cm", 0f, x => tap.Forward = x / 100f, "Further out in front of them (+) or closer (-).");
+                    changed |= Slider("Turn##tap", tap.Turn, -90f, 90f, "%.0f°", 0f, x => tap.Turn = x, "Round them: the hand comes more from their left (+) or their right (-).");
+                    changed |= Slider("Tilt##tap", tap.Tilt, -60f, 60f, "%.0f°", 0f, x => tap.Tilt = x, "The fingers toward them (+) or away (-).");
+                    changed |= Slider("Roll##tap", tap.Roll, -90f, 90f, "%.0f°", 0f, x => tap.Roll = x, "The hand rolled round its fingers.");
+                    ImGui.TreePop();
+                }
             }
             ImGui.TreePop();
         }
@@ -121,6 +141,21 @@ public static class BodyHandsSettings
         return changed;
     }
 
+    /// Slaps: S&amp;G's Strength and "Slap with hands", and PoseKit's own switches for it.
+    public static bool DrawSlaps(Configuration c)
+    {
+        var changed = Tick("Slaps##PoseKitSlapsOn", c.SlapsOn, x => c.SlapsOn = x, "Slap in the round menu, /posekit slap or a key: rings show on your partner and you, and a click on one slaps it.\nLeft click is your left hand, right click your right, Shift both sides.");
+        using (ImRaii.Disabled(!c.SlapsOn))
+        {
+            changed |= Tick("I can be slapped and grabbed##PoseKitSlapMe", c.SlapMe, x => c.SlapMe = x, "Off: your partner gets no rings on you, and their slaps and grabs do nothing here.");
+            changed |= Tick("Slap with hands##PoseKitSlapHands", c.SlapHands, x => c.SlapHands = x, "Your hand swings in and slaps it when it reaches, and the slap is harder. Out of reach, or off: the part just jolts.");
+            changed |= Slider("Strength##PoseKitSlap", c.SlapStrength * 100f, 10f, 150f, "%.0f%%", 100f, x => c.SlapStrength = x / 100f, "How hard slaps hit, on your screen.");
+            changed |= Slider("Volume##PoseKitSlap", c.SlapVolume * 100f, 0f, 200f, "%.0f%%", 100f, x => c.SlapVolume = x / 100f, "How loud a slap is. 0%: silent.");
+        }
+        changed |= Tick("Undressing##PoseKitUndressOn", c.UndressOn, x => c.UndressOn = x, "/posekit undress or a key takes off what's worn where your hand was placed last (headwear, top, gloves, legwear or shoes), through Glamourer.\nOn yourself at once. Your partner is asked first, and you are asked before anything comes off you. /posekit redress puts it back.\nOff: you can't undress anyone, and asks are refused.");
+        return changed;
+    }
+
     private static bool Tick(string label, bool value, Action<bool> set, string tip)
     {
         var changed = ImGui.Checkbox(label, ref value);
@@ -129,12 +164,12 @@ public static class BodyHandsSettings
         return changed;
     }
 
-    private static bool Pick(string label, int value, string[] names, Action<int> set)
+    private static bool Pick(string label, int value, string[] names, Action<int> set, string tip = "Stroking only.")
     {
         ImGui.SetNextItemWidth(160 * Scale);
         var x = Math.Clamp(value, 0, names.Length - 1);
         var changed = ImGui.Combo(label, ref x, names, names.Length);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Stroking only.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(tip);
         if (changed) set(x);
         return changed;
     }

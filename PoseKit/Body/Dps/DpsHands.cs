@@ -52,6 +52,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         public float Rub;
         /// How wide the hand on a spot goes round it (m, by their size): a rub's circle, next to nothing when it only presses.
         public float RubWide = 0.03f;
+        /// A slap's hand: there in the wind-up's time and back in a slap's.
+        public bool Quick;
         public int Thigh = -1;
         // A resting hand: which side of what it lies on the palm is on (the giver's model space), kept so it never swings round.
         public Vector3 RestRadial;
@@ -59,6 +61,21 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         /// Fingering (no shaft), and the pussy (0) or the anus (1).
         public bool Finger;
         public int FingerWhich;
+        /// Tapping, not stroking (a flaccid penis, or its owner's choice): the owner's choice, the hand turned round them,
+        /// tilted and rolled (degrees), and where in the loop it was last seen (below 0: not yet).
+        public bool Pat;
+        public int PatMode;
+        public Vector3 PatTurn;
+        public double PatSeen = -1;
+        /// The point of the shaft the grip was posed on this frame and the way it ran there (world), for the stroke follow.
+        public Vector3 LinkAt, LinkDir;
+        public bool LinkKnown;
+        /// A resting hand: the area's shape it has now, the one found under it and since when, which way along a leg its
+        /// fingers go (kept), and whether its spot is on a breast (milking).
+        public TouchShape? Shape, ShapeFor;
+        public bool ShapeSet, OnBreast;
+        public double ShapeSince;
+        public int LegWay;
         /// 0 to 1: blends in when taking hold, out when letting go.
         public float Weight;
         public bool Releasing, Away;
@@ -158,6 +175,12 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         this.reactions = reactions;
         Follow = new FollowWriter(this);
         help = new HelpWriter(this);
+        hugReach = new HugWriter(this);
+        Knock = new KnockWriter(this);
+        Lift = new StepWriter(LiftHeldShafts, "shaft lift");
+        Grips = new StepWriter(FollowStrokeGrips, "stroke follow");
+        sync.AddProfileKey("tl", () => OwnTap(0).Write(), value => partnerTap[0] = TapSet.Parse(value));
+        sync.AddProfileKey("tr", () => OwnTap(1).Write(), value => partnerTap[1] = TapSet.Parse(value));
         dps.DepthChanged += NoteMouth;
         // Each hand's settings are its owner's (S&G's HandStrokeOf(side, SettingsFor(on))).
         sync.AddProfileKey("hl", () => Own(0).Write(), value => partnerSet[0] = HandSet.Parse(value));
@@ -204,8 +227,11 @@ public sealed unsafe partial class DpsHands : IBodyWriter
 
     // ---------------------------------------------------------------- what the Debug panel and others ask
 
-    /// What a hand is doing: 0 nothing, 1 fingering, 2 stroking (the settings light the one going on).
-    public int ModeOf(nint owner, int side) => holds.TryGetValue((owner, side), out var hold) && !hold.Releasing ? hold.Finger ? 1 : 2 : 0;
+    /// What a hand is doing: 0 nothing, 1 fingering, 2 stroking, 3 tapping (the settings light the one going on).
+    /// Whether this arm is a hand's right now: a grip, fingering, a tap, or a hand laid on someone or on oneself.
+    public bool ArmTaken(nint owner, int side) => holds.ContainsKey((owner, side)) || ToyArm(owner, side);
+
+    public int ModeOf(nint owner, int side) => holds.TryGetValue((owner, side), out var hold) && !hold.Releasing ? hold.Finger ? 1 : hold.Pat ? 3 : 2 : 0;
 
     /// The hands going on, in words, for the Debug panel.
     public string DebugLine()
@@ -247,6 +273,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         number = frame.Number;
         now = clock.Elapsed.TotalSeconds;
         arm = Arm();
+        strokeLinks.Clear();
         try
         {
             TakeHolds(frame, dt);
@@ -269,6 +296,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
                 if (body == null) fingerBend.Remove(owner);
                 else PoseSet(frame, body, set, dt);
             }
+            PoseToys(frame, dt);
         }
         catch (Exception ex)
         {
@@ -348,14 +376,47 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     private Hold? Other(nint owner, int side) =>
         holds.TryGetValue((owner, 1 - side), out var other) && other is { Help: 0, Releasing: false } ? other : null;
 
+    /// How far the shaft this hand strokes is in a mouth right now (m): the bend's, last frame; not known yet, about half.
+    /// NaN: it's in no mouth.
+    private float InMouth(Hold hold)
+    {
+        foreach (var link in dps.Links)
+        {
+            if (link.Giver != hold.Giver || link.Spot != Spot.Mouth || link.Licks) continue;
+            return reactions()?.Mouths.TryGetValue(link.Receiver, out var m) == true && m.LastIn >= 0f ? m.LastIn : MathF.Max(hold.ShaftLength, 0.05f) * 0.5f;
+        }
+        return float.NaN;
+    }
+
     private void Stroke(Hold hold, float dt)
     {
         var set = SetOf(hold.Owner, hold.Side).Clamped();
+        // As fast as its row in the DPS window has it now (set there by its owner or the one it's on).
+        if (Rate != null) set = set with { Speed = Math.Clamp(Rate(hold.Owner, hold.Side, set.Speed), 10f, 240f) };
+        var own = hold.Owner == hold.Giver && hold.Help == 0;
+        // Their own climax building: quicker, past 240 too if it was at it already; slow after.
+        var buildUp = own ? SoloSpeed?.Invoke(hold.Owner) ?? 1f : 1f;
+        if (buildUp != 1f) set = set with { Speed = Math.Clamp(set.Speed * buildUp, 10f, 240f * MathF.Max(1f, buildUp)) };
+        var phaseBefore = hold.Phase;
         hold.Speed = set.Speed;
         hold.Amount = set.Amount;
         hold.Phase = HandMath.Advance(hold.Phase, dt, set.Speed);
-        hold.GripT = hold.Finger ? HandMath.FingerStroke(hold.Phase) : HandMath.StrokeGripAt(hold.Phase, hold.ShaftLength, set.Amount,
-            Other(hold.Owner, hold.Side) is { Finger: false } other && other.Giver == hold.Giver, hold.Side);
+        // Climaxing, their own hand on their own shaft: down at the base, held there till it's over. Fingering themselves,
+        // coming: pushed in deep and held, in again on each wave.
+        var held = false;
+        if (own && !hold.Finger && ShaftComing?.Invoke(hold.Owner) == true)
+        {
+            hold.Phase = 0;
+            held = true;
+        }
+        else if (own && hold.Finger && SoloHold?.Invoke(hold.Owner) is { } heldAt)
+        {
+            hold.Phase = heldAt;
+            held = true;
+        }
+        var gripWanted = hold.Finger ? HandMath.FingerStroke(hold.Phase) : HandMath.StrokeUnderLips(HandMath.StrokeGripAt(hold.Phase, hold.ShaftLength, set.Amount,
+            Other(hold.Owner, hold.Side) is { Finger: false } other && other.Giver == hold.Giver, hold.Side), hold.ShaftLength, InMouth(hold));
+        hold.GripT = held ? hold.GripT + (gripWanted - hold.GripT) * MathF.Min(1f, dt * 10f) : gripWanted;
         // Moved off the shaft or, fingering, off her pussy: each its own, so a shaft's don't carry over.
         hold.StrokeNudge = hold.Finger ? new Vector2(set.FingerLeft, set.FingerForward) : new Vector2(set.Left, set.Up);
         hold.FingerHigh = hold.Finger ? set.FingerHigh : 0f;
@@ -364,7 +425,17 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         hold.StrokeThick = set.Thick;
         hold.ThumbToBase = set.Thumb == 1;
         hold.ThumbAuto = ThumbAutoOf(hold.Owner);
+        StrokePat(hold, dt, phaseBefore);
     }
+
+    /// A character's own climax (SoloClimax): how much faster their hands on themselves go, and where fingers are held.
+    public Func<nint, float>? SoloSpeed { get; set; }
+    public Func<nint, double?>? SoloHold { get; set; }
+    /// A character's shaft is throbbing now (and a moment after).
+    public Func<nint, bool>? ShaftComing { get; set; }
+
+    /// A hand's strokes a minute as its row has them now: the owner, the side, and as set.
+    public Func<nint, int, float, float>? Rate { get; set; }
 
     private static int ArmTop(Body body, int side, int upper) => body.Index($"j_sako_{BodyIk.SideName[side]}") is >= 0 and var collar ? collar : upper;
 
@@ -411,7 +482,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     {
         var side = hold.Side;
         var s = BodyIk.SideName[side];
-        hold.Weight = Math.Clamp(hold.Weight + (hold.Releasing || hold.Away ? -dt / ReleaseTime : dt / ReachTime), 0f, 1f);
+        hold.Weight = Math.Clamp(hold.Weight + (hold.Releasing || hold.Away ? -dt / (hold.Quick ? 0.45f : ReleaseTime) : dt / (hold.Quick ? Slaps.Slaps.WindTime : ReachTime)), 0f, 1f);
         int upper = body.Index($"j_ude_a_{s}"), fore = body.Index($"j_ude_b_{s}"), hand = body.Index($"j_te_{s}");
         if (!body.Read(upper, out var shoulder, out _) || !body.Read(fore, out _, out _) || !body.Read(hand, out _, out _))
         {
@@ -419,6 +490,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             return;
         }
         tubeOn = false;
+        roundOn = false;
         var unit = 1f / body.Size;
         // Customize+ changes the arm and hand after PoseKit. Its turns are undone bone by bone at the end; its sizes and
         // shifts stay (a profile's bigger hand or longer arm), so the hand is aimed through what they do to it: how it was
@@ -437,14 +509,21 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         var palmFace = Vector3.UnitZ;
         var fingerWay = -Vector3.UnitY;
         // A helping hand that rests on a thigh, the waist or a spot of skin: an open palm laid on it, none of the grip's work.
-        var rest = hold.Help >= 2;
+        var pat = hold.Pat && !hold.Finger && hold.Help == 0;
+        var rest = hold.Help >= 2 || pat;
         var grip = !hold.Finger && !rest;
         var fingering = false;
         var finger = default(FingerTarget);
         if (grip)
         {
             // The shaft as posed this very frame (the soft penis ran before the hands), the hand riding it.
-            if (StrokeShaftNow(giver, hold, out var nowAt, out var nowDir)) SmoothStroke(giver, hold, nowAt, nowDir, dt);
+            hold.LinkKnown = StrokeShaftNow(giver, hold, out var nowAt, out var nowDir);
+            if (hold.LinkKnown)
+            {
+                hold.LinkAt = nowAt;
+                hold.LinkDir = nowDir;
+                SmoothStroke(giver, hold, nowAt, nowDir, dt);
+            }
             if (hold.GripPointWorld == Vector3.Zero)
             {
                 holds.Remove(hold.Key);
@@ -480,6 +559,18 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             if (armGrip) palmTarget -= fingerWay * GripHandLength(body, side) * GripContact;
             palmFace = -radial;
         }
+        else if (pat)
+        {
+            // Tapping: the hand hangs in front of it, palm to the body, and the wrist flicks the fingers onto it.
+            if (!PatFrame(giver, hold, out var wristWorld, out var frontWorld, out var upWorld))
+            {
+                holds.Remove(hold.Key);
+                return;
+            }
+            PatMath.HandPose(hold.Phase, hold.Amount, hold.Size, unit, hold.StrokeNudge, hold.FingerHigh, hold.PatTurn, body.ToModel(wristWorld),
+                Bones.SafeNormal(body.DirToModel(frontWorld), Vector3.UnitZ), Bones.SafeNormal(body.DirToModel(upWorld), Vector3.UnitY), shoulder,
+                out palmTarget, out palmFace, out fingerWay);
+        }
         else if (rest)
         {
             if (ThighNow(body, giver, hold, out var nowAt, out var nowDir)) SmoothStroke(giver, hold, nowAt, nowDir, dt);
@@ -492,7 +583,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             var middle = body.ToModel(hold.GripPointWorld);
             var z = Bones.SafeNormal(body.DirToModel(hold.ShaftDirWorld), Vector3.UnitZ);
             Vector3 radial;
-            if (hold.Help == 4) radial = Bones.SafeNormal(body.DirToModel(giver.DirToWorld(hold.SpotNormal)), Vector3.UnitZ);
+            if (hold.Help >= 4) radial = Bones.SafeNormal(body.DirToModel(giver.DirToWorld(hold.SpotNormal)), Vector3.UnitZ);
             else
             {
                 // The side nearest the shoulder, taken once and then only drifting: a bobbing head mustn't walk the hand round.
@@ -503,17 +594,22 @@ public sealed unsafe partial class DpsHands : IBodyWriter
                 radial = body.DirToModel(giver.DirToWorld(hold.RestRadial));
                 radial = Bones.SafeNormal(radial - z * Vector3.Dot(radial, z), nearest);
             }
-            palmTarget = middle + radial * (ThighRadius * hold.ShaftScale * unit + 0.02f + arm.HandDistance * unit);
+            roundRadius = ThighRadius * hold.ShaftScale * unit;
+            roundAt = middle;
+            roundDir = z;
+            roundOn = true;
+            palmTarget = middle + radial * (roundRadius + 0.02f + arm.HandDistance * unit);
             palmFace = -radial;
-            if (hold.Help == 4)
-                fingerWay = hold.SpotFingers != Vector3.Zero ? Bones.SafeNormal(body.DirToModel(giver.DirToWorld(hold.SpotFingers)), fingerWay)
-                    : Bones.SafeNormal(palmTarget - shoulder, fingerWay);
-            else
+            if (hold.Help >= 4 && hold.SpotFingers != Vector3.Zero)
             {
-                // The fingers round it toward its outside, away from the middle of whoever it is.
-                fingerWay = Bones.SafeNormal(Vector3.Cross(z, radial), fingerWay);
-                if (giver.Read("j_kosi", out var hips, out _) && Vector3.Dot(fingerWay, middle - body.ToModel(giver.ToWorld(hips))) < 0) fingerWay = -fingerWay;
+                // Told which way (milking): that way, with the fitted hand where there is one.
+                fingerWay = Bones.SafeNormal(body.DirToModel(giver.DirToWorld(hold.SpotFingers)), fingerWay);
+                // A slap along a shaft: whichever way along it carries on from the arm, never bent back at the wrist (S&G).
+                if (hold.Quick && Vector3.Dot(fingerWay, palmTarget - shoulder) < 0) fingerWay = -fingerWay;
+                AreaShape(body, giver, hold, body.ToWorld(middle + radial * roundRadius), radial, fingerWay, out _, out _, out _);
             }
+            // The area's hand shape and its fingers' way (S&G's resting hand); on a leg, along the leg.
+            else fingerWay = RestWay(body, giver, hold, middle + radial * roundRadius, radial, shoulder, Bones.SafeNormal(palmTarget - shoulder, fingerWay), dt);
         }
         else if (FingerTargetOf(body, giver, hold, shoulder, out finger))
         {
@@ -553,7 +649,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             }
         }
         // The hand's turn eased (fingering: eased already; again, the fingers lagged off the way in as she moved).
-        if (!fingering)
+        if (!fingering && !pat)
         {
             if (hold.SmoothFace == Vector3.Zero || hold.SmoothFingers == Vector3.Zero)
             {
@@ -750,7 +846,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         {
             hold.PosedFrame = number;
             if (grip) GripFingersPose(body, side, hold, dt);
-            else if (rest) RestFingers(body, side, hold.Cup);
+            else if (pat) ExactHand(body, side, side == 0 ? PatShapeLeft : PatShapeRight);
+            else if (rest) RestHand(body, side, hold, dt);
             else
             {
                 FingeringHand(body, side, finger);
@@ -796,10 +893,18 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             if (hold.Finger && hold.FollowFrame == number) FollowNote(body, giver, hold, side);
         }
         else hold.HasWantedHand = false;
+        if (grip) NoteStrokeLink(body, hold, hand, Bones.SmoothStep(hold.Weight));
 
         // For the soft penis (a stroking hand firms it) and the sounds. Heard once the hand is mostly there, not while it's
         // still coming or going.
         if (hold.Releasing || hold.Away || hold.Help != 0) return;
+        if (pat)
+        {
+            // Each tap as the fingers land, run on every screen from its speed and place in the loop.
+            if (PatMath.Landed(ref hold.PatSeen, hold.Phase) && hold.Weight > 0.5f) PatHit(hold);
+            return;
+        }
+        hold.PatSeen = -1;
         if (grip) touches.Note(new ShaftTouch(hold.Giver, hold.Owner, side, hold.GripT, true, false));
         if (hold.Weight > 0.5f)
             dps.NoteHand(new DpsHand(hold.Giver, hold.Owner, side, hold.GripT, hold.Speed, grip ? hold.GripPointWorld : body.ToWorld(tipWanted),
@@ -879,6 +984,23 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     /// Wiping cum off someone (RubClean): who, on whom, where and how far round; null when none.
     public Func<(nint Wiper, nint On, Vector3 Local, Vector3 Normal, float Phase)?>? WipeHelp { get; set; }
 
+    /// A slap's hand (<see cref="Slaps.Slaps"/>): the spot this hand of someone swings at now (on whom, their model
+    /// space), and told back whether the hand is theirs to swing.
+    public Func<nint, int, (nint On, Vector3 Local, Vector3 Normal, bool Quick, float Cup, bool Breast)?>? SlapHelp { get; set; }
+
+    /// A hand to a buzzing toy (Body/Remote): who wants one, and where on their own body this hand would go (model
+    /// space, the skin's facing, how cupped: a breast).
+    public Action<List<nint>>? ToyOwners { get; set; }
+    public Func<Body, int, (Vector3 Local, Vector3 Normal, float Cup)?>? ToyHelp { get; set; }
+    private readonly List<nint> toyOwners = [];
+    private readonly Dictionary<nint, int> toySides = new();
+    public Action<nint, int, bool>? SlapHeld { get; set; }
+    /// Which way a slapping hand's fingers lie on what it slaps (that body's model space); zero: the arm's own way.
+    public Func<nint, int, Vector3>? SlapFingers { get; set; }
+    /// Who is swinging at something now, added to the list.
+    public Action<List<nint>>? Slappers { get; set; }
+    private readonly List<nint> slappers = [];
+
     /// Milking someone (<see cref="Climax.Milking"/>): whose hands on whose breasts and how hard they squeeze now; asked
     /// for each of the two that can be going (0, 1).
     public Func<int, (nint By, nint On, float Squeeze, float Weight)?>? MilkHelp { get; set; }
@@ -953,7 +1075,11 @@ public sealed unsafe partial class DpsHands : IBodyWriter
                 var spot = wiper.ToModel(wiped.ToWorld(wipe.Local));
                 side = wiper.Read("j_ude_a_l", out var l, out _) && wiper.Read("j_ude_a_r", out var r, out _) && Vector3.Distance(r, spot) < Vector3.Distance(l, spot) ? 1 : 0;
             }
-            if (Take(wipe.Wiper, wiped, side, 4) is { } hold) (hold.SpotLocal, hold.SpotNormal, hold.Rub, hold.RubWide) = (wipe.Local, wipe.Normal, wipe.Phase, 0.03f);
+            if (Take(wipe.Wiper, wiped, side, 4) is { } hold)
+            {
+                (hold.SpotLocal, hold.SpotNormal, hold.Rub, hold.RubWide) = (wipe.Local, wipe.Normal, wipe.Phase, 0.03f);
+                hold.OnBreast = false;
+            }
         }
         // Milking someone (Milking): a hand on each breast, the one on its own side as the two stand to each other,
         // pressing in with each squeeze.
@@ -974,6 +1100,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
                 if (hold is { Away: false, Weight: > 0.6f }) heldNow |= 1 << ((side == 0) != crossed ? 0 : 1);
                 // The fingers round it, closing with the squeeze.
                 hold.Cup = 0.3f + 0.3f * milk.Squeeze;
+                hold.OnBreast = true;
                 var centre = (side == 0) != crossed ? breastL : breastR;
                 var outward = Bones.SafeNormal(centre - between, Vector3.UnitX);
                 var breastSide = (side == 0) != crossed ? 0 : 1;
@@ -994,6 +1121,50 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             }
             MilkHeld?.Invoke(k, heldNow);
         }
+
+        // A slap (Slaps): the open hand to the part, wound up and swung in by the spot it's given, quick there and back.
+        if (SlapHelp != null)
+        {
+            slappers.Clear();
+            Slappers?.Invoke(slappers);
+            foreach (var by in slappers)
+                for (var side = 0; side < 2; side++)
+                {
+                    if (SlapHelp(by, side) is not { } slap || frame.BodyOf(slap.On) is not { } slapped) continue;
+                    var hold = Take(by, slapped, side, 4);
+                    SlapHeld?.Invoke(by, side, hold != null);
+                    if (hold == null) continue;
+                    (hold.SpotLocal, hold.SpotNormal, hold.SpotFingers) = (slap.Local, slap.Normal, slap.Quick ? SlapFingers?.Invoke(by, side) ?? Vector3.Zero : Vector3.Zero);
+                    (hold.Rub, hold.RubWide, hold.Cup, hold.OnBreast, hold.Quick) = (0f, 0f, slap.Cup, slap.Breast, slap.Quick);
+                }
+        }
+
+        // A buzzing toy (Body/Remote): a free hand of the wearer's own to it, the right one first; resting, as S&G's does.
+        if (ToyHelp != null)
+        {
+            toyOwners.Clear();
+            ToyOwners?.Invoke(toyOwners);
+            foreach (var stale in new List<nint>(toySides.Keys))
+                if (!toyOwners.Contains(stale)) toySides.Remove(stale);
+            foreach (var by in toyOwners)
+            {
+                if (frame.BodyOf(by) is not { } own) continue;
+                // A helper another rule took this frame is that rule's: not this hand.
+                bool Free(int s) => !holds.ContainsKey((by, s)) && !(holds.TryGetValue((by, s + 2), out var h) && h.LinkFrame == number);
+                var side = toySides.TryGetValue(by, out var kept) ? kept : Free(1) ? 1 : Free(0) ? 0 : -1;
+                if (side < 0 || !Free(side) || ToyHelp(own, side) is not { } toy || Take(by, own, side, 4) is not { } hold)
+                {
+                    toySides.Remove(by);
+                    continue;
+                }
+                toySides[by] = side;
+                (hold.SpotLocal, hold.SpotNormal, hold.SpotFingers) = (toy.Local, toy.Normal, Vector3.Zero);
+                (hold.Rub, hold.RubWide, hold.Cup, hold.OnBreast, hold.Quick) = (0f, 0f, toy.Cup, toy.Cup > 0f, false);
+            }
+        }
+
+        // A hug: both hands on the skin of the other's far side, where the reach writer found them this frame.
+        HugHands(frame, Take);
 
         // A helping hand taken or kept; null while a hand DPS has that hand, or the old way is still being let go of.
         Hold? Take(nint owner, Body giver, int side, int kind)
@@ -1036,7 +1207,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     private static bool ThighNow(Body body, Body giver, Hold hold, out Vector3 at, out Vector3 dir)
     {
         at = dir = default;
-        if (hold.Help == 4)
+        if (hold.Help >= 4)
         {
             // A spot on the skin: a tube lying just under it, the palm on top, going round in a small circle.
             var facing = Bones.SafeNormal(giver.DirToWorld(hold.SpotNormal), Vector3.UnitZ);

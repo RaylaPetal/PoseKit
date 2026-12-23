@@ -19,7 +19,7 @@ public sealed unsafe partial class DpsHands
     /// The front of one breast on the skin and the way the skin faces there (model space): its middle, the furthest
     /// forward, a little above (the palm over it), read a few times a second and eased. False until the skin is read:
     /// the bone's guess is used meanwhile.
-    private bool BreastSkinSpot(Body body, int side, out Vector3 spot, out Vector3 facing)
+    internal bool BreastSkinSpot(Body body, int side, out Vector3 spot, out Vector3 facing)
     {
         spot = facing = default;
         var index = body.Index(side == 0 ? "j_mune_l" : "j_mune_r");

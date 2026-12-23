@@ -20,6 +20,8 @@ public static unsafe class Bones
     {
         skeleton = null;
         if (obj == null) return null;
+        // In GPose the character's copy is what's drawn: everything goes on with it, keyed by the character as before.
+        obj = (GameObject*)Bodies.Drawn((nint)obj);
         var draw = obj->DrawObject;
         if (draw == null || draw->Object.GetObjectType() != ObjectType.CharacterBase) return null;
         var characterBase = (CharacterBase*)draw;

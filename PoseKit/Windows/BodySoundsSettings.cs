@@ -73,6 +73,7 @@ public static class BodySoundsSettings
             changed |= Row("Sucks", c.BjSucks, on => c.BjSucks = on, c.BjVolume, 1f, x => c.BjVolume = x, "A shaft in your mouth. Your partner hears it as set here.");
             changed |= Row("Gags", c.BjGags, on => c.BjGags = on, c.BjGagVolume, 1f, x => c.BjGagVolume = x, "Once it's in past where your throat starts (Mouth and throat).");
             changed |= Percent("Licks##PoseKitLickVolume", c.OralLickVolume, 1f, x => c.OralLickVolume = x, "Your licks. 0%: none.", 110f);
+            changed |= Check("Kisses##PoseKitKissSounds", c.KissSounds, on => c.KissSounds = on, "A soft smack as the lips meet in a kiss, while they stay, and as they part.");
             changed |= Far("##PoseKitMouthFar", c.MouthFar, 10f, x => c.MouthFar = x);
             ImGui.TreePop();
         }

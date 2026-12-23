@@ -158,12 +158,12 @@ public sealed unsafe partial class DpsHands
         roll = 2 * MathF.Atan2(along, rollQ.W);
         if (roll > MathF.PI) roll -= 2 * MathF.PI;
         if (roll < -MathF.PI) roll += 2 * MathF.PI;
-        // Round the back (near a half turn either way): the way it went last frame, not flipping sides each frame.
-        if (hold.HasRoll)
-        {
-            if (roll - hold.Roll > MathF.PI) roll -= 2 * MathF.PI;
-            else if (hold.Roll - roll > MathF.PI) roll += 2 * MathF.PI;
-        }
+        // Round the back (near a half turn either way): the way it went last frame, not flipping sides each frame. Only
+        // there (S&G 0.1.17xx): kept on last frame's side from anywhere, a forearm once taken round the back stayed wrung
+        // the long way, the wrist turned right round on itself, till the hand came all the way back past where it began.
+        const float roundBack = 150f * MathF.PI / 180f;
+        if (hold.HasRoll && MathF.Abs(roll) > roundBack && MathF.Abs(hold.Roll) > roundBack && MathF.Sign(roll) != MathF.Sign(hold.Roll))
+            roll += MathF.Sign(hold.Roll) * 2 * MathF.PI;
         roll = Math.Clamp(roll, -MaxForearmRoll, MaxForearmRoll);
         bend = Quaternion.Normalize(turn * Quaternion.Inverse(Quaternion.CreateFromAxisAngle(axis, roll)));
         var bendAngle = 2 * MathF.Acos(Math.Clamp(MathF.Abs(bend.W), 0, 1));

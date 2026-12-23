@@ -55,6 +55,9 @@ public sealed class SkinCloud
     /// Each hand's own skin (0 left, 1 right), for fingers that close until they touch; empty when no model has a real hand.
     public readonly List<HandPoint>[] Hand = [[], []];
 
+    /// The lip's and the tongue's skin, for the drool's picked spot (S&amp;G's DroolSurface).
+    public readonly DroolSurface Lip = new(), Tongue = new();
+
     /// Each palm's skin depth off its middle, measured once (HandSkin.PalmDepth); -1 not measured yet, 0 unknown.
     public readonly float[] PalmDepth = [-1f, -1f];
 
@@ -164,6 +167,44 @@ public static class SkinLoader
             locals[k] = Vector3.Transform(pos - rest.At, Quaternion.Inverse(rest.Turn));
         }
         return new HandPoint { Top = top, Bones = bones.ToArray(), Locals = locals, Weights = ws.ToArray(), Rest = pos };
+    }
+
+    /// A mesh's lip and tongue skin (a fifth of a point's weight on those bones at least), with the triangles wholly
+    /// inside one of the two (S&amp;G's CollectDroolMesh).
+    private static void CollectDrool(SkinCloud cloud, MdlReader.MeshData mesh, Func<string, RaceDeformer.Affine>? reshape)
+    {
+        var kinds = Array.ConvertAll(mesh.Bones, b => DroolSkin.IsTongueBone(b) ? 2 : DroolSkin.IsDroolBone(b) ? 1 : 0);
+        // Positive: the lip's point; negative: the tongue's; zero: neither.
+        var map = new int[mesh.Vertices.Count];
+        for (var i = 0; i < map.Length; i++)
+        {
+            var (position, _, slots, weights) = mesh.Vertices[i];
+            var count = Math.Min(slots.Length, weights.Length);
+            float lip = 0, tongue = 0;
+            for (var k = 0; k < count; k++)
+            {
+                if (slots[k] >= kinds.Length) continue;
+                if (kinds[slots[k]] == 2) tongue += weights[k];
+                else if (kinds[slots[k]] == 1) lip += weights[k];
+            }
+            if (Math.Max(lip, tongue) < .20f) continue;
+            var point = HandPointOf(cloud, mesh.Bones, slots, weights, count, string.Empty, position, reshape);
+            if (point == null || !DroolSkin.ValidRest(point.Rest) || !Array.Exists(point.Bones, DroolSkin.IsDroolBone)) continue;
+            // The rest pose's own size taken off too: each bone's size as drawn goes on when it's posed.
+            for (var k = 0; k < point.Bones.Length; k++) point.Locals[k] /= cloud.Rest[point.Bones[k]].Scale;
+            var surface = tongue > lip ? cloud.Tongue : cloud.Lip;
+            surface.Points.Add(point);
+            map[i] = tongue > lip ? -surface.Points.Count : surface.Points.Count;
+        }
+        if (mesh.Triangles is not { } indices) return;
+        for (var i = 0; i + 2 < indices.Count; i += 3)
+        {
+            int a = indices[i], b = indices[i + 1], c = indices[i + 2];
+            if (a < 0 || b < 0 || c < 0 || a >= map.Length || b >= map.Length || c >= map.Length) continue;
+            (a, b, c) = (map[a], map[b], map[c]);
+            if (a > 0 && b > 0 && c > 0) cloud.Lip.Triangles.Add((a - 1, b - 1, c - 1));
+            if (a < 0 && b < 0 && c < 0) cloud.Tongue.Triangles.Add((-a - 1, -b - 1, -c - 1));
+        }
     }
 
     /// A point past the end of the finger (a long nail sticking out, even in the skin's own material).
@@ -288,13 +329,18 @@ public static class SkinLoader
                     report.Add($"{shortName}: not found");
                     continue;
                 }
-                mdl = cloud.Masks.TryGetValue(file, out var mask) ? MdlReader.Read(bytes, shown: mask) : MdlReader.Read(bytes);
+                mdl = cloud.Masks.TryGetValue(file, out var mask) ? MdlReader.Read(bytes, shown: mask, keepTriangles: DroolSkin.IsDroolBone) : MdlReader.Read(bytes);
             }
             catch (Exception ex)
             {
                 report.Add($"{shortName}: unreadable ({ex.GetType().Name})");
                 continue;
             }
+
+            // The mouth's materials count here only; every other reading leaves them out.
+            foreach (var mesh in mdl.Meshes)
+                if (!mesh.Hidden && Array.Exists(mesh.Bones, DroolSkin.IsDroolBone))
+                    CollectDrool(cloud, mesh, reshape != null ? ReshapeFor : null);
 
             var counts = new Dictionary<ZoneKind, int>();
             var handCount = 0;

@@ -30,6 +30,19 @@ Pair up with someone to play together: target them and press Pair, or invite the
 ### 🦴 Body (DPS)
 Play an animation together whose name says what it is, and PoseKit lines you up and bends the penis into its spot, as
 Slappy & Grabby does. The DPS row under Together starts one for any animation. Soft penis and ball physics come with it.
+With no animation at all, hands, mouths and breasts still work: the characters kneel, lean and reach by themselves.
+Hug and Kiss in the round menu put your arms round your partner or lean in for a short kiss, and a held key with the
+mouse wheel crouches you down a notch at a time.
+Faces move with it (expression styles, the tongue, drool from a point you click), picked parts of your body can hang limp, the DPS row has an
+animation speed for both of you, and your own toys can follow your character through Intiface Central on your PC.
+Slap puts a ring on each part of you and your partner: click to slap it, hold and drag to grab it, hold on skin to rest
+a hand. Undress takes off what's worn under your hand (your partner is asked; needs Glamourer), and hair hangs again
+under a head a kiss or a lean tipped. The toy remote lets a partner you allow buzz the
+toys your character wears in game (a vibrator, a plug, a ring, clamps), with patterns and a level for each.
+Companions are characters of your own beside you, on your screen only, that take every body feature in place of a
+second player, and the body features go on in GPose, where a scene can be posed between the actors there.
+The Toybox puts a toy in either hand (a dildo, a double, a tentacle, a flared one, a sleeve, a wand) and moves it in and
+out of a spot, yours or your partner's.
 
 ### 🔄 Emote Sync
 Restart everyone's emotes nearby at the same moment, or use **Sync with partner** to match only your partner's animation to yours without restarting either of you. Animations you play together stay in step on their own.
@@ -82,6 +95,9 @@ PoseKit has no server. Pairing messages travel in one of two ways:
   nearby, or anyone without SimpleHeels. PoseKit hides them on both sides, but other tell windows may still show them.
 
 Who a message is from always comes from the game, never from its text.
+
+Real toys are driven only on your own PC, through the toy server you run there. Nothing about them is ever sent to
+your partner or anyone else. The toy remote and the Toybox are in game only and never drive a real toy.
 
 ---
 

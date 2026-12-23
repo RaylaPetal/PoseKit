@@ -42,6 +42,8 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
 {
     private const float SoftenFor = 25f, BallsBackAfter = 180f, RestsOver = 90f;
     private const float ArouseTaking = 0.06f, ArouseGiving = 0.035f;
+    /// A hand on a breast of theirs, each; and the one whose hand it is on someone else's, slower (S&amp;G 0.1.17xx).
+    private const float ArouseBreast = 0.03f, ArouseTouching = 0.012f;
     private const float FirmByStrokes = 0.1f, FirmBySlaps = 0.7f;
     private const float SoftLength = 0.55f;
     private const float SoftGap = 0.02f, BallRadius = 0.018f, ThighRadius = 0.045f;
@@ -123,12 +125,21 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
     public nint TreatAsMine { get; set; }
 
     /// The characters whose penis and balls are kept track of this frame (this player and the partner). Framework thread.
+    /// Each hand on a breast right now: whose breast, whose hand (the milking hands).
+    public Func<IEnumerable<(nint Whose, nint By)>>? BreastHands { get; set; }
+
     public void SetActors(IEnumerable<nint> who)
     {
         actors.Clear();
         foreach (var a in who)
             if (a != 0) actors.Add(a);
     }
+
+    /// Whether a hand is tapping this one's penis now (the hands say).
+    public Func<nint, bool>? Tapped { get; set; }
+
+    /// How soft a shaft is now: 0 hard, 1 soft; 0 when not known.
+    public float SoftOf(nint actor) => states.TryGetValue(actor, out var s) ? s.Soft : 0f;
 
     /// Hard at once, as before a line-up: the shaft is lined up by its hard shape.
     public void SnapHard(nint actor) => Ask(actor, Order.Snap);
@@ -365,6 +376,13 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
             }
             else Arouse(l.Receiver, ArouseTaking);
         }
+        // A hand on their breasts, anyone's, their own too: turned on by it, each breast held.
+        if (BreastHands != null)
+            foreach (var (whose, by) in BreastHands())
+            {
+                Arouse(whose, ArouseBreast);
+                if (by != whose) Arouse(by, ArouseTouching);
+            }
 
         List<nint>? gone = null;
         foreach (var (actor, s) in states)
@@ -388,6 +406,12 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
 
             var isMine = IsMine(actor);
             var want = isMine && config.PenisPermaSoft ? 1f : 1f - s.Hard;
+            // Tapped (a hand picked to tap it): with it resting or kept soft, it goes all soft for it and stays so.
+            if (isMine && (config.PenisPermaSoft || config.PenisRests) && Tapped?.Invoke(actor) == true)
+            {
+                want = 1f;
+                s.Hard = 0f;
+            }
             if (whoseOf(actor) == BodyWhose.Mine) ownWant = want;
             if (!isMine)
             {

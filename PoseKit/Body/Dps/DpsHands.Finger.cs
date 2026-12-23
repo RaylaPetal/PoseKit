@@ -237,7 +237,8 @@ public sealed unsafe partial class DpsHands
             if (body.Index($"j_ude_a_{s}") < 0 || !body.Read($"j_te_{s}", out var wristNow, out _)) continue;
             // Where it is already, or so far off something else is wrong: left.
             var off = Vector3.Distance(wristNow, want);
-            if (!(off > 0.0003f) || off > 0.3f || !float.IsFinite(wantTurn.W)) continue;
+            // A crouch or a kneel (theirs, or the owner's to a mouth) can take the hips half a metre or more: still followed.
+            if (!(off > 0.0003f) || off > 1.2f || !float.IsFinite(wantTurn.W)) continue;
             ReachLimb(body, $"j_ude_a_{s}", $"j_ude_b_{s}", $"j_te_{s}", want, wantTurn);
         }
     }

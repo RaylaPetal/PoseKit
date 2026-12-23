@@ -12,7 +12,7 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.5.0.9";
+    public const string ChangelogId = "3.5.0.18";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
@@ -26,6 +26,62 @@ public sealed class ChangelogWindow : Window, IDisposable
             "Hands stroke or finger, mouths suck or lick, and with no animation playing the characters kneel, lean and reach by themselves.",
             "New: both hands can go on one shaft (start the other hand while one is on), and the Self row puts your own hand on yourself, alone or paired.",
             "New: between the breasts is now the full thing, with its own settings under Settings > Body > Hands and mouth.",
+        ]),
+        ("New: without an animation", [
+            "Hug and Kiss in the round menu (also /posekit hug and /posekit kiss): both arms round your partner, from in front, the side or behind, and a short kiss where the taller leans down and the shorter goes up on their toes. Stand right by them.",
+            "Both of you pucker up for the kiss, and it has a soft sound (Settings > Body > Sounds > Your mouth > Kisses).",
+            "Crouch by hand: set a key under Settings > Keys, hold it and roll the mouse wheel to go down a notch at a time, from a squat to your knees to sat on your heels. It carries on from where a DPS has you.",
+            "Cum alone with your own hand on yourself now builds up first: the strokes speed up and the body tenses before it comes.",
+            "A hand on a soft penis taps it instead of stroking. Settings > Body > Hands and mouth, Tapping, has when and how.",
+            "The DPS row has a Speed slider for each hand and mouth in the DPS. Either of you can move it.",
+            "Resting hands are shaped to what they lie on, and a stroked shaft stays in the hand while it throbs.",
+        ]),
+        ("New: faces", [
+            "Faces move with what happens: the jaw opens on your own moans, the eyes wander and roll back, and a climax runs through the whole face.",
+            "Expression styles: pick a look for when you receive and one for when you give (Settings > Body > Reactions, Facial expressions), each with the tongue out or in.",
+            "Drool: a thin strand from your lip or tongue in a DPS that swings, drips and starts again. It's off until you turn it on.",
+            "Pick on lip and Pick on tongue: click the exact point on your own face the drool hangs from. It follows your skin as your face moves.",
+            "Moans follow the rhythm now: more likely on harder and faster thrusts, one on each wave of a climax, and two voices no longer start at the same instant.",
+        ]),
+        ("New: your own toys (18+)", [
+            "If you have toys that work with Intiface Central, they can follow your character in a DPS: a level from how deep it is, a buzz on each impact, and strokers follow the stroke. Settings > Body > Toys. It's off until you turn it on.",
+            "Stop all toys in the settings, /posekit toys stop or a key stops everything at once. Nothing about your toys is sent to your partner or anyone else.",
+        ]),
+        ("New: animation speed", [
+            "The DPS row has an Animation speed slider, 0 to 400%. It speeds up or slows down the animation for both of you, and either of you can move it. Also /posekit speed 150.",
+            "A climax builds from the speed you're at, and the speed goes back to 100% when the DPS ends.",
+        ]),
+        ("New: limp limbs", [
+            "Pick parts of your body to hang loose: head, torso, hips, arms, hands, fingers, legs, feet, tail, penis. Each has its own strength, and arms, hands, fingers, legs and feet can be one side only.",
+            "Seven styles, from Floaty to Ragdoll. Turn it on under Settings > Body > Limp limbs, with /posekit limp or a key. Your partner sees it.",
+            "NPCs too: the NPCs near your camera, and the actors of a cutscene, hang the same parts. Only on your screen.",
+        ]),
+        ("New: slaps", [
+            "Slap in the round menu (also /posekit slap, or a key): rings show on you and your partner. Click one to slap it: left click for the left hand, right click for the right, Shift for both sides.",
+            "The part wobbles and settles, the hand swings in, and it has a sound. Your partner sees and hears it. Settings > Body > Hands and mouth > Slaps, where you can also turn off being slapped.",
+        ]),
+        ("New: grab, undress, hair", [
+            "With Slap on, a quick click still slaps. Hold and drag a ring instead to grab that part and pull it about; hold on bare skin to rest a hand there. Shift takes both sides, Ctrl as you let go keeps the hand where it is.",
+            "/posekit undress (or a key) takes off what's worn where your hand was placed last: headwear, top, gloves, legwear or shoes. On yourself at once; your partner is asked first. /posekit redress puts it back. Needs Glamourer.",
+            "Hair now falls the way it would hang when a kiss, a blowjob or a lean tips a head, instead of sticking out with it. Settings > Body > Reactions.",
+        ]),
+        ("New: companions and GPose", [
+            "Companions (the DPS window's button, or /posekit companions): up to six characters of your own beside you, on your screen only. Nobody else sees them and nothing about them is sent.",
+            "Pick one under With in the DPS row and everything you do with a partner works with it: a DPS, hands, mouth, kiss, hug, climax, cum. No pairing needed.",
+            "Place, turn, lay down and crouch each one, say what it has between its legs, put it into the animation you're playing, or start a scene between two of them.",
+            "A companion is a copy of you, or wears a look from an MCDF file you pick (needs Penumbra and Glamourer). Only open files from people you trust.",
+            "GPose: what was running goes on with the copies there, and you can pose a DPS between the actors in the scene. PoseKit's windows now stay in GPose (Settings > Body > Companions and GPose).",
+        ]),
+        ("New: Toybox", [
+            "Toybox in the round menu and the DPS row (also /posekit toybox): take a dildo, a double, a tentacle, a flared one, a sleeve or a wand in either hand. Pick its colour, length and thickness.",
+            "Put the hand where you want it with the sliders, then turn Motion on: the toy goes in and out of the nearest spot, yours or your partner's, at your speed, depth and pattern. The sleeve goes up and down a shaft.",
+            "The toy sags and swings in the hand and curves into the spot. The one it's in reacts as to a shaft. The wand buzzes on whatever its head is held to.",
+            "Don't want a partner's toys on you? Untick \"My partner's toys may go on me\" in the Toybox.",
+        ]),
+        ("New: toy remote", [
+            "Toy remote in the round menu and the DPS row (also /posekit remote): pick the toys you wear under My toys, a vibrator, a butt plug, a penis ring or nipple clamps.",
+            "Your partner can then ask for their remote. You're asked first, and either of you can stop it at any time. Patterns, speed, a level per toy, and a button to hold for full.",
+            "The wearer's body trembles, they moan, and a hand goes to the strongest toy. This is in game only: it does not drive a real toy.",
         ]),
         ("The round menu", [
             "While you're paired a round button shows on your screen. Click it to climax together in a DPS, or to come by yourself outside one. Drag it to move it.",

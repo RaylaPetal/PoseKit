@@ -53,6 +53,11 @@ public sealed unsafe class BodyClimax : IBodyWriter
     /// A body started coming (any thread): the fluids listen.
     public event Action<nint>? Started;
 
+    /// Told of every body moved here, after the hands posed it (the stroke follow puts its grips right).
+    public Action<nint>? Moved { get; set; }
+    /// The sides of a character's own hands fingering themselves: they go with the hips.
+    public Func<nint, IEnumerable<int>>? SelfFingering { get; set; }
+
     /// The start of this body's climax. Any thread.
     public bool Start(nint actor)
     {
@@ -145,6 +150,8 @@ public sealed unsafe class BodyClimax : IBodyWriter
             if (side >= 0 && holding[side]) continue;
             if (body.Read(end, out var endAt, out var endTurn)) hold.Add((upper, lower, end, endAt, endTurn));
         }
+        var follow = SelfFingering is { } sides ? SoloClimax.HipsFollowers(body, sides(actor)) : [];
+        Moved?.Invoke(actor);
 
         // The body: recoiling back a little with each wave, the hips drawn back and up, the back arching, breathing.
         var hips = body.Index("j_kosi");
@@ -160,6 +167,7 @@ public sealed unsafe class BodyClimax : IBodyWriter
             if (!holding[finger.EndsWith("_r", StringComparison.Ordinal) ? 1 : 0]) TurnLocal(finger, Vector3.UnitZ, 14f * curl * deg);
         // The hands and feet back where they were, the arms and legs bending to reach them.
         foreach (var (upper, lower, end, at, turn) in hold) ReachLimb(body, upper, lower, end, at, turn);
+        SoloClimax.HipsFollow(body, follow);
 
         // The holes: tight on each wave, let go between, open a little as it eases off.
         var clench = sincePeak >= 0 && sincePeak < ClimaxMath.BodyPeak ? wave : 0f;
@@ -175,7 +183,7 @@ public sealed unsafe class BodyClimax : IBodyWriter
 
     /// A limb bent to reach back to where its end was, turned as it was: the middle joint bent to the length needed, in the
     /// plane it already bends in, then the whole limb swung onto the spot.
-    internal static void ReachLimb(Body body, string upperName, string lowerName, string endName, Vector3 target, Quaternion endTurn)
+    internal static void ReachLimb(Body body, string upperName, string lowerName, string endName, Vector3 target, Quaternion endTurn, Vector3 bendHint = default)
     {
         var pose = body.Pose;
         int a = body.Index(upperName), b = body.Index(lowerName), c = body.Index(endName);
@@ -186,6 +194,12 @@ public sealed unsafe class BodyClimax : IBodyWriter
         if (l1 < 1e-4f || l2 < 1e-4f) return;
         var want = Math.Clamp(Vector3.Distance(pa, target), MathF.Abs(l1 - l2) + 1e-3f, l1 + l2 - 1e-3f);
         var normal = Vector3.Cross(pb - pa, pc - pb);
+        // A straight arm has no bend plane: the grip's outward elbow way, so it can fold again as the shoulder comes closer.
+        if (normal.LengthSquared() <= 1e-10f && bendHint != default)
+        {
+            normal = Vector3.Cross(bendHint, pc - pa);
+            if (normal.LengthSquared() <= 1e-10f) normal = Vector3.Cross(Vector3.UnitY, pc - pa);
+        }
         if (normal.LengthSquared() > 1e-10f)
         {
             normal = Vector3.Normalize(normal);
@@ -198,7 +212,11 @@ public sealed unsafe class BodyClimax : IBodyWriter
             Bones.RotateSubtree(pose, body.Subtree(b), pb, q);
         }
         if (!body.Read(c, out pc, out _)) return;
-        var swing = Bones.FromTo(Bones.SafeNormal(pc - pa, Vector3.UnitY), Bones.SafeNormal(target - pa, Vector3.UnitY));
+        // Exact: a small-angle cutoff can leave several millimetres of wrist error on a long arm.
+        var from = Bones.SafeNormal(pc - pa, Vector3.UnitY);
+        var to = Bones.SafeNormal(target - pa, Vector3.UnitY);
+        var dot = Vector3.Dot(from, to);
+        var swing = dot < -.99999f ? Bones.FromTo(from, to) : Quaternion.Normalize(new Quaternion(Vector3.Cross(from, to), 1 + dot));
         Bones.RotateSubtree(pose, body.Subtree(a), pa, swing);
         if (!body.Read(c, out pc, out var turnNow)) return;
         Bones.RotateSubtree(pose, body.Subtree(c), pc, Quaternion.Normalize(endTurn * Quaternion.Inverse(turnNow)));

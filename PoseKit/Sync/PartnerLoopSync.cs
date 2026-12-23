@@ -158,7 +158,8 @@ public sealed class PartnerLoopSync : IDisposable
 
         // A DPS line-up holds both animations at their first frame while it measures; a jump would spoil it. The climax
         // sequence speeds and holds both loops by the same amount on this screen, so they stay matched without it.
-        if (plugin.DpsLineUp.Busy || plugin.Climax.SequenceOn) return;
+        // Standing still (a DPS speed under 5%): nothing to correct.
+        if (plugin.DpsLineUp.Busy || plugin.Climax.SequenceOn || plugin.DpsSpeed.Value < 0.05f) return;
 
         switch (keeper.Step(own, theirs, now, out var time))
         {

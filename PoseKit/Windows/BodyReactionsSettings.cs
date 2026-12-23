@@ -15,7 +15,7 @@ public static class BodyReactionsSettings
     private static float Scale => ImGuiHelpers.GlobalScale;
 
     /// Draws the sections; true when something changed (the caller saves).
-    public static bool Draw(Configuration c)
+    public static bool Draw(Configuration c, Body.Reactions.DroolPicker? picker = null)
     {
         var changed = false;
         if (ImGui.TreeNode("Jiggle##PoseKitReactJiggle"))
@@ -64,8 +64,121 @@ public static class BodyReactionsSettings
         {
             changed |= Toggle("Reactive faces##PoseKitFaces", c.FacesOn, c.FaceStrength, 1.5f, (on, x) => { c.FacesOn = on; c.FaceStrength = x; },
                 "Your face goes with it: calm, then strained, a reaction on hard thrusts, a smirk after.");
+            using (ImRaii.Disabled(!c.FacesOn))
+            {
+                changed |= Style("When receiving##PoseKitFaceStyle", c.FaceStyle, id => c.FaceStyle = id,
+                    "The look your face settles into while it's done to you. It moves with each thrust, your moans and the climax.");
+                changed |= Tongue("Tongue out##PoseKitFaceTongue", c.FaceTongue, on => c.FaceTongue = on);
+                changed |= Style("When giving##PoseKitFaceGiverStyle", c.FaceGiverStyle, id => c.FaceGiverStyle = id,
+                    "The look your face settles into while you're the one doing it.");
+                changed |= Tongue("Tongue out##PoseKitFaceGiverTongue", c.FaceGiverTongue, on => c.FaceGiverTongue = on);
+                changed |= Degrees("Tongue up or down##PoseKitTongueLift", c.FaceTongueLift, x => c.FaceTongueLift = x,
+                    "Tips the tongue up or down when it's out.");
+                changed |= Degrees("Tongue to a side##PoseKitTongueSide", c.FaceTongueSide, x => c.FaceTongueSide = x,
+                    "Turns the tongue left or right when it's out.");
+                var drool = c.FaceDrool;
+                if (ImGui.Checkbox("Drool##PoseKitFaceDrool", ref drool))
+                {
+                    c.FaceDrool = drool;
+                    changed = true;
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("A thin strand hangs from your lower lip in a DPS, or from your tongue when it's out, and drips.\nDrawn only close to the camera.");
+                using (ImRaii.Disabled(!c.FaceDrool))
+                {
+                    if (picker != null)
+                    {
+                        picker.Shown();
+                        Spot(picker, false, "Pick on lip");
+                        ImGui.SameLine();
+                        Spot(picker, true, "Pick on tongue");
+                    }
+                    changed |= Millimetres("Drool to a side##PoseKitDroolX", c.FaceDroolX, x => c.FaceDroolX = x);
+                    changed |= Millimetres("Drool higher##PoseKitDroolY", c.FaceDroolY, x => c.FaceDroolY = x);
+                    changed |= Millimetres("Drool forward##PoseKitDroolZ", c.FaceDroolZ, x => c.FaceDroolZ = x);
+                }
+            }
             ImGui.TreePop();
         }
+        return changed;
+    }
+
+    /// A drool spot's button: waits for a click on the own lip or tongue; right click forgets the spot.
+    private static void Spot(Body.Reactions.DroolPicker picker, bool tongue, string label)
+    {
+        var picking = picker.Picking(tongue);
+        var picked = picker.Picked(tongue);
+        using (ImRaii.PushColor(ImGuiCol.Button, PoseKitUi.Accent, picking || picked))
+            if (ImGui.Button($"{(picking ? "Cancel" : label)}##PoseKitDroolPick{(tongue ? 1 : 0)}", new System.Numerics.Vector2(120 * ImGuiHelpers.GlobalScale, 0)))
+            {
+                if (picking) picker.Cancel();
+                else picker.Begin(tongue);
+            }
+        if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) picker.Reset(tongue);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(tongue
+                ? "Click a point on your tongue: drool hangs from there when your tongue is out, and follows the skin.\nRight click: back to where it hangs by itself."
+                : "Click a point on your lower lip: drool hangs from there, and follows the skin as your face moves.\nRight click: back to where it hangs by itself.");
+    }
+
+    /// One of the expression styles, or none: the reactive faces alone.
+    private static bool Style(string label, int id, Action<int> set, string tip)
+    {
+        var changed = false;
+        var now = ExpressionStyles.ById(id);
+        ImGui.SetNextItemWidth(160 * Scale);
+        using (var combo = ImRaii.Combo(label, now?.Name ?? "None"))
+        {
+            if (combo)
+            {
+                if (ImGui.Selectable("None", now == null))
+                {
+                    set(0);
+                    changed = true;
+                }
+                foreach (var style in ExpressionStyles.All)
+                    if (ImGui.Selectable(style.Name, style.Id == id))
+                    {
+                        set(style.Id);
+                        changed = true;
+                    }
+            }
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(tip);
+        return changed;
+    }
+
+    private static bool Tongue(string label, bool on, Action<bool> set)
+    {
+        ImGui.SameLine();
+        if (!ImGui.Checkbox(label, ref on))
+        {
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("The tongue comes out as it builds, and stays out through a climax.");
+            return false;
+        }
+        set(on);
+        return true;
+    }
+
+    /// A nudge to where the drool hangs from, kept in metres and shown in millimetres.
+    private static bool Millimetres(string label, float value, Action<float> set)
+    {
+        var mm = float.IsFinite(value) ? Math.Clamp(value * 1000f, -20f, 20f) : 0f;
+        ImGui.SetNextItemWidth(160 * Scale);
+        var changed = ImGui.SliderFloat(label, ref mm, -20f, 20f, "%.0f mm");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Moves the spot the drool hangs from. 0 is where it's found on your face.");
+        if (changed) set(mm / 1000f);
+        return changed;
+    }
+
+    private static bool Degrees(string label, float value, Action<float> set, string tip)
+    {
+        var most = ReactionSettings.TongueLiftMost;
+        var degrees = float.IsFinite(value) ? Math.Clamp(value, -most, most) : 0f;
+        ImGui.SetNextItemWidth(160 * Scale);
+        var changed = ImGui.SliderFloat(label, ref degrees, -most, most, "%.0f°");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(tip);
+        if (changed) set(degrees);
         return changed;
     }
 

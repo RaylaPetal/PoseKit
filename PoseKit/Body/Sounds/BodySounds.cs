@@ -35,10 +35,6 @@ public sealed class BodySounds : IDisposable
         public double Seen;
     }
 
-    private sealed class Throat
-    {
-        public double BusyUntil, NextIdle, PlayAt = -1, LastStart = -10;
-    }
 
     private readonly Configuration config;
     private readonly DpsState dps;
@@ -54,15 +50,17 @@ public sealed class BodySounds : IDisposable
     }
     private readonly SoundOut output = new();
     private readonly ConcurrentQueue<Wanted> wanted = new();
-    private readonly ConcurrentQueue<(nint Actor, float Speed)> moanImpacts = new();
-    private readonly ConcurrentQueue<nint> moansNow = new();
+    private readonly ConcurrentQueue<(nint Actor, nint Partner, float Speed, float Depth)> moanImpacts = new();
+    private readonly ConcurrentQueue<(nint Actor, double Start, bool Receiver)> moanPeaks = new();
+    private readonly ConcurrentDictionary<nint, (float Rate, double At)> strokeRates = new();
+    private readonly HashSet<nint> sequence = [];
     private readonly ConcurrentQueue<MouthStrokeNote> mouthStrokes = new();
     private readonly Dictionary<(nint, nint), Turning> thrusts = [];
     private readonly Dictionary<(nint, nint, int), Turning> hands = [];
     private readonly Dictionary<(nint On, Spot Which), (float Wet, double At)> holeWet = [];
     private readonly Dictionary<nint, double> fingersIn = [];
     private readonly Dictionary<nint, double> mouthBusy = [];
-    private readonly Dictionary<nint, Throat> throats = [];
+    private readonly Dictionary<nint, MoanVoice> throats = [];
     private readonly Random random = new();
     private string lastError = "";
 
@@ -70,6 +68,12 @@ public sealed class BodySounds : IDisposable
 
     /// Stage 5: how much more often someone moans now (1 as they've set it), through a climax's build-up.
     public Func<nint, float>? MoanPaceOf { get; set; }
+
+    /// The faces, which open the jaw on each moan's own samples and show each voice's energy.
+    public Reactions.Faces? Faces { get; set; }
+
+    /// How long a climax sequence still has before its peak, for someone in it (S&amp;G leaves room for the first wave).
+    public Func<nint, double?>? RoomBeforePeak { get; set; }
 
     /// For the Debug panel.
     public string Status => output.Status;
@@ -119,8 +123,11 @@ public sealed class BodySounds : IDisposable
         wanted.Enqueue(new Wanted(kind, style, way, at, Math.Min(volume, 3f), heardWithin, echo, voice));
     }
 
-    /// Stage 5: a moan from someone in the DPS right now, over a pause but not over one that's only just begun.
-    public void MoanNow(nint actor) => moansNow.Enqueue(actor);
+    /// Someone began to come, as a body (receiver) or a shaft: their moans go with its waves.
+    public void MoanPeak(nint actor, bool receiver)
+    {
+        if (actor != 0 && moanPeaks.Count < 16) moanPeaks.Enqueue((actor, reactions.Now, receiver));
+    }
 
     /// Stage 5: something came in a hole: wetter by this much (S&amp;G: 0.06 a throb).
     public void Wetter(nint actor, Spot hole, float by) => Wetness((actor, hole), by);
@@ -135,15 +142,16 @@ public sealed class BodySounds : IDisposable
         var set = Settings.ImpactOf(hit.Receiver);
         if (set.On)
             Play(BodySound.Impact, hit.HoleAt, Math.Clamp(0.55f + hit.Speed * 0.45f, 0.55f, 1.1f) * 2f * set.Boost, HeardWithin(config.PlapFar, 16f), set.Sound, echo: set.Echo);
-        Moaned(hit.Receiver, hit.Speed);
-        Moaned(hit.Giver, hit.Speed);
+        var depth = hit.Length > 0.01f ? Math.Clamp(hit.Deepest / hit.Length, 0f, 1f) : 0.5f;
+        Moaned(hit.Receiver, hit.Giver, hit.Speed, depth);
+        Moaned(hit.Giver, hit.Receiver, hit.Speed, depth);
     }
 
     /// A stroke into a mouth, or a lick (Inside NaN).
     private void OnMouthStroke(MouthStrokeNote stroke)
     {
         if (config.BodySoundsOn && mouthStrokes.Count < 32) mouthStrokes.Enqueue(stroke);
-        Moaned(stroke.Giver, stroke.Speed);
+        Moaned(stroke.Giver, stroke.Receiver, stroke.Speed);
     }
 
     private void ShaftAt(nint giver, Vector3 at, nint on, Spot spot)
@@ -167,11 +175,11 @@ public sealed class BodySounds : IDisposable
     }
 
     /// A moan as from a hit this hard (S&amp;G's MoanImpact): the climax's waves.
-    public void MoanImpact(nint actor, float speed) => Moaned(actor, speed);
+    public void MoanImpact(nint actor, float speed) => Moaned(actor, 0, speed);
 
-    private void Moaned(nint actor, float speed)
+    private void Moaned(nint actor, nint partner, float speed, float depth = 0.5f)
     {
-        if (config.BodySoundsOn && moanImpacts.Count < 64) moanImpacts.Enqueue((actor, speed));
+        if (config.BodySoundsOn && moanImpacts.Count < 64) moanImpacts.Enqueue((actor, partner, speed, depth));
     }
 
     /// A shaft in a spot, every frame: each turn back in a hole may squelch, each turn between breasts is a stroke.
@@ -217,6 +225,12 @@ public sealed class BodySounds : IDisposable
         if (!hand.Finger) ShaftAt(hand.Giver, hand.At, hand.Receiver, hand.Side == 0 ? Spot.LeftHand : Spot.RightHand);
         if (Track(hands, (hand.Giver, hand.Receiver, hand.Side), hand.Grip) is not { } t) return;
         var loud = Math.Clamp(0.7f + hand.StrokesPerMinute / 300f, 0.7f, 1.15f);
+        // A hand that's moving, not one held still at a high speed: its rate carries the moans and the face.
+        if (MathF.Abs(hand.Grip - t.Was) > 0.0001f && float.IsFinite(hand.StrokesPerMinute) && (!hand.Finger || hand.In))
+        {
+            if (strokeRates.Count > 32) strokeRates.Clear();
+            strokeRates[hand.Giver] = (hand.StrokesPerMinute, reactions.Now);
+        }
         var dt = MathF.Max(hand.Dt, 0.001f);
         t.Speed += ((hand.Grip - t.Was) / dt - t.Speed) * (1f - MathF.Exp(-dt * 4f));
         // In is toward the base for a hand, deeper for fingers.
@@ -229,7 +243,7 @@ public sealed class BodySounds : IDisposable
         else if (config.SndStrokeOn)
             Play(BodySound.Stroke, hand.At, config.SndStrokeVolume * loud, HeardWithin(config.SndStrokeFar, 8f), way: way, echo: config.RoomEcho);
         // The one it's done to moans once a stroke, at its deepest.
-        if (way == 2 && (!hand.Finger || hand.In)) Moaned(hand.Giver, 0.4f + Math.Clamp(MathF.Abs(t.Speed) / 3f, 0f, 1.5f) * 0.6f);
+        if (way == 2 && (!hand.Finger || hand.In)) Moaned(hand.Giver, hand.Receiver, 0.4f + Math.Clamp(MathF.Abs(t.Speed) / 3f, 0f, 1.5f) * 0.6f);
     }
 
     /// What's known of something moving, or null when it's only just begun (or begun again after a second).
@@ -276,7 +290,8 @@ public sealed class BodySounds : IDisposable
         {
             wanted.Clear();
             moanImpacts.Clear();
-            moansNow.Clear();
+            moanPeaks.Clear();
+            if (Faces is { Activity.Count: > 0 } quiet) quiet.Activity = [];
             mouthStrokes.Clear();
             throats.Clear();
             output.RestWhenIdle();
@@ -382,45 +397,71 @@ public sealed class BodySounds : IDisposable
             if (!link.Fingers || (fingersIn.TryGetValue(link.Giver, out var at) && now - at < 0.5)) inIt.Add(link.Giver);
             if (link.Spot is Spot.Pussy or Spot.Anus) inIt.Add(link.Receiver);
         }
-        while (moanImpacts.TryDequeue(out var hit))
-        {
-            if (!inIt.Contains(hit.Actor) || !throats.TryGetValue(hit.Actor, out var v) || v.PlayAt >= 0 || now < v.BusyUntil) continue;
-            if (random.NextDouble() < Math.Min(0.95, (0.35 + 0.3 * Math.Min(hit.Speed, 1.5f) / 1.5f) * Often(hit.Actor, Settings.VoiceOf(hit.Actor))))
-                v.PlayAt = now + 0.06 + random.NextDouble() * 0.25;
-        }
-        while (moansNow.TryDequeue(out var loud))
-            if (inIt.Contains(loud) && throats.TryGetValue(loud, out var v) && now - v.LastStart > 0.7)
+        // Only the playing clip is kept when a contact drops out for a moment: a change of partner mustn't start a
+        // voice again that's still heard.
+        List<nint>? gone = null;
+        foreach (var (actor, v) in throats)
+            if (!inIt.Contains(actor))
             {
-                v.PlayAt = now + 0.03;
-                v.BusyUntil = 0;
+                v.Pause();
+                if (now >= v.ClipEnd) (gone ??= []).Add(actor);
             }
-        if (throats.Count > 0)
-            foreach (var actor in new List<nint>(throats.Keys))
-                if (!inIt.Contains(actor)) throats.Remove(actor);
+        if (gone != null)
+            foreach (var actor in gone) throats.Remove(actor);
+        foreach (var actor in inIt)
+            if (actor != 0 && !throats.ContainsKey(actor) && DpsState.Alive(actor) && !BodyRegistry.DrawnLalafell(actor))
+                throats[actor] = new MoanVoice(now, random);
+        while (moanImpacts.TryDequeue(out var hit))
+            if (inIt.Contains(hit.Actor) && throats.TryGetValue(hit.Actor, out var v)) v.Impact(now, hit.Partner, hit.Speed, hit.Depth);
+        while (moanPeaks.TryDequeue(out var cue))
+            if (inIt.Contains(cue.Actor) && throats.TryGetValue(cue.Actor, out var v)) v.Peak(cue.Start, cue.Receiver);
+        if (inIt.Count == 0 && (Faces?.Activity.Count ?? 0) == 0) return;
+
+        sequence.Clear();
+        foreach (var actor in inIt)
+            if (RoomBeforePeak?.Invoke(actor) != null || MathF.Abs((MoanPaceOf?.Invoke(actor) ?? 1f) - 1f) > 0.001f) sequence.Add(actor);
+        var activity = new Dictionary<nint, (float Stroke, float Energy)>(inIt.Count);
         foreach (var actor in inIt)
         {
-            var set = Settings.VoiceOf(actor);
-            if (!set.On || set.Volume <= 0.001f || !DpsState.Alive(actor) || BodyRegistry.DrawnLalafell(actor))
+            if (!throats.TryGetValue(actor, out var v)) continue;
+            if (!DpsState.Alive(actor) || BodyRegistry.DrawnLalafell(actor))
             {
-                throats.Remove(actor);
+                v.Pause();
                 continue;
             }
-            if (!throats.TryGetValue(actor, out var v)) throats[actor] = v = new Throat { NextIdle = now + 1.0 + random.NextDouble() * 2.0 };
-            if (v.PlayAt < 0 && now >= v.NextIdle && now >= v.BusyUntil) v.PlayAt = now;
-            if (v.PlayAt < 0 || now < v.PlayAt) continue;
-            v.PlayAt = -1;
-            if (bank.Take(BodySound.Moan, set.Voice) is not { } clip) continue;
-            var often = Often(actor, set);
-            v.LastStart = now;
-            v.BusyUntil = now + clip.Length / (double)SoundSynth.Rate + (0.25 + random.NextDouble() * 0.9) / often;
-            v.NextIdle = v.BusyUntil + (2.0 + random.NextDouble() * 3.5) / often;
-            Start(clip, new Wanted(BodySound.Moan, set.Voice, 0, HeadOf(actor), set.Volume * Vary(), HeardWithin(config.MoanFar, 13f),
+            var set = Settings.VoiceOf(actor);
+            var pace = MathF.Max(MoanPaceOf?.Invoke(actor) ?? 1f, 0.1f);
+            var stroke = strokeRates.TryGetValue(actor, out var rate) && now - rate.At < 0.16 ? rate.Rate : 0f;
+            var due = v.Due(now, set.Rate, pace, stroke, random);
+            activity[actor] = (stroke, v.Energy);
+            if (!set.On || set.Volume <= 0.001f)
+            {
+                v.Pause();
+                continue;
+            }
+            if (!due || v.Stagger(actor, now, throats, sequence, random)) continue;
+            // Room is left for the first wave of a climax that's known to be coming.
+            var room = RoomBeforePeak?.Invoke(actor) ?? double.PositiveInfinity;
+            if (bank.Take(BodySound.Moan, set.Voice) is not { Length: > 0 } clip)
+            {
+                v.BreatheUntil(now + 0.25);
+                continue;
+            }
+            var length = clip.Length / (double)SoundSynth.Rate;
+            if (length > room)
+            {
+                v.BreatheUntil(now + Math.Clamp(room, 0.05, 1.5));
+                continue;
+            }
+            v.Started(now, length, set.Rate, pace, random);
+            Faces?.Voice(actor, now, clip);
+            // The takes here aren't graded by how strong they are, so the moment's energy is only in how loud it is.
+            var gain = 0.78f + 0.22f * v.TakeEnergy + 0.08f * random.NextSingle();
+            Start(clip, new Wanted(BodySound.Moan, set.Voice, 0, HeadOf(actor), Math.Clamp(set.Volume, 0f, 2f) * gain, HeardWithin(config.MoanFar, 13f),
                 Settings.ImpactOf(actor).Echo, true));
         }
+        if (Faces is { } faces) faces.Activity = activity;
     }
-
-    /// 50% is as it's meant.
-    private float Often(nint actor, VoiceSet set) => Math.Clamp(set.Rate, 0.1f, 2f) * 2f * MathF.Max(MoanPaceOf?.Invoke(actor) ?? 1f, 0.1f);
 
     private float Vary() => 0.85f + 0.3f * random.NextSingle();
 

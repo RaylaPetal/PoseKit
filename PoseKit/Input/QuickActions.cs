@@ -41,17 +41,49 @@ public sealed class QuickActions(Plugin plugin)
         new("MilkPartner", "Milk your partner", plugin.Milking.TogglePartner),
         new("Pee", "Pee", () => plugin.Fluids.Pee()),
         new("AimedPee", "Aimed pee", () => plugin.ClimaxBar.BeginPeeAim()),
+        new("Hug", "Hug your partner", plugin.Hug.Toggle),
+        new("Kiss", "Kiss your partner", plugin.Kiss.Toggle),
+        new("Limp", "Limp limbs on or off", plugin.Limp.Toggle),
+        new("Slap", "Slap on or off", plugin.Slaps.Toggle),
+        new("Undress", "Undress where your hand is", () => plugin.Undress.TakeOffUnderHand()),
+        new("Redress", "Get dressed again", () => plugin.Undress.DressAgain(false)),
+        new("Remote", "Toy remote", plugin.ToggleRemote),
+        new("RemoteStop", "Stop every toy remote", () => plugin.ToyRemote.StopAll()),
+        new("Toybox", "Toybox", plugin.ToggleToybox),
+        new("Companions", "Companions", plugin.ToggleCompanions),
+        new("ToyboxMotion", "Toybox: motion on or off", () => plugin.Toybox.ToggleMotion()),
+        new("ToyboxStop", "Toybox: put the toys away", () => plugin.Toybox.PutAway()),
+        new("ToysStop", "Stop all toys", () => plugin.RealToys.Panic("the stop key")),
+        new(CrouchHold, "Crouch (hold, with the mouse wheel)", () => { }),
+        new("CrouchLower", "Crouch lower", () => plugin.BodyCrouch.Notch(1f)),
+        new("CrouchHigher", "Crouch higher", () => plugin.BodyCrouch.Notch(-1f)),
     ];
+
+    /// The one key that's held rather than pressed: with it down, the mouse wheel crouches and doesn't zoom.
+    public const string CrouchHold = "CrouchHold";
 
     public void Tick()
     {
         var combos = plugin.Configuration.QuickKeys;
+        if (combos.Count == 0 || !combos.ContainsKey(CrouchHold))
+        {
+            Input.WheelHook.Wanted = false;
+            plugin.BodyCrouch.Hand(false, 0f);
+        }
         if (combos.Count == 0) return;
 
         var state = Plugin.KeyState;
         var down = new KeysDown(state[VirtualKey.CONTROL], state[VirtualKey.SHIFT], state[VirtualKey.MENU],
             key => state.IsVirtualKeyValid(key) && state[key]);
-        foreach (var id in watcher.Update(down, combos, IsTyping()))
+        var typing = IsTyping();
+        if (combos.TryGetValue(CrouchHold, out var crouch))
+        {
+            var held = !typing && crouch.IsHeld(down) && plugin.Configuration.DpsOn;
+            if (held) Input.WheelHook.Ensure();
+            Input.WheelHook.Wanted = held;
+            plugin.BodyCrouch.Hand(held, Input.WheelHook.Take());
+        }
+        foreach (var id in watcher.Update(down, combos, typing))
             All.FirstOrDefault(a => a.Id == id)?.Run();
     }
 

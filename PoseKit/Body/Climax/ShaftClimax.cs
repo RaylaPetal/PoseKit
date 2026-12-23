@@ -27,6 +27,9 @@ public sealed unsafe class ShaftClimax : IBodyWriter
     /// It came inside whatever it's in: that hole stays open a while after. Any thread.
     public void CameIn(nint giver) => cameIn.Enqueue(giver);
 
+    /// Told of every body whose shaft throbs this frame (the stroke follow puts its grips right).
+    public Action<nint>? Moved { get; set; }
+
     public void Write(BodyFrame frame)
     {
         while (cameIn.TryDequeue(out var giver)) reactions.CameIn(giver);
@@ -37,6 +40,7 @@ public sealed unsafe class ShaftClimax : IBodyWriter
             if (t < 0 || t >= Cum.ClimaxLength || frame.BodyOf(c.Actor) is not { } body) continue;
             var lift = MathF.Min(Cum.ThrobLift(t), 1.2f);
             if (lift <= 0.001f) continue;
+            Moved?.Invoke(c.Actor);
             foreach (var chain in BodyZones.PenisChains)
             {
                 int b0 = body.Index(chain[0]), b1 = body.Index(chain[^1]);

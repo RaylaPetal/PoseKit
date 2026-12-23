@@ -82,6 +82,24 @@ public static class SequenceMath
         return p.From + (p.To - p.From) * (ease * ease * (3 - 2 * ease));
     }
 
+    /// The speed of a part that plays when the DPS was already going at <paramref name="from"/> (S&amp;G's seqBase): never
+    /// slower than that on the way up, resting slower than it and back at it to it. Already fast, it still builds from
+    /// there, less the faster it was: 100% up to 185%, 200% to about 265%, 300% to about 350%, 400% to 430%.
+    public static float SpeedFrom(int part, double into, float from)
+    {
+        var p = Parts[part];
+        var ease = (float)Math.Clamp(into / p.Length, 0, 1);
+        var rest = MathF.Min(0.75f, from);
+        float Climb(float at)
+        {
+            if (from <= 1f) return MathF.Max(at, from);
+            var extra = 0.85f - 0.55f * Math.Clamp((from - 1f) / 3f, 0f, 1f);
+            return from + extra * Math.Clamp((at - 1f) / 0.85f, 0f, 1f);
+        }
+        var (a, b) = part == Rest ? (rest, rest) : part == Rest + 1 ? (rest, from) : (Climb(p.From), Climb(p.To));
+        return a + (b - a) * (ease * ease * (3 - 2 * ease));
+    }
+
     /// The held frame: slid forward into <paramref name="holdTo"/> at the pace of the last part, slowing as it arrives,
     /// then pushed home on each of the body's waves and drifting back a few frames as each lets go, shallower as it goes
     /// on. <paramref name="bodyTime"/> is how far into its climax the body that comes is, below 0 when none does.

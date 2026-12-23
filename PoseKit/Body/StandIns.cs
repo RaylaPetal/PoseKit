@@ -47,12 +47,22 @@ public sealed record StandInShape(string Name, int Blobs, Vector3 BlobHalf, int 
     /// Drips: three sets of a capsule (a tube), a drop and a puddle (blobs).
     public static readonly StandInShape Drip = new("drip", 6, new Vector3(0.0032f), 3, 0.004f, 8, 1f);
 
-    public static readonly StandInShape[] All = [Cum, CumSplat, Squirt, Milk, SquirtDrops, MilkDrops, Drip];
+    /// Drool: one thin strand of eight points (two tubes end to end) and the beads it lets go. S&amp;G's model for it is a
+    /// file of its own; the sizes here are PoseKit's (a thread about a millimetre thick).
+    public static readonly StandInShape Strand = new("strand", 16, new Vector3(0.0032f), 2, 0.0011f, 8, 1f);
+
+    /// Worn toys (Body/Remote): six round tubes a centimetre thick (a vibrator, a plug, the two halves of a shaft ring,
+    /// the clamps' cord) and four balls (the plug's flange, the clamps), sized as they're placed. PoseKit's own: S&amp;G's
+    /// toy models are files that can't be copied.
+    public static readonly StandInShape Toy = new("toy", 4, new Vector3(0.01f), 6, 0.01f, 12, 1f);
+
+    public static readonly StandInShape[] All = [Cum, CumSplat, Squirt, Milk, SquirtDrops, MilkDrops, Drip, Strand, Toy];
 
     public int Bones => Blobs + Tubes * StandIns.TubePoints;
 
     /// How its material is made to look.
-    public FluidMaterial.Kind Kind => Name.StartsWith("squirt", StringComparison.Ordinal) ? FluidMaterial.Kind.Squirt
+    public FluidMaterial.Kind Kind => Name == "toy" ? FluidMaterial.Kind.Toy
+        : Name.StartsWith("squirt", StringComparison.Ordinal) || Name == "strand" ? FluidMaterial.Kind.Squirt
         : Name.StartsWith("milk", StringComparison.Ordinal) ? FluidMaterial.Kind.Milk : FluidMaterial.Kind.Cum;
 }
 
@@ -504,6 +514,15 @@ public sealed unsafe class StandIns : IBoneWriter, IDisposable
     private readonly SetCutsceneParentIndex setParent = new(Plugin.PluginInterface);
     private readonly object gate = new();
     private readonly Dictionary<string, StandIn> all = new(StringComparer.Ordinal);
+
+    /// One of the pool's own hidden characters (framework thread).
+    public bool Owns(nint address)
+    {
+        if (address == 0) return false;
+        foreach (var s in all.Values)
+            if (s.Address == address) return true;
+        return false;
+    }
     private readonly Dictionary<string, string> modelPaths = new(StringComparer.Ordinal);
     private string? emptyPath;
     /// Each bone's turn at rest, for the models (each blob is built turned as its bone, see ModelWriter.Fluid):
