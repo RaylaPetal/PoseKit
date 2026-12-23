@@ -45,6 +45,10 @@ public sealed class ToyboxWindow : Window
             return;
         }
         PoseKitUi.TextWrappedDisabled("Take a toy in a hand, put the hand where you want it, then turn Motion on: it goes for the nearest spot, yours or your partner's.");
+        // For now: where a toy stops being drawn as it's made more solid.
+        var solid = PoseKit.Body.Remote.WornToyStage.Solid * 100f;
+        ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
+        if (ImGui.SliderFloat("Solid (test)", ref solid, 0f, 100f, "%.0f%%")) PoseKit.Body.Remote.WornToyStage.Solid = Math.Clamp(solid / 100f, 0f, 1f);
         for (var side = 0; side < 2; side++)
         {
             ImGui.Spacing();
@@ -71,6 +75,7 @@ public sealed class ToyboxWindow : Window
             var held = box.Held[side];
             if (held ? PoseKitUi.DangerButton("Put away##hold") : ImGui.Button("Take in hand##hold")) box.Take(side, !held);
             if (!held) continue;
+            if (box.NotShown(side) is { } why) PoseKitUi.TextWrappedDisabled($"Not on screen: {why}");
 
             // Put on when let go: each colour is a model of its own, and a drag would make one per frame.
             var colour = colourDraft[side] ?? slot.Colour;

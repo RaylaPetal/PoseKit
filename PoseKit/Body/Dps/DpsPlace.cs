@@ -18,18 +18,21 @@ public static class DpsPlace
     /// with every stroke, and past its reach the hand let go and took hold again. The shoulder is taken this far above
     /// the grip (the kneel puts it there), and fingers start this far in front of the hips.
     private const float ArmShare = 0.68f, ShoulderAbove = 0.12f, FingerInFront = 0.06f, HandLeast = 0.2f, HandMost = 0.4f;
+    /// Kneeling and leaning in bring the shoulders this much nearer than the middle the player is placed by: without it
+    /// the knees were at their feet and the arm folded to a third of its length.
+    private const float KneelForward = 0.17f;
 
     /// How far this player's middle stands from what a hand of theirs holds (m, level), from their own arm and shoulders.
     private static float HandFrom(Body mine)
     {
         var size = mine.Size;
         if (!mine.Read("j_ude_a_l", out var left, out _) || !mine.Read("j_ude_a_r", out var right, out _) || !mine.Read("j_ude_b_l", out var elbow, out _) ||
-            !mine.Read("j_te_l", out var wrist, out _)) return 0.29f * size;
+            !mine.Read("j_te_l", out var wrist, out _)) return (0.29f + KneelForward) * size;
         var arm = (Vector3.Distance(left, elbow) + Vector3.Distance(elbow, wrist)) * size;
         var aside = Vector3.Distance(left, right) * 0.5f * size;
         var level = arm * ArmShare * arm * ArmShare - aside * aside - ShoulderAbove * size * ShoulderAbove * size;
         var from = level > 0 ? MathF.Sqrt(level) : HandLeast * size;
-        return float.IsFinite(from) ? Math.Clamp(from, HandLeast * size, HandMost * size) : 0.29f * size;
+        return (float.IsFinite(from) ? Math.Clamp(from, HandLeast * size, HandMost * size) : 0.29f * size) + KneelForward * size;
     }
 
     /// What <see cref="DpsLineUp"/> asks each frame: this player's middle on the ground, where it should be, and the two

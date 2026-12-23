@@ -6,8 +6,9 @@ namespace PoseKit.Body.Dps;
 /// <summary>
 /// Hugging the partner, with no DPS and no animation needed: from wherever this player stands both hands go round them,
 /// onto their back from in front or the side, round their waist from behind. Two hands resting on their skin, so the arms
-/// wrap round and the body leans or crouches in to reach. One-sided: the partner hugs back with their own. Again: let go.
-/// Sent as <c>hg 1</c> and <c>hg 0</c>; each screen picks the skin points itself from where the two stand.
+/// wrap round and the body leans or crouches in to reach. Again: let go. Mutual (PoseKit's own; S&amp;G's is one-sided
+/// and the other hugs back with their own): the hugged one's arms go round the hugger too, on every screen, a companion's
+/// as well. Sent as <c>hg 1</c> and <c>hg 0</c>; each screen picks the skin points itself from where the two stand.
 /// </summary>
 /// <remarks>Adapted from Slappy &amp; Grabby's Hug.cs (GPL-3.0, see THIRD-PARTY-NOTICES.md). There the hugged one is the
 /// game's target and pairs see the hands through its sync; here it is the paired partner.</remarks>
@@ -23,6 +24,8 @@ public sealed unsafe class Hug
     private readonly double[] since = new double[2], heldAt = new double[2];
     private readonly int[] hands = new int[2];
     private volatile bool any;
+    // The other slot was started with this one, as its hug back: it ends with it, and says nothing by itself.
+    private readonly bool[] back = new bool[2];
 
     public Hug(DpsSessions dps, BodySync sync, DpsHands dpsHands)
     {
@@ -82,6 +85,12 @@ public sealed unsafe class Hug
             return;
         }
         Start(0, partner);
+        // They hug back.
+        if (on[1] == 0)
+        {
+            Start(1, me);
+            back[1] = true;
+        }
         sync.SendEvent("hg", "1");
     }
 
@@ -90,6 +99,7 @@ public sealed unsafe class Hug
         self = Me;
         peer = dps.PartnerActor;
         hands[k] = 0;
+        back[k] = false;
         since[k] = heldAt[k] = Now;
         on[k] = whom;
         any = true;
@@ -99,8 +109,13 @@ public sealed unsafe class Hug
     {
         if (on[k] == 0) return;
         on[k] = 0;
+        var wasBack = back[k];
+        back[k] = false;
+        // The hug back goes with the hug it answered.
+        if (back[1 - k]) on[1 - k] = 0;
+        back[1 - k] = false;
         any = on[0] != 0 || on[1] != 0;
-        if (tell && k == 0) sync.SendEvent("hg", "0");
+        if (tell && k == 0 && !wasBack) sync.SendEvent("hg", "0");
     }
 
     private void PartnerHugs(string[] args)
@@ -109,7 +124,16 @@ public sealed unsafe class Hug
         var partner = dps.PartnerActor;
         if (args.Length < 1 || me == 0 || partner == 0) return;
         if (args[0] == "0") Release(1, false);
-        else if (args[0] == "1" && !BodyRegistry.DrawnLalafell(me) && !BodyRegistry.DrawnLalafell(partner) && Near(partner, me)) Start(1, me);
+        else if (args[0] == "1" && !BodyRegistry.DrawnLalafell(me) && !BodyRegistry.DrawnLalafell(partner) && Near(partner, me))
+        {
+            Start(1, me);
+            // This player hugs back.
+            if (on[0] == 0)
+            {
+                Start(0, partner);
+                back[0] = true;
+            }
+        }
     }
 
     private static bool Near(nint a, nint b)
@@ -138,7 +162,8 @@ public sealed unsafe class Hug
             if (on[k] == 0) continue;
             var state = hands[k];
             if (state == 1) heldAt[k] = now;
-            var mine = k == 0;
+            // A hug back fails quietly: it's the other's hug that's told about.
+            var mine = k == 0 && !back[k];
             if (!Near(me, partner)) Release(k, mine);
             else if (state == -1)
             {

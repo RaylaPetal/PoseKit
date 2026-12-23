@@ -230,6 +230,20 @@ public sealed unsafe class Companions : IBoneWriter, IDisposable
         obj->SetRotation(facing + c.Turn * MathF.PI / 180f);
     }
 
+    /// Framework thread: a companion moved over the ground and turned by this much (a DPS putting it at arm's length,
+    /// facing what it's to reach). False if it isn't one of ours or the move is no real one.
+    public bool StepTo(nint address, Vector3 move, float turn)
+    {
+        if (all.Find(c => c.Address == address) is not { } c || c.Stance != 0) return false;
+        move.Y = 0f;
+        if (!float.IsFinite(move.X + move.Z + turn) || move.Length() > 4f) return false;
+        var obj = (GameObject*)c.Address;
+        var at = obj->Position;
+        obj->SetPosition(at.X + move.X, at.Y, at.Z + move.Z);
+        obj->SetRotation(obj->Rotation + turn);
+        return true;
+    }
+
     /// Put into the animation the player is in now and kept in it, whatever they play after; both started over together.
     public void Join(Companion c)
     {

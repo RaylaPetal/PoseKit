@@ -199,6 +199,14 @@ internal static class NaturalArm {
         return result;
     }
 
+    /// <summary>PoseKit's own: the elbow swung no further than this from where it hangs by itself (degrees). Past it the
+    /// elbow was up beside the head to spare the wrist a few degrees, which no arm does: the wrist gives way first, and the
+    /// hand stops a little short of its turn.</summary>
+    public const float SwingMost = 40f;
+
+    /// <summary>What a swing past <see cref="SwingMost"/> costs: more than any wrist it would spare.</summary>
+    private static float Lifted(float swing) => MathF.Max(0, MathF.Abs(swing) - SwingMost) * 200f;
+
     /// <summary>
     /// The elbow's swing round <paramref name="dir"/> (degrees from <paramref name="pole"/>) that keeps the wrist and the
     /// upper arm inside their ranges: no swing where that fits, else the nearest that does - or leaves least outside. Never
@@ -215,7 +223,7 @@ internal static class NaturalArm {
             at = Pose(rest, side, parent, shoulder, dir, d, upperLength, foreLength, Swung(pole, dir, swing), hand, twistNear, upperOffset, foreOffset);
             var bad = at.WristExcess + 10 * at.UpperExcess;
             var further = MathF.Max(0, at.Inside - inside);
-            return bad * 10 + MathF.Abs(swing) * 0.1f + MathF.Abs(Wrap180(swing - previous)) * 0.05f + further * 2000;
+            return bad * 10 + MathF.Abs(swing) * 0.1f + MathF.Abs(Wrap180(swing - previous)) * 0.05f + further * 2000 + Lifted(swing);
         }
         if(window is { } most) {
             previous = Wrap180(previous);
@@ -280,7 +288,7 @@ internal static class NaturalArm {
                 var at = Pose(rest, side, parent, shoulder, dir, d, upperLength, foreLength, Swung(pole, dir, swing), hand, twist, upperOffset, foreOffset, release: false);
                 twist = at.Twist;
                 worst = MathF.Max(worst, at.Bad);
-                var score = at.Bad * 10 + MathF.Abs(swing) * 0.1f + MathF.Abs(Wrap180(swing - previous)) * 0.05f + MathF.Max(0, at.Inside - inside) * 2000;
+                var score = at.Bad * 10 + MathF.Abs(swing) * 0.1f + MathF.Abs(Wrap180(swing - previous)) * 0.05f + MathF.Max(0, at.Inside - inside) * 2000 + Lifted(swing);
                 if(best == null || score < best.Value.Score) best = (swing, length, worst, score, at.Bad);
             }
             if(best is not { } b || b.Bad + 10 >= stuck) continue;   // (not clearly better that way)

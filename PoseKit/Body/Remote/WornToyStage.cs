@@ -39,6 +39,8 @@ public sealed unsafe class WornToyStage : IStageGuest
     private const float VibeIn = 0.10f;
     private const float VibeRadius = 0.013f, PlugLength = 0.055f, PlugFlange = 0.0086f, RingAlong = 0.06f, RingThick = 0.0035f, CordThick = 0.0012f;
     private const float TubeModel = 0.01f;
+    /// How solid a toy's stand-in is shown. Being found out in game: fully solid it wasn't drawn at all.
+    internal static float Solid = 0.5f;
     private const double PieceEvery = 1.0;
 
     private readonly Configuration config;
@@ -228,7 +230,7 @@ public sealed unsafe class WornToyStage : IStageGuest
         var c = set.Colour;
         var key = $"toy|{run.Actor:X}|{(int)(c.X * 255):x2}{(int)(c.Y * 255):x2}{(int)(c.Z * 255):x2}";
         var standIn = pool.Get(key, c, StandInShape.Toy);
-        if (standIn is not { Ready: true } || !body.Read("j_kosi", out var hips, out _) || !standIn.Begin(pool, body.ToWorld(hips), 2f, 1f)) return;
+        if (standIn is not { Ready: true } || !body.Read("j_kosi", out var hips, out _) || !standIn.Begin(pool, body.ToWorld(hips), 2f, Solid)) return;
         var bodyUp = Bones.SafeNormal(body.DirToWorld(Vector3.UnitY), Vector3.UnitY);
         var at0 = body.RootAt + bodyUp * (0.9f * body.Size);
 

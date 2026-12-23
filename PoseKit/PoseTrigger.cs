@@ -111,19 +111,30 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
         }
     }
 
+    // The offset last went through SimpleHeels: cleared there when it goes direct instead.
+    private bool bridged;
+
     /// The only way to set an offset: through SimpleHeels when bridging, otherwise OffsetEngine.
     public void ApplyOffset(PoseOffset offset)
     {
         // Always kept current, since the live-offset editor reads it back.
         offsetEngine.DesiredOffset = offset;
 
-        if (configuration.BridgeOffsetToSimpleHeels && simpleHeelsBridge.IsLoaded)
+        // Standing with no looping pose (a DPS stepping into place, a played idle), SimpleHeels takes nothing but height
+        // from a temp offset: the character never moved or turned. Drawn directly then, on this screen only.
+        if (configuration.BridgeOffsetToSimpleHeels && simpleHeelsBridge.IsLoaded && idleHold == null)
         {
             offsetEngine.Active = false;
             simpleHeelsBridge.Apply(offset);
+            bridged = true;
         }
         else
         {
+            if (bridged)
+            {
+                bridged = false;
+                simpleHeelsBridge.Clear();
+            }
             offsetEngine.Active = true;
         }
 
@@ -189,6 +200,7 @@ public sealed unsafe class PoseTrigger(Configuration configuration, OffsetEngine
         offsetEngine.Reset(localPlayer);
         simpleHeelsBridge.Clear();
         HasAppliedOffset = false;
+        bridged = false;
         idleHold = null;
         partnerTracking = null;
         lineUpCorrection = PoseOffset.Zero;

@@ -86,9 +86,10 @@ public sealed class ClimaxBar(Plugin plugin)
         if (tip) TipMarker(me);
         if (Aiming) Aim(me);
         var inDps = climax.InDps;
-        // Paired is enough: two players just standing together have the bar. Also while there's something to clean off
-        // or push out: those must stay in reach after the DPS.
-        var going = inDps || climax.SequenceOn || climax.Coming(me) || plugin.PairingState.Active;
+        // Paired is enough: two players just standing together have the bar, and so has a player with a companion or
+        // a GPose actor picked. Also while there's something to clean off or push out: those must stay in reach after
+        // the DPS.
+        var going = inDps || climax.SequenceOn || climax.Coming(me) || plugin.PairingState.Active || !plugin.Bodies.Synced;
         if (!plugin.Configuration.ClimaxHeart || !(going || climax.Dirty || plugin.Fluids.CanPushOut || plugin.LickClean.Offered)) return;
         Bar(me, inDps);
     }

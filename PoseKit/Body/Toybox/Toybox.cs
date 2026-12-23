@@ -117,6 +117,12 @@ public sealed unsafe class Toybox : IStageGuest
 
     public bool Awake => !broken && current.Length > 0;
 
+    /// Why a toy in this hand isn't on screen, in words; null while it is (or none is held). Any thread reads it.
+    public string? NotShown(int side) => !Held[side & 1] ? null : broken ? "The Toybox stopped after an error (see the log); reload the plugin." : notShown[side & 1];
+
+    private readonly string?[] notShown = new string?[2];
+    private long loggedAt;
+
     /// The partner's own setting: a toy of this player's may go for their spots.
     public bool PartnerAllows => partnerAllows;
 
@@ -291,8 +297,16 @@ public sealed unsafe class Toybox : IStageGuest
             var seen = 0;
             foreach (var held in list)
             {
-                if (!hands.ToyRuns.TryGetValue((held.Owner, held.Side), out var run) || !ReferenceEquals(run.Held, held)) continue;
-                if (!stage.Alive(held.Owner) || BodyRegistry.DrawnLalafell(held.Owner) || stage.BodyNow(held.Owner) is not { } body) continue;
+                if (!hands.ToyRuns.TryGetValue((held.Owner, held.Side), out var run) || !ReferenceEquals(run.Held, held))
+                {
+                    if (held.Mine) notShown[held.Side] = "Waiting for the hand to be posed.";
+                    continue;
+                }
+                if (!stage.Alive(held.Owner) || BodyRegistry.DrawnLalafell(held.Owner) || stage.BodyNow(held.Owner) is not { } body)
+                {
+                    if (held.Mine) notShown[held.Side] = "Your body isn't read yet.";
+                    continue;
+                }
                 Place(held, run, body, Math.Clamp(dt, 0f, 0.1f));
                 if (held.Mine)
                 {
@@ -334,7 +348,11 @@ public sealed unsafe class Toybox : IStageGuest
         // The toy in the hand as the frame finally left it: gripped across the palm, or a one-sided one's base cupped.
         if (!hands.ToyInHand(body, toy.Side, def, lenM, widM * DpsHands.ToySwell(def, run), out var gripModel, out var axis, out var up, out var halfHand))
         {
-            if (!run.HandKnown) return;
+            if (!run.HandKnown)
+            {
+                if (toy.Mine) notShown[toy.Side] = "The hand's bones couldn't be read.";
+                return;
+            }
             (gripModel, axis, up, halfHand) = (run.HandAt, run.HandAxis, run.HandUp, run.HalfHand);
         }
         var zHand = ToyDefs.HandZ(def, halfHand, lenM);
@@ -540,7 +558,17 @@ public sealed unsafe class Toybox : IStageGuest
         var c = toy.Colour;
         var key = $"toybox|{toy.Owner:X}|{toy.Side}|{(int)(c.X * 255):x2}{(int)(c.Y * 255):x2}{(int)(c.Z * 255):x2}";
         var standIn = pool.Get(key, c, StandInShape.Toy);
-        if (standIn is not { Ready: true } || !standIn.Begin(pool, baseAt, 2f, 1f)) return;
+        if (standIn is not { Ready: true })
+        {
+            if (toy.Mine) notShown[toy.Side] = standIn == null ? "Too many fluids and toys on screen at once." : $"Its model is being made ({standIn.Status}).";
+            return;
+        }
+        if (!standIn.Begin(pool, baseAt, 2f, WornToyStage.Solid))
+        {
+            if (toy.Mine) notShown[toy.Side] = $"Its model can't be drawn with now ({standIn.Status}{(standIn.Meddled is { Length: > 0 } m ? "; " + m : "")}).";
+            return;
+        }
+        if (toy.Mine) notShown[toy.Side] = null;
         var count = points[0].Length;
         var at = new List<Vector3>();
         var wide = new List<float>();
@@ -580,15 +608,24 @@ public sealed unsafe class Toybox : IStageGuest
             thick[j] = wide[k - 1] + (wide[k] - wide[k - 1]) * u;
             top[j] = Vector3.Lerp(tops[k - 1], tops[k], u);
         }
-        for (var j = 0; j < Samples; j++)
+        // Each tube's last ring is the next one's first: both are put, or a tube's end stays folded away at the base.
+        for (var tube = 0; tube < StandInShape.Toy.Tubes; tube++)
+            for (var ring = 0; ring < StandIns.TubePoints; ring++)
+            {
+                var j = Math.Min(tube * (StandIns.TubePoints - 1) + ring, Samples - 1);
+                var along = Bones.SafeNormal(line[Math.Min(j + 1, Samples - 1)] - line[Math.Max(j - 1, 0)], Vector3.UnitZ);
+                var turn = FluidMath.TubeTurn(along, Bones.SafeNormal(top[j] - along * Vector3.Dot(top[j], along), Vector3.UnitY));
+                standIn.Tube(tube, ring, line[j], turn, thick[j] / TubeModel);
+            }
+        // What was drawn where, every few seconds: for a toy that can't be seen.
+        if (Environment.TickCount64 - loggedAt > 4000)
         {
-            var along = Bones.SafeNormal(line[Math.Min(j + 1, Samples - 1)] - line[Math.Max(j - 1, 0)], Vector3.UnitZ);
-            var turn = FluidMath.TubeTurn(along, Bones.SafeNormal(top[j] - along * Vector3.Dot(top[j], along), Vector3.UnitY));
-            // Each tube's last ring is the next one's first.
-            var tube = Math.Min(j / (StandIns.TubePoints - 1), StandInShape.Toy.Tubes - 1);
-            var ring = j - tube * (StandIns.TubePoints - 1);
-            standIn.Tube(tube, ring, line[j], turn, thick[j] / TubeModel);
-            if (ring == StandIns.TubePoints - 1 && tube < StandInShape.Toy.Tubes - 1 && j < Samples - 1) standIn.Tube(tube + 1, 0, line[j], turn, thick[j] / TubeModel);
+            loggedAt = Environment.TickCount64;
+            float least = float.MaxValue, most = 0f;
+            foreach (var t in thick) (least, most) = (MathF.Min(least, t), MathF.Max(most, t));
+            var owner = stage.BodyNow(toy.Owner);
+            Plugin.Log.Debug($"[body] toybox draw {key}: {def.Name}, base {baseAt:0.00}, owner at {owner?.RootAt ?? default:0.00} size {owner?.Size ?? 0:0.00}, " +
+                                   $"line {line[0]:0.00} to {line[Samples - 1]:0.00}, {total * 100:0.0} cm long, {least * 1000:0.0} to {most * 1000:0.0} mm thick, stand-in {standIn.Status}");
         }
         if (def.Form != ToyForm.Sleeve)
         {

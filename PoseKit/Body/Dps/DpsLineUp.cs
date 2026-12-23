@@ -249,6 +249,9 @@ public sealed unsafe class DpsLineUp : IBodyWriter
         }
         var target = s.To;
         var rotationError = AngleDelta(s.TheirYaw, s.MyYaw) * 180f / MathF.PI;
+        if (j.Place != null)
+            Plugin.Log.Debug($"[dps] place pass {j.Passes} try {j.SettleTries}: from {s.From:0.000} to {target:0.000} ({(target - s.From).Length() * 100:0.0} cm), turn off {rotationError:0.00}, " +
+                             $"moved {j.Auto:0.000} turned {j.AutoRotation:0.0}, partner at {(DpsState.Alive(j.Partner) ? ((GameObject*)j.Partner)->Position : default):0.000}");
         if ((target - s.From).Length() > 4f) { Fail(j, "you're too far apart - stand closer."); return; }
         // Two readings in a row that agree: it's stopped changing.
         var settle = target - s.From;

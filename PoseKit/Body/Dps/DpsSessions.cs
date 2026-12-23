@@ -289,6 +289,9 @@ public sealed unsafe class DpsSessions : IDisposable
     private static readonly bool Fingering = true, TwoHands = true;
 
     /// For words only (asked before the models are read): fingered, or not known yet and drawn as a woman.
+    /// No penis on them, as far as can be told now: the row offers a hand or a mouth on them, not a shaft.
+    public bool NoPenis(nint actor) => actor != 0 && FingeredInWords(actor);
+
     private bool FingeredInWords(nint giver) => Fingered(giver) ?? (giver != 0 && BodyRegistry.DrawnFemale(giver) && !BodyRegistry.DrawnLalafell(giver));
 
     /// The giver has shaft bones to bend (S&amp;G checks the bones, not what's drawn: a body mod with them).
@@ -717,6 +720,16 @@ public sealed unsafe class DpsSessions : IDisposable
             state.InPlay = s.FromPlay || plugin.PoseTrigger.HoldsIdlePlay;
             if (s.IGive || !Config.DpsPlace || s.Pose == null || BodyCrouch.Seated(me.Address) || !state.NoAnimation(me.Address))
             {
+                // A companion whose hand, mouth or breasts it is has nobody to step for it: put there, once, as a
+                // partner's own game would put them.
+                if (s.IGive && s.Local && Config.DpsPlace && state.NoAnimation(other.Address) && Body.ForReading(other.Address) is { } theirBody &&
+                    Body.ForReading(me.Address) is { } myBody)
+                {
+                    var none = s.Spot == Spot.Mouth ? OralLicks(giver) : BodySpots.IsHand(s.Spot) && Fingered(giver) == true;
+                    var m = DpsPlace.Measure(s.Spot, s.Anal, none, theirBody, myBody);
+                    if (m.Ok && !plugin.Companions.StepTo(other.Address, m.To - m.From, m.WantYaw - m.MyYaw))
+                        Plugin.Log.Debug("[dps] the companion couldn't be stepped into place");
+                }
                 Begin(s);
                 return;
             }

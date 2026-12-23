@@ -56,6 +56,7 @@ public class MainWindow : Window, IDisposable
 
         DrawHeader();
         DrawStatusLine();
+        BodyLauncher.Draw(plugin, "Main");
         ImGui.Spacing();
 
         var avail = ImGui.GetContentRegionAvail();

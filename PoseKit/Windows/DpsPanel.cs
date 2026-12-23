@@ -23,16 +23,20 @@ public static class DpsPanel
     private static bool CanBeAnal(Body.Spot spot) => spot == Body.Spot.Mouth || Body.BodySpots.IsHand(spot);
 
     /// What a spot's button does, from this player's side. The one with no penis is licked instead.
-    private static string DpsTip(Body.Spot spot, string place, bool top)
+    private static string DpsTip(Body.Spot spot, string place, bool top, bool noPenis)
     {
         var hand = Body.BodySpots.IsHand(spot);
         if (CanBeAnal(spot) && rowAnal)
-            return hand ? top ? $"Your partner's {place} fingers your anus." : $"Your {place} fingers your partner's anus."
-                : top ? $"Your partner's {place} on your anus." : $"Your {place} on your partner's anus.";
-        var tip = top ? $"Your penis in your partner's {place}." : $"Your partner's penis in your {place}.";
-        if (!CanBeAnal(spot)) return tip;
-        if (hand) return tip + (top ? $"\nWithout a penis: their {place} fingers you." : $"\nIf they have none: your {place} fingers them.");
-        return tip + (top ? $"\nWithout a penis: their {place} on your pussy." : $"\nIf they have none: your {place} on their pussy.");
+            return hand ? top ? $"Their {place} fingers your anus." : $"Your {place} fingers their anus."
+                : top ? "Their mouth on your anus." : "Your mouth on their anus.";
+        // Whoever's it is has no penis: a hand fingers, a mouth licks, and nothing else can be done with it.
+        if (noPenis)
+            return hand ? top ? $"Their {place} fingers you." : $"Your {place} fingers them."
+                : spot == Body.Spot.Mouth ? top ? "Their mouth on your pussy." : "Your mouth on their pussy."
+                : top ? "You have no penis for this: pick Mouth or a hand to be licked or fingered." : "They have no penis for this: pick Mouth or a hand to lick or finger them.";
+        if (hand) return top ? $"Their {place} strokes your penis." : $"Your {place} strokes their penis.";
+        if (spot == Body.Spot.Breasts) return top ? "Your penis between their breasts." : "Their penis between your breasts.";
+        return top ? $"Your penis in their {place}." : $"Their penis in your {place}.";
     }
 
     // A hand on yourself: on the anus instead, for this session's clicks.
@@ -232,7 +236,7 @@ public static class DpsPanel
         if (ImGui.RadioButton("Mine##PoseKitDpsMine", mine) && !mine) SetMine(true);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Yours is the one being used: your penis in them, or you being licked or fingered.");
         ImGui.SameLine();
-        if (ImGui.RadioButton("My partner's##PoseKitDpsTheirs", !mine) && mine) SetMine(false);
+        if (ImGui.RadioButton($"{(with != 0 ? "Theirs" : "My partner's")}##PoseKitDpsTheirs", !mine) && mine) SetMine(false);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Theirs is the one being used: their penis in you, or them being licked or fingered.");
 
         ImGui.AlignTextToFramePadding();
@@ -255,7 +259,10 @@ public static class DpsPanel
         }
         ImGui.EndGroup();
         var anal = rowAnal && canAnal;
-        PoseKitUi.TextWrappedDisabled(DpsTip(rowSpot, place, mine));
+        var giver = mine ? Plugin.ObjectTable.LocalPlayer?.Address ?? 0 : plugin.Dps.PartnerActor;
+        var noPenis = plugin.Dps.NoPenis(giver);
+        PoseKitUi.TextWrappedDisabled(DpsTip(rowSpot, place, mine, noPenis));
+        if (noPenis && !canAnal) unavailable ??= mine ? "You have no penis for this. Pick Mouth or a hand, or Theirs." : "They have no penis for this. Pick Mouth or a hand, or Mine.";
 
         var same = current is { } c && c.IGive == mine && c.Spot == rowSpot && !c.BothHands && (!canAnal || c.Anal == anal);
         using (ImRaii.Disabled(unavailable != null || same))

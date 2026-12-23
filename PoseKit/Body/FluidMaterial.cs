@@ -29,8 +29,9 @@ public static class FluidMaterial
         public static readonly Kind Squirt = new("squirt", 0.015f, 0.03f, 105, 0.9f);
         /// Thin white: solid enough to show as fine streams, a soft shine.
         public static readonly Kind Milk = new("milk", 0.05f, 0.22f, 225, 0.85f);
-        /// A worn toy: solid, smooth, no glow of its own.
-        public static readonly Kind Toy = new("toy", 0.004f, 0.18f, 255, 1f);
+        /// A worn toy: all but solid, smooth, no glow of its own. It has to be a see-through material like the rest: an
+        /// ordinary one on a stand-in wasn't drawn at all.
+        public static readonly Kind Toy = new("toy", 0.004f, 0.18f, 235, 1f);
         public static readonly Kind[] All = [Cum, Squirt, Milk, Toy];
 
         public string NormalPath => $"chara/monster/m8147/obj/body/b0001/texture/v01_m8147b0001_{Name}_n.tex";

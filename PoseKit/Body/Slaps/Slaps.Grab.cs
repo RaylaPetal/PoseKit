@@ -324,7 +324,10 @@ public sealed unsafe partial class Slaps
 
         var over = -1;
         var nearest = float.MaxValue;
-        var free = !io.WantCaptureMouse;
+        // The mouse over our own unseen window counts as free: that window is there because a ring or skin is under the
+        // mouse, and taking it for someone else's dropped it every other frame, so no click on it was ever seen.
+        var free = !io.WantCaptureMouse || (overlayFrame == ImGui.GetFrameCount() - 1 && mouse.X >= overlayAt.X && mouse.Y >= overlayAt.Y &&
+                                            mouse.X <= overlayAt.X + overlaySize.X && mouse.Y <= overlayAt.Y + overlaySize.Y);
         for (var i = 0; i < rings.Count && free; i++)
         {
             var d = Vector2.Distance(mouse, rings[i].Screen) / rings[i].Pixels;
@@ -407,8 +410,13 @@ public sealed unsafe partial class Slaps
     }
 
     /// An unseen window there; which button went down on it this frame (0 left, 1 right), or -1.
+    // Where our unseen window was last and on which frame: the mouse on it there the frame after is on us.
+    private static Vector2 overlayAt, overlaySize;
+    private static int overlayFrame = -10;
+
     private static int Overlay(Vector2 at, Vector2 size)
     {
+        (overlayAt, overlaySize, overlayFrame) = (at, size, ImGui.GetFrameCount());
         ImGui.SetNextWindowPos(at);
         ImGui.SetNextWindowSize(size);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
