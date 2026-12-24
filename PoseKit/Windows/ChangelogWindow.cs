@@ -95,6 +95,12 @@ public sealed class ChangelogWindow : Window, IDisposable
             "New: after a shaft comes in your mouth a little shows on your lips, and Swallow and Spit appear in the ring. Swallow clears it; Spit lets it run down your chin.",
             "Clean up wipes you off. Clean everything clears everyone and the floor on your screen.",
         ]),
+        ("New: cum over time", [
+            "Cum washes off in water: swim, dive, or get into a placed bathtub, shower stand or open-air bath, and it rinses off in about fifteen seconds. It works for anyone with cum on them on your screen.",
+            "Cum drips: now and then it runs further down the body, the way you're posed, and drops off where the skin ends. It thins as it goes and stops by itself.",
+            "Optional: it can wash off in the rain outdoors, and dry off by itself after a while. Clean up still works whenever you like.",
+            "All of it is under Settings > Body > Cum and fluids > Over time.",
+        ]),
         ("Squirt, milk and more", [
             "A body with a pussy squirts when it comes. Turn on \"Milk when you come\" for milk, or use Shoot milk in the ring.",
             "Milk yourself and Milk your partner in the ring: hands on the breasts squeezing, rolling, pulling or bouncing them (pick one under Hands and mouth, Milking hands), with milk from each breast a hand is on, until you press it again.",

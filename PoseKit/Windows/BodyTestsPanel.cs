@@ -179,6 +179,7 @@ public static unsafe class BodyTestsPanel
         ImGui.SameLine();
         if (ImGui.Button("Clean all##PoseKitClimaxClean")) climax.CleanAll();
         PoseKitUi.TextWrappedDisabled(climax.Status);
+        if (plugin.CumStage.Wash is { } wash) PoseKitUi.TextWrappedDisabled($"Washing: {wash.Describe(who.Address, Plugin.ObjectTable.LocalPlayer?.Address ?? 0)}");
 
         ImGui.Spacing();
         ImGui.TextUnformatted("Fluids (this screen only; this player or the partner, not any target)");

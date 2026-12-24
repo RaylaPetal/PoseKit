@@ -242,6 +242,19 @@ public class Configuration : IPluginConfiguration
     // showing cum at all, the eyes and the heart are this screen's.
     public bool CumOn { get; set; } = true;
 
+    /// Washing off (after Cummy's): cum rinses off a body that swims, dives or is in a placed bath or shower, and, when
+    /// set, outdoors in the rain, a rinse every RainWashMinutes (1 to 10). On this screen, for everyone it draws cum on.
+    public bool WashInWater { get; set; } = true;
+    public bool WashInRain { get; set; } = false;
+    public int RainWashMinutes { get; set; } = 2;
+
+    /// Over time: cum on skin sends a run down the body every CumDripSeconds (10 to 120) a body, and, when set, kept
+    /// cum goes once it's CumDryMinutes (5 to 120) old.
+    public bool CumDrips { get; set; } = true;
+    public int CumDripSeconds { get; set; } = 30;
+    public bool CumDries { get; set; } = false;
+    public int CumDryMinutes { get; set; } = 30;
+
     /// Pee (PoseKit's own): the bar's Pee and Aimed pee, and the partner's shown.
     public bool PeeOn { get; set; } = true;
     /// Milking: what the hands do with the breasts (S&amp;G's Grab Tits: 0 each in turn, 1 squeeze, 2 roll, 3 pull, 4 bounce)

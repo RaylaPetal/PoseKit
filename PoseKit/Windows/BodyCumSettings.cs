@@ -67,6 +67,36 @@ public static class BodyCumSettings
         using (ImRaii.Disabled(!on))
             Check("Eyes close when cum lands on them##PoseKitCumEyes", c.CumEyesClose, v => c.CumEyesClose = v);
 
+        if (ImGui.TreeNode("Over time##PoseKitCumTime"))
+        {
+            using (ImRaii.Disabled(!on))
+            {
+                void Whole(string label, int value, int low, int high, string format, Action<int> set)
+                {
+                    ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
+                    if (!ImGui.SliderInt(label, ref value, low, high, format)) return;
+                    set(Math.Clamp(value, low, high));
+                    changed = true;
+                }
+                Check("Washes off in water##PoseKitWashWater", c.WashInWater, v => c.WashInWater = v,
+                    "Swimming, diving, or in a placed bathtub, shower stand or open-air bath: a rinse every 5 seconds, clean after three.\n" +
+                    "For everyone with cum on them on your screen. Clean up works as always.");
+                var rain = Check("Washes off in the rain##PoseKitWashRain", c.WashInRain, v => c.WashInRain = v,
+                    "Outdoors in rain, showers or a thunderstorm: a rinse every so many minutes, clean after three. The floor's goes too.");
+                using (ImRaii.Disabled(!rain))
+                    Whole("Minutes of rain per rinse##PoseKitWashRainMinutes", c.RainWashMinutes, 1, 10, "%d min", v => c.RainWashMinutes = v);
+                var drips = Check("Drips down over time##PoseKitCumDrips", c.CumDrips, v => c.CumDrips = v,
+                    "Cum on skin runs further down the body now and then, the way it's posed, and drops off where the skin ends.\n" +
+                    "It thins where it came from and stops by itself.");
+                using (ImRaii.Disabled(!drips))
+                    Whole("Seconds between drips##PoseKitCumDripSeconds", c.CumDripSeconds, 10, 120, "%d s", v => c.CumDripSeconds = v);
+                var dries = Check("Dries off##PoseKitCumDries", c.CumDries, v => c.CumDries = v, "Cum goes by itself once it's this old, on skin and the floor.");
+                using (ImRaii.Disabled(!dries))
+                    Whole("Minutes until dry##PoseKitCumDryMinutes", c.CumDryMinutes, 5, 120, "%d min", v => c.CumDryMinutes = v);
+            }
+            ImGui.TreePop();
+        }
+
         if (ImGui.TreeNode("Your cum's look##PoseKitCumStyle"))
         {
             var colour = new Vector3(c.CumColorR, c.CumColorG, c.CumColorB);

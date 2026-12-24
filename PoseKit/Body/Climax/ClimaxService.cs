@@ -237,6 +237,15 @@ public sealed class ClimaxService : IDisposable
         sync.SendEvent("cc");
     }
 
+    /// Water, rain or time took the cum off someone on this screen: what a clean-up ends for them ends here too. Nothing
+    /// is sent; the partner's screen sees the water for itself.
+    public void CleanedBy(nint actor)
+    {
+        if (actor == 0) return;
+        eyes.Clear(actor);
+        Cleaned?.Invoke(actor);
+    }
+
     /// Clean all: every bit of cum on this screen gone, and this player clean on the partner's too.
     public void CleanAll()
     {

@@ -53,6 +53,9 @@ public sealed partial class Cum
         public bool Pee;
         /// Where it was thrown from.
         public Vector3 Start;
+        /// A drop that fell off a run of kept cum: when that cum landed (-1: a shot of its own) and how many runs down.
+        public double Born = -1;
+        public int Depth;
     }
 
     public sealed class Climax
@@ -208,13 +211,15 @@ public sealed partial class Cum
     /// MessPiece). The stepping thread.
     /// <paramref name="pee"/>: pee, in its own look, washing off what it lands on; <paramref name="strand"/>: pieces of
     /// one strand (<see cref="NewStrand"/>) are drawn joined, as one stream.
-    public void Throw(ICumWorld world, nint from, Vector3 at, Vector3 speed, float size, float floor, double now, bool pee = false, int strand = -1)
+    public Piece? Throw(ICumWorld world, nint from, Vector3 at, Vector3 speed, float size, float floor, double now, bool pee = false, int strand = -1)
     {
-        if (pieces.Length == 0 || !world.CumOn) return;
+        if (pieces.Length == 0 || !world.CumOn) return null;
         if (pee) wideUntil = now + 2;
         var index = FreePiece(world);
         var p = pieces[index];
         p.Pee = pee;
+        p.Born = -1;
+        p.Depth = 0;
         p.Start = at;
         p.Stage = 1;
         p.At = at;
@@ -237,6 +242,7 @@ public sealed partial class Cum
             if (strandLast.Count > 256) strandLast.Clear();
         }
         shotUntil = Math.Max(shotUntil, now + 12);
+        return p;
     }
 
     private int strandsGiven = 1_000_000;
@@ -300,6 +306,7 @@ public sealed partial class Cum
             shotUntil = Math.Max(shotUntil, now + ClimaxLength + 12);
         }
         Cleaning(world);
+        StepTime(world, now);
         if (now <= shotUntil)
         {
             StepLive(world, now, dt);
@@ -348,6 +355,8 @@ public sealed partial class Cum
                 way = SafeNormal(aimedWay + (d.Aim + jitter * (0.1f + 0.3f * style.Spread)) * AimSpread, aimedWay);
             piece.Stage = 1;
             piece.Pee = false;
+            piece.Born = -1;
+            piece.Depth = 0;
             piece.At = tip;
             piece.Speed = way * speedNow;
             piece.Size = d.Size * thick * RopeThickness(d.Strand, style) * (0.6f + 0.4f * d.Strength);

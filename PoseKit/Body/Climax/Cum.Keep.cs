@@ -38,6 +38,12 @@ public sealed partial class Cum
         /// A rope of drops: the one behind it on the same skin, for a line to it.
         public int BehindVertex = -1;
         public int[] BehindAround = [];
+        /// When it landed (the stage's clock); what dripped from it keeps its time, so it dries with it.
+        public double Born;
+        /// Over time (<c>Cum.Time.cs</c>): how often it has dripped, how many runs down from landed cum it is, and
+        /// whether it's a run's thin line, which never drips itself.
+        public int Drips, Depth;
+        public bool Line;
     }
 
     public sealed class KeptPoint
@@ -60,6 +66,7 @@ public sealed partial class Cum
         public bool Shown;
         public float Spacing = 0.04f;
         public KeptPoint[] P = [];
+        public double Born;
     }
 
     public sealed class KeptGroup
@@ -82,12 +89,45 @@ public sealed partial class Cum
     private bool cumWasOn = true;
     private volatile int keptCount;
     private volatile ConcurrentDictionary<uint, bool> keptOn = new();
+    private readonly ConcurrentQueue<(uint Owner, int Index, CleanCause Cause)> rinses = new();
+    private readonly ConcurrentQueue<int> floorRinses = new();
+    private readonly ConcurrentQueue<(uint Owner, CleanCause Cause)> cameClean = new();
+    private volatile bool keptOnFloor;
+    private KeptBlob? keptLast;
 
     public int KeptCount => keptCount;
     public IReadOnlyDictionary<string, KeptGroup> KeptGroups => keptGroups;
 
     /// Whether any cum is kept (or settling) on that body. Any thread.
     public bool OnBody(uint owner) => owner != 0 && keptOn.ContainsKey(owner);
+
+    /// Whose bodies cum is kept (or settling) on, as of the last step. Any thread.
+    public ICollection<uint> KeptOwners => keptOn.Keys;
+
+    /// Whether any cum is kept on the floor, as of the last step. Any thread.
+    public bool KeptOnFloor => keptOnFloor;
+
+    /// A rinse of one body (washing off, after Cummy's): the first of a stay takes a third of what's kept on it, the
+    /// second half of the rest, the third all of it, so each is a third of what the stay began with. Any thread.
+    public void Rinse(uint owner, int index, CleanCause cause)
+    {
+        if (owner != 0 && rinses.Count < 64) rinses.Enqueue((owner, Math.Clamp(index, 1, 3), cause));
+    }
+
+    /// The same for the floor's cum (rain). Any thread.
+    public void RinseFloor(int index)
+    {
+        if (floorRinses.Count < 8) floorRinses.Enqueue(Math.Clamp(index, 1, 3));
+    }
+
+    /// A body that washing or drying left without cum, or that water first wetted (<see cref="CleanCause.Wet"/>): for
+    /// the framework thread to open eyes and tell the player. Any thread.
+    public bool TryCameClean(out uint owner, out CleanCause cause)
+    {
+        var got = cameClean.TryDequeue(out var e);
+        (owner, cause) = (e.Owner, e.Cause);
+        return got;
+    }
 
     /// Everything gone from this screen. Any thread.
     public void Clear() => clearAsked = true;
@@ -120,7 +160,7 @@ public sealed partial class Cum
     /// made it may go on moving and growing it while <see cref="StillKept"/>. The stepping thread.
     public KeptBlob AddFloorBlob(nint from, CumStyle style, Vector3 centre, Quaternion turn, Vector3 stretch, double now)
     {
-        var b = new KeptBlob { Look = style.Look, Colour = style.Colour, Shooter = from, Centre = centre, Turn = turn, Stretch = stretch };
+        var b = new KeptBlob { Look = style.Look, Colour = style.Colour, Shooter = from, Centre = centre, Turn = turn, Stretch = stretch, Born = now };
         var key = FloorKey(centre);
         GroupFor(key, 0, centre, now).Blobs.Add(b);
         KeptAdded(key, b);
@@ -189,13 +229,14 @@ public sealed partial class Cum
             {
                 Look = style.Look, Colour = style.Colour, Shooter = p.From, Centre = p.At,
                 Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)random.NextDouble() * MathF.PI), Stretch = new Vector3(wide, p.Size * 0.06f, wide * p.Streak),
+                Born = now,
             };
             var cell = FloorKey(puddle.Centre);
             GroupFor(cell, 0, puddle.Centre, now).Blobs.Add(puddle);
             KeptAdded(cell, puddle);
             return;
         }
-        var b = new KeptBlob { Look = style.Look, Colour = style.Colour, Shooter = p.From };
+        var b = new KeptBlob { Look = style.Look, Colour = style.Colour, Shooter = p.From, Born = p.Born >= 0 ? p.Born : now, Depth = p.Depth };
         if (behind != null && p.Strand >= 0 && behind.Strand == p.Strand && gap.Length() is > 0.002f and < 0.35f)
         {
             var half = gap.Length() / 2f;
@@ -236,6 +277,7 @@ public sealed partial class Cum
         {
             Look = style.Look, Colour = style.Colour, Shooter = p.From,
             OnSkin = true, Vertex = p.OnVertex, Around = p.OnAround, Lay = p.OnLay, Size = p.Size, Streak = p.Streak, Points = points,
+            Born = p.Born >= 0 ? p.Born : now, Depth = p.Depth,
         };
         if (behind != null && p.Strand >= 0 && behind.Strand == p.Strand && behind.OnActor == p.OnActor && behind.OnVertex >= 0 &&
             (behind.Stage is 4 or 5 || behind is { Stage: 6, WasStage: 4 }))
@@ -246,6 +288,8 @@ public sealed partial class Cum
         var key = $"b{owner}";
         GroupFor(key, owner, p.At, now).Blobs.Add(b);
         KeptAdded(key, b);
+        // A drop that fell off a run is that cum moved, not new cum: it lands as it is.
+        if (p.Born >= 0) return true;
         // PoseKit's own look: what lands doesn't stay a round dot. Most of the time it runs down the skin from where it
         // hit, and a little spatters round it.
         if (random.Next(10) < 6) KeepRunOnSkin(world, p.From, p.OnActor, p.OnVertex, 2 + random.Next(4), p.Size, now, head: false);
@@ -260,7 +304,9 @@ public sealed partial class Cum
 
     /// A run of cum down the skin from a point: a thin line from point to point the way it would flow, ending in a drop
     /// (and starting from a splat, with <paramref name="head"/>). The stepping thread.
-    public void KeepRunOnSkin(ICumWorld world, nint from, nint on, int vertex, int steps, float size, double now, bool head = true, CumStyle? style = null)
+    /// <paramref name="source"/>: the kept piece it drips from (its look and time of landing, one run deeper), only its
+    /// last drop able to drip on. Returns how many points the run got.
+    public int KeepRunOnSkin(ICumWorld world, nint from, nint on, int vertex, int steps, float size, double now, bool head = true, CumStyle? style = null, KeptBlob? source = null)
     {
         var down = world.Root(on, out _, out var turn, out _) ? Vector3.Transform(-Vector3.UnitY, Quaternion.Inverse(turn)) : -Vector3.UnitY;
         if (head) KeepOnSkin(world, from, on, vertex, size, down, now, style: style);
@@ -271,15 +317,17 @@ public sealed partial class Cum
         {
             // Thinner as it goes, the last a fuller drop where it stopped.
             var last = k == run.Length - 1;
-            KeepOnSkin(world, from, on, run[k], last ? size * 0.6f : width * (1f - 0.35f * k / run.Length), down, now, last ? -1 : behind, style);
-            if (last) KeepOnSkin(world, from, on, run[k], width * 0.8f, down, now, behind, style);
+            var kept = KeepOnSkin(world, from, on, run[k], last ? size * 0.6f : width * (1f - 0.35f * k / run.Length), down, now, last ? -1 : behind, style, source);
+            if (kept && !last) keptLast!.Line = true;
+            if (last && KeepOnSkin(world, from, on, run[k], width * 0.8f, down, now, behind, style, source)) keptLast!.Line = true;
             behind = run[k];
         }
+        return run.Length;
     }
 
     /// A splat put straight onto a skin point (the spatter round a landed piece, the cover test), kept and cleaned with
     /// the rest. The stepping thread.
-    public bool KeepOnSkin(ICumWorld world, nint from, nint on, int vertex, float size, Vector3 lay, double now, int behind = -1, CumStyle? style = null)
+    public bool KeepOnSkin(ICumWorld world, nint from, nint on, int vertex, float size, Vector3 lay, double now, int behind = -1, CumStyle? style = null, KeptBlob? source = null)
     {
         var owner = world.OwnerOf(on);
         var points = world.SkinPoints(on);
@@ -288,8 +336,10 @@ public sealed partial class Cum
         var b = new KeptBlob
         {
             Look = style.Look, Colour = style.Colour, Shooter = from, OnSkin = true, Vertex = vertex, Around = world.SkinAround(on, vertex), Lay = lay, Size = size,
-            Streak = 1.1f + 0.5f * (float)random.NextDouble(), Points = points,
+            Streak = 1.1f + 0.5f * (float)random.NextDouble(), Points = points, Born = now,
         };
+        if (source != null) (b.Look, b.Colour, b.Born, b.Depth) = (source.Look, source.Colour, source.Born, source.Depth + 1);
+        keptLast = b;
         if (behind >= 0 && behind < points)
         {
             b.BehindVertex = behind;
@@ -336,7 +386,7 @@ public sealed partial class Cum
             size = MathF.Max(sizeNow, 0.01f);
         }
         var style = world.StyleOf(s.From);
-        var k = new KeptRope { Look = style.Look, Colour = style.Colour, Shooter = s.From, Spacing = s.Spacing, Count = last + 1, P = new KeptPoint[last + 1], Points = points };
+        var k = new KeptRope { Look = style.Look, Colour = style.Colour, Shooter = s.From, Spacing = s.Spacing, Count = last + 1, P = new KeptPoint[last + 1], Points = points, Born = now };
         for (var i = 0; i <= last; i++)
         {
             var p = s.P[i];
@@ -440,6 +490,9 @@ public sealed partial class Cum
             while (cleanBodies.TryDequeue(out _)) { }
             while (cleanFloors.TryDequeue(out _)) { }
             while (cleanNear.TryDequeue(out _)) { }
+            while (rinses.TryDequeue(out _)) { }
+            while (floorRinses.TryDequeue(out _)) { }
+            dripDue.Clear();
         }
         while (cleanBodies.TryDequeue(out var actor))
         {
@@ -449,6 +502,39 @@ public sealed partial class Cum
         }
         while (cleanNear.TryDequeue(out var near)) WashNear(world, near.Actor, near.At, near.Within, sparePee: false);
         while (cleanFloors.TryDequeue(out var floor)) WashFloor(floor.At, floor.Within, sparePee: false);
+        while (rinses.TryDequeue(out var rinse)) RinseBody(world, rinse.Owner, rinse.Index, rinse.Cause);
+        while (floorRinses.TryDequeue(out var index)) RinseKept(e => keptGroups.TryGetValue(e.Group, out var g) && g.Owner == 0, index);
+    }
+
+    /// One rinse of a body: its share of what's kept on it gone, picked across the body; on the third what's still
+    /// settling on it too.
+    private void RinseBody(ICumWorld world, uint owner, int index, CleanCause cause)
+    {
+        var theirs = $"b{owner}";
+        var had = keptGroups.ContainsKey(theirs);
+        if (index == 1 && cause is CleanCause.Water or CleanCause.Bath) cameClean.Enqueue((owner, CleanCause.Wet));
+        RinseKept(e => e.Group == theirs, index);
+        if (index >= 3 && world.ActorOf(owner) is var actor and not 0) ForgetOn(actor);
+        if (had && !keptGroups.ContainsKey(theirs)) cameClean.Enqueue((owner, cause));
+    }
+
+    /// Of the kept items that match, one in (4 - index) gone, rounded up: a third, half of the rest, all.
+    private void RinseKept(Predicate<(string Group, object Item)> which, int index)
+    {
+        var at = new List<int>();
+        for (var i = 0; i < keptOrder.Count; i++)
+            if (which(keptOrder[i])) at.Add(i);
+        var take = Math.Min(at.Count, (at.Count + (4 - index) - 1) / (4 - index));
+        // The ones to go, picked at random, taken from the back so the places before them hold.
+        for (var k = 0; k < take; k++)
+        {
+            var pick = k + random.Next(at.Count - k);
+            (at[k], at[pick]) = (at[pick], at[k]);
+        }
+        var gone = at.GetRange(0, take);
+        gone.Sort();
+        for (var k = gone.Count - 1; k >= 0; k--) RemoveKeptAt(gone[k]);
+        keptCount = keptOrder.Count;
     }
 
     /// The kept cum drawn: every kept piece near the camera, the nearest first, packed onto as few stand-ins as hold them.
@@ -457,8 +543,11 @@ public sealed partial class Cum
         keptCount = keptOrder.Count;
         // Made aside and swapped in whole: the heart reads it from another thread, and emptied first it flickered.
         var on = new ConcurrentDictionary<uint, bool>();
+        var floor = false;
         foreach (var g in keptGroups.Values)
             if (g.Owner != 0) on[g.Owner] = true;
+            else floor = true;
+        keptOnFloor = floor;
         foreach (var p in pieces)
             if (p.Stage is 4 or 5 && p.OnActor != 0 && world.OwnerOf(p.OnActor) is var o and not 0) on[o] = true;
         keptOn = on;

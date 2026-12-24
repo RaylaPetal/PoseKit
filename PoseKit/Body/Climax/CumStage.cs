@@ -157,7 +157,17 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
             else pipeline.Want(actor);
         }
         Sweeping();
+        Wash?.Tick(Cum, owners, me);
+        // Whoever washing or drying left clean (or water first wetted): told on this thread.
+        while (Cum.TryCameClean(out var owner, out var cause))
+            if (owners.TryGetValue(owner, out var body)) CameClean?.Invoke(body, cause);
     }
+
+    /// Washing off in water and rain (<see cref="Wash.WashWatch"/>); null until the plugin sets it.
+    public Wash.WashWatch? Wash { get; set; }
+
+    /// A body that washing or drying left without cum, or that water first wetted. Framework thread.
+    public event Action<nint, CleanCause>? CameClean;
 
     // ---------------------------------------------------------------- sweeping it up (S&G's SweepCum.cs)
 
@@ -279,6 +289,10 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
     // ---------------------------------------------------------------- what the rules ask
 
     public bool CumOn => config.CumOn;
+
+    public CumTimeSet OverTime => new(config.CumDrips, config.CumDripSeconds, config.CumDries, config.CumDryMinutes);
+
+    public bool Washing(nint actor) => Wash?.Washing(actor) == true;
 
     public CumStyle StyleOf(nint shooter) => whoseOf(shooter) == BodyWhose.Partner ? partnerStyle : config.CumStyle();
 

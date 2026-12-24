@@ -417,6 +417,17 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   flies, lands and is kept and cleaned as cum is; where it lands it replaces what was there (`WashNear`, `WashFloor`).
   The aim is the aimed cum's (`CumStage.SetAim`). On a mouth DPS it goes in the mouth (`MouthCum.TookPee`), with the same
   Swallow and Spit. One event: `pe [who x y z]`.
+- Washing off and cum over time (cum-wash-and-drip; the rules are Cummy's, the same author's plugin, on kept pieces
+  instead of body-part stages). `Wash/WashClock` (pure) is Cummy's timing: a rinse per 5 s of a stay in water, per
+  `RainWashMinutes` outdoors in rain, numbered 1 to 3. `Wash/WashWatch` (framework thread, from `CumStage.Tick`, once a
+  second) looks at every body in `Cum.KeptOwners`: swimming (the player by conditions, others by `Character.IsSwimming`),
+  Cummy's bath item list within 1.2 m, rain weathers 7/8/10 in outdoor territories; the floor has a rain clock too.
+  `Cum.Rinse(owner, index, cause)` takes a third, half the rest, then all. `Cum.Time.cs` (stepping thread, once a second)
+  drips and dries: each body every `CumDripSeconds` sends one run from a kept piece (`KeepRunOnSkin` with `source`), a
+  landed piece three times at most, a run's drop once and three runs deep, none over 200 on the body or 500 kept; a run
+  cut short lets a drop fall (`Throw`, the piece carrying `Born`/`Depth`). What dripped keeps its source's `Born`, so
+  it dries with it. `Cum.TryCameClean` → `CumStage.CameClean` → `ClimaxService.CleanedBy` (eyes, lips, holes; no `cc`)
+  and the player's chat line. Each screen works it all out; nothing is sent. Unlike Cummy, no setting locks Clean up.
 - `ClimaxBar` is a round hub with a ring of buttons that opens under the mouse (not a heart); a new action is one
   line in its `petals` list.
 - `Fluids/` (fluids): `Fluids` (+ `.Runs` squirt and milk, `.Drips` with the puddles, `.Strings` with hole use and the

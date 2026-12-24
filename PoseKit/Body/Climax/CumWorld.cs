@@ -55,7 +55,21 @@ public interface ICumWorld
 
     /// Cum landed there on someone: their eyes may shut.
     void EyeHit(nint actor, Vector3 at);
+
+    /// What kept cum does by itself as time passes, as set on this screen.
+    CumTimeSet OverTime => default;
+
+    /// That body is in water or a bath just now: nothing drips from it.
+    bool Washing(nint actor) => false;
 }
+
+/// <summary>Dripping and drying as set: a run down the skin every so many seconds a body, and kept cum gone after so
+/// many minutes.</summary>
+public readonly record struct CumTimeSet(bool Drips, float DripSeconds, bool Dries, float DryMinutes);
+
+/// <summary>What took cum off a body without a clean-up. <see cref="Wet"/> is a body's first rinse in water, which
+/// ends what a clean-up ends before the cum is all gone.</summary>
+public enum CleanCause { Wet, Water, Bath, Rain, Dried }
 
 /// <summary>What the cum is drawn with: stand-ins, each a look's own, each carrying <see cref="BlobsPer"/> blobs and
 /// <see cref="TubesPer"/> five-point tubes.</summary>

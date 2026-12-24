@@ -470,6 +470,22 @@ public sealed class Plugin : IDalamudPlugin
         Fluids.PeeInMouth = MouthCum.TookPee;
         Climax.Cleaned += MouthCum.Cleaned;
         Climax.Cleaned += Fluids.Cleaned;
+        // Washing off and drying: each screen sees the water for itself, so nothing is sent; a body left clean (or just
+        // wetted) gets what a clean-up ends, and the player a line once the last of it is off them.
+        CumStage.Wash = new Body.Wash.WashWatch(Configuration);
+        CumStage.CameClean += (actor, cause) =>
+        {
+            Climax.CleanedBy(actor);
+            if (actor != (ObjectTable.LocalPlayer?.Address ?? 0)) return;
+            var line = cause switch
+            {
+                Body.Climax.CleanCause.Water => "You rinsed clean in the water.",
+                Body.Climax.CleanCause.Bath => "You rinsed clean in the bath.",
+                Body.Climax.CleanCause.Rain => "The rain washed you clean.",
+                _ => null,
+            };
+            if (line != null) ChatGui.Print($"[PoseKit] {line}");
+        };
         TitsStroke.Coming = actor => Climax.Coming(actor);
         Climax.ComeLater = TitsStroke.ComeLater;
         ClimaxBar = new Windows.ClimaxBar(this);
