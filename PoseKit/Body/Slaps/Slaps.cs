@@ -234,6 +234,8 @@ public sealed unsafe partial class Slaps : IBodyWriter
 
     /// Whether a penis shows on someone (the registry's reading).
     public Func<nint, bool>? HasPenis { get; set; }
+    /// The rest of the body in a slap: the slapper's swing and the slapped one's give.
+    public Dps.BodyMotion? Motion { get; set; }
 
     // ---------------------------------------------------------------- the bone thread
 
@@ -268,6 +270,7 @@ public sealed unsafe partial class Slaps : IBodyWriter
             if (swings.Count >= 8 || !DpsState.Alive(ask.On) || !DpsState.Alive(ask.By)) continue;
             if (ask.Hand >= 0 && (!config.SlapHands || !Reaches(frame, ask))) ask = ask with { Hand = -1 };
             swings.Add(new Swing { Ask = ask });
+            if (ask.Hand >= 0) Motion?.Swung(ask.By, ask.Both ? -1 : ask.Hand);
         }
         for (var i = swings.Count - 1; i >= 0; i--)
         {
@@ -299,10 +302,12 @@ public sealed unsafe partial class Slaps : IBodyWriter
         }
         if (gone != null)
             foreach (var actor in gone) bodies.Remove(actor);
-        if (bodies.Count > 0 || swings.Count > 0 || busy.Length > 0 || AnyGrab)
+        if (bodies.Count > 0 || swings.Count > 0 || busy.Length > 0 || AnyGrab || Motion is { Moving: true })
         {
             var list = new List<nint>(bodies.Keys);
             GrabBodies(list);
+            // Posed until the swing has settled and the slapped one stands still again.
+            Motion?.Bodies(list);
             foreach (var s in swings)
             {
                 list.Add(s.Ask.On);
@@ -371,6 +376,8 @@ public sealed unsafe partial class Slaps : IBodyWriter
             if (ask.Both) One(on, ask, partner, beside, Into(on, beside, ask), strength);
             else One(on, ask, partner, beside, t.SlapWay != Vector3.Zero ? -t.Outward : Into(on, t, ask), strength * 0.35f);
         }
+        // The whole body gives with it (BodyMotion): below the waist when the part sits under the hips' bone.
+        Motion?.Struck(ask.On, Into(on, t, ask), !on.Read("j_kosi", out var hips, out _) || t.Centre.Y < hips.Y + 0.05f, strength * 0.5f);
         var at = on.ToWorld(t.Centre);
         var now = clock.Elapsed.TotalSeconds;
         var heard = true;

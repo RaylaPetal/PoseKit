@@ -342,6 +342,9 @@ public sealed class Plugin : IDalamudPlugin
         DpsRates = new Body.Dps.DpsRates(Configuration, DpsState, BodySync, () => Dps.PartnerActor);
         DpsHands.Rate = DpsRates.Of;
         Oral.Rate = DpsRates.Of;
+        // The rest of the body in a slap or a hug, before the hands: the arms are solved from where it ends up.
+        var bodyMotion = new Body.Dps.BodyMotion(Configuration, DpsState, DpsHands);
+        BodyPipeline.Register(Body.BodySlot.Hands, bodyMotion);
         BodyPipeline.Register(Body.BodySlot.Hands, DpsHands);
         BodyPipeline.Register(Body.BodySlot.OralTits, Oral);
         // After the oral, before the crouch: its lean has the legs this frame.
@@ -426,6 +429,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             HasPenis = actor => BodyRegistry.HasPenis(actor),
             Registry = BodyRegistry,
+            Motion = bodyMotion,
         };
         BodyPipeline.Register(Body.BodySlot.BellyJiggle, Slaps);
         Slaps.Landed += RealToys.Slapped;

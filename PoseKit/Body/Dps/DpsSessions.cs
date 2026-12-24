@@ -716,9 +716,10 @@ public sealed unsafe class DpsSessions : IDisposable
         if (s.Spot is not (Spot.Pussy or Spot.Anus))
         {
             // PoseKit's own: with no animation playing, the one whose hand, mouth or breasts it is steps into place
-            // first (DpsPlace). Their side only; nobody else is moved.
+            // first (DpsPlace). Only with a companion: the step is drawn on this screen alone (standing, SimpleHeels shares
+            // nothing but height), so with a partner the two screens disagreed about where the hand's owner stood.
             state.InPlay = s.FromPlay || plugin.PoseTrigger.HoldsIdlePlay;
-            if (s.IGive || !Config.DpsPlace || s.Pose == null || BodyCrouch.Seated(me.Address) || !state.NoAnimation(me.Address))
+            if (s.IGive || !s.Local || !Config.DpsPlace || s.Pose == null || BodyCrouch.Seated(me.Address) || !state.NoAnimation(me.Address))
             {
                 // A companion whose hand, mouth or breasts it is has nobody to step for it: put there, once, as a
                 // partner's own game would put them.

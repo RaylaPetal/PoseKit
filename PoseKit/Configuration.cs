@@ -225,7 +225,7 @@ public class Configuration : IPluginConfiguration
     /// PoseKit's own: with no animation playing, the upper body and head move with the hands at work.
     public bool HandsBodyMotion { get; set; } = true;
 
-    /// With no animation playing, the one whose hand, mouth or breasts it is steps to a measured place first (DpsPlace).
+    /// With no animation playing, the one whose hand, mouth or breasts it is steps to a measured place first (DpsPlace). With a companion only.
     public bool DpsPlace { get; set; } = true;
     /// S&amp;G's "Undo Customize+ on the grabbing arm".
     public bool ArmCancelChanges { get; set; } = true;

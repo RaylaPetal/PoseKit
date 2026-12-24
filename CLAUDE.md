@@ -180,7 +180,9 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   `DpsHands`, `Oral`, `TitsStroke`, `DpsBend` (+ pure `DpsMath`). `DpsState` carries the links and the
   `DepthChanged`/`Thrust` events; `DpsSessions.Started/Ended` too. The giver is whose genitals it is, also when licked:
   `DpsLink.Licks`/`Rim` bend no shaft. `DpsRestart` restarts both animations at the start and 0.5 s after a redraw.
-- `DpsPlace` (PoseKit's own; S&G leaves the player where they stand): with no animation playing (`Mode` Normal, not seated),
+- `DpsPlace` (PoseKit's own; S&G leaves the player where they stand), with a companion only: a paired DPS moves nobody,
+  because the step is drawn on the stepper's screen alone (SimpleHeels shares only height while standing) and the
+  partner saw the hand reach from somewhere else. With no animation playing (`Mode` Normal, not seated),
   the one whose hand, mouth or breasts it is steps to a measured spot in front of the shaft or hips, facing it, before the
   DPS begins. A hand's distance comes from the player's own arm (`HandFrom`: the shoulder 0.68 of the arm from the
   grip, the elbow about square); further back the arm went straight at the end of each stroke, and popped. `DpsLineUp.StartPlace` moves them with its own turn-then-move passes on the line-up layer, holding no
@@ -290,6 +292,11 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   the swing does; a penis is slapped from the slapper's side, fingers along the shaft (`ShaftSide`, S&G's SlapShaftSide). Event `sl <who 0|1> <zone> <both> <hand>`, profile key `sa` ("0": can't be slapped); `Landed` feeds
   `RealToys.Slapped`. Sound `BodySound.Slap` (`sounds/slap_0_*.ogg`, the pack's Spanks), five a second at most from the
   partner.
+- The rest of the body (`Dps/BodyMotion.cs`, PoseKit's own; S&G moves the arm alone): a writer registered before
+  `DpsHands` in the Hands slot, so arms are solved from where the body ends up. A slap's wind-up, swing and settle for
+  the slapper (`Slaps.Motion.Swung`), a damped rock for the slapped (`Struck`), and in a hug the heads tipped past
+  each other with one slow sway for the two. Full with no animation, 40% in one; under the `HandsBodyMotion` setting.
+  It keeps springs and clocks only, never bones.
 - Mouse grabs (`Slaps/Slaps.Grab.cs`, mouse-grabs; S&G's Interaction.cs, Physics.cs): in Slap mode a click shorter than
   0.18 s is a slap, a longer press grabs: the part's spring is held at `SlapSpring.GrabTargets` of the drag (flat to the
   camera, `ScreenToWorldMove`), squeezed, with S&G's shares per part (`SlapZones.GrabOf`), and let go past 30% over
