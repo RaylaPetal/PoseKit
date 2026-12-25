@@ -38,6 +38,16 @@ public interface ICumWorld
     /// The skin points a run of cum would pass from one, going down the body as posed; none where the world can't say.
     int[] SkinRun(nint actor, int vertex, int steps) => [];
 
+    /// Where a skin point is in the body's rest pose; false where the world can't say.
+    bool SkinRest(nint actor, int vertex, out Vector3 rest)
+    {
+        rest = default;
+        return false;
+    }
+
+    /// The point of the skin as read now that cum can lie on nearest a rest-pose place, within so far; -1: none there.
+    int SkinNear(nint actor, Vector3 rest, float within) => -1;
+
     /// How many points a body's skin has as read now (0: not read): kept pieces only fit the skin they landed on.
     int SkinPoints(nint actor);
 

@@ -39,7 +39,7 @@ public sealed unsafe class DpsLineUp : IBodyWriter
         public int Passes, SettleTries;
         public int Generation;
         internal Action<bool, string>? Done;
-        /// Not bone on bone: this player stepped to a measured place (<see cref="DpsPlace"/>).
+        /// Not bone on bone: this player stepped to a measured place. No longer asked for by anything.
         internal Func<Body, Body, (bool Ok, Vector3 From, Vector3 To, float MyYaw, float WantYaw)>? Place;
     }
 
@@ -67,10 +67,6 @@ public sealed unsafe class DpsLineUp : IBodyWriter
     /// Starts lining this player up; <paramref name="done"/> gets whether it worked and, if not, why. Any line-up
     /// before is dropped (its correction too).
     public void Start(nint partner, Spot spot, bool bottom, Action<bool, string> done) => Start(partner, spot, bottom, done, null);
-
-    /// Steps this player to a measured place instead (a hand, a mouth or the breasts with no animation playing).
-    public void StartPlace(nint partner, Spot spot, Func<Body, Body, (bool Ok, Vector3 From, Vector3 To, float MyYaw, float WantYaw)> place, Action<bool, string> done) =>
-        Start(partner, spot, false, done, place);
 
     private void Start(nint partner, Spot spot, bool bottom, Action<bool, string> done,
         Func<Body, Body, (bool Ok, Vector3 From, Vector3 To, float MyYaw, float WantYaw)>? place)

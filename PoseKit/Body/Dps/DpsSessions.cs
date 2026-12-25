@@ -715,34 +715,10 @@ public sealed unsafe class DpsSessions : IDisposable
                     string.CompareOrdinal(PartnerIdentity.FromCharacter(me).TellAddress, PartnerIdentity.FromCharacter(other).TellAddress) < 0;
         if (s.Spot is not (Spot.Pussy or Spot.Anus))
         {
-            // PoseKit's own: with no animation playing, the one whose hand, mouth or breasts it is steps into place
-            // first (DpsPlace). Only with a companion: the step is drawn on this screen alone (standing, SimpleHeels shares
-            // nothing but height), so with a partner the two screens disagreed about where the hand's owner stood.
+            // Nobody is stepped into place for these (the old DpsPlace is gone): a DPS never moves the player or a
+            // companion from where they stand.
             state.InPlay = s.FromPlay || plugin.PoseTrigger.HoldsIdlePlay;
-            if (s.IGive || !s.Local || !Config.DpsPlace || s.Pose == null || BodyCrouch.Seated(me.Address) || !state.NoAnimation(me.Address))
-            {
-                // A companion whose hand, mouth or breasts it is has nobody to step for it: put there, once, as a
-                // partner's own game would put them.
-                if (s.IGive && s.Local && Config.DpsPlace && state.NoAnimation(other.Address) && Body.ForReading(other.Address) is { } theirBody &&
-                    Body.ForReading(me.Address) is { } myBody)
-                {
-                    var none = s.Spot == Spot.Mouth ? OralLicks(giver) : BodySpots.IsHand(s.Spot) && Fingered(giver) == true;
-                    var m = DpsPlace.Measure(s.Spot, s.Anal, none, theirBody, myBody);
-                    if (m.Ok && !plugin.Companions.StepTo(other.Address, m.To - m.From, m.WantYaw - m.MyYaw))
-                        Plugin.Log.Debug("[dps] the companion couldn't be stepped into place");
-                }
-                Begin(s);
-                return;
-            }
-            var (spot, anal) = (s.Spot, s.Anal);
-            var noShaft = spot == Spot.Mouth ? OralLicks(giver) : BodySpots.IsHand(spot) && Fingered(giver) == true;
-            s.Phase = Phase.LiningUp;
-            lineUp.StartPlace(other.Address, spot, (mine, theirs) => DpsPlace.Measure(spot, anal, noShaft, mine, theirs), (ok, why) =>
-            {
-                if (session != s) return;
-                if (!ok) Plugin.Log.Debug($"[dps] not stepped into place: {why}");
-                Begin(s);
-            });
+            Begin(s);
             return;
         }
         if (!moves || s.Pose == null)

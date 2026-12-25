@@ -413,6 +413,14 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
 
     public int[] SkinRun(nint actor, int vertex, int steps) => Skin(actor)?.Run(vertex, steps) ?? [];
 
+    public bool SkinRest(nint actor, int vertex, out Vector3 rest)
+    {
+        rest = default;
+        return Skin(actor) is { } s && s.RestOf(vertex, out rest);
+    }
+
+    public int SkinNear(nint actor, Vector3 rest, float within) => Skin(actor)?.NearestLand(rest, within) ?? -1;
+
     public int[] SkinAround(nint actor, int vertex) => Skin(actor)?.Around(vertex) ?? [];
 
     public int SkinPoints(nint actor) => Skin(actor)?.Points ?? 0;

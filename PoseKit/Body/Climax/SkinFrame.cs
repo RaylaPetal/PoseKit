@@ -260,6 +260,31 @@ public sealed unsafe class SkinFrame
 
     private readonly Dictionary<Vector3, int> restNearest = [];
 
+    /// Where a skin point is in the rest pose: what a kept piece is found by again on another skin.
+    public bool RestOf(int vertex, out Vector3 rest)
+    {
+        rest = default;
+        if (cloud == null || vertex < 0 || vertex >= cloud.Vertices.Count) return false;
+        rest = cloud.Vertices[vertex].Rest;
+        return true;
+    }
+
+    /// The point cum can lie on nearest a place in the rest pose, within so far of it; -1 when this skin has none there
+    /// (clothes cover it now).
+    public int NearestLand(Vector3 rest, float within)
+    {
+        if (!ok || cloud == null) return -1;
+        var best = within * within;
+        var found = -1;
+        for (var i = 0; i < cloud.Vertices.Count && i < lands.Length; i++)
+        {
+            if (!lands[i]) continue;
+            var d = Vector3.DistanceSquared(cloud.Vertices[i].Rest, rest);
+            if (d <= best) (best, found) = (d, i);
+        }
+        return found;
+    }
+
     /// The skin point nearest a place in the rest pose (a fluid's picked spot), not on a hand, hair or genitals; -1 with
     /// no skin read. Looked up once for each place and skin.
     public int NearestRest(Vector3 rest)

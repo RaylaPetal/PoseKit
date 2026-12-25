@@ -38,6 +38,11 @@ public sealed partial class Cum
         /// A rope of drops: the one behind it on the same skin, for a line to it.
         public int BehindVertex = -1;
         public int[] BehindAround = [];
+        /// Where its skin point (and the one behind) is in the body's rest pose: by this it's found again when the skin
+        /// is read anew (clothes on or off), see <c>Refit</c>. <see cref="FitTried"/>: the skin last tried, by its points.
+        public Vector3 Rest, BehindRest;
+        public bool HasRest;
+        public int FitTried;
         /// When it landed (the stage's clock); what dripped from it keeps its time, so it dries with it.
         public double Born;
         /// Over time (<c>Cum.Time.cs</c>): how often it has dripped, how many runs down from landed cum it is, and
@@ -55,6 +60,9 @@ public sealed partial class Cum
         public float Width;
         public int Vertex = -1, From = -1;
         public int[] Around = [];
+        /// On skin: where that point is in the rest pose.
+        public Vector3 Rest;
+        public bool HasRest;
     }
 
     public sealed class KeptRope
@@ -67,6 +75,7 @@ public sealed partial class Cum
         public float Spacing = 0.04f;
         public KeptPoint[] P = [];
         public double Born;
+        public int FitTried;
     }
 
     public sealed class KeptGroup
@@ -279,11 +288,13 @@ public sealed partial class Cum
             OnSkin = true, Vertex = p.OnVertex, Around = p.OnAround, Lay = p.OnLay, Size = p.Size, Streak = p.Streak, Points = points,
             Born = p.Born >= 0 ? p.Born : now, Depth = p.Depth,
         };
+        b.HasRest = world.SkinRest(p.OnActor, p.OnVertex, out b.Rest);
         if (behind != null && p.Strand >= 0 && behind.Strand == p.Strand && behind.OnActor == p.OnActor && behind.OnVertex >= 0 &&
             (behind.Stage is 4 or 5 || behind is { Stage: 6, WasStage: 4 }))
         {
             b.BehindVertex = behind.OnVertex;
             b.BehindAround = behind.OnAround;
+            world.SkinRest(p.OnActor, behind.OnVertex, out b.BehindRest);
         }
         var key = $"b{owner}";
         GroupFor(key, owner, p.At, now).Blobs.Add(b);
@@ -338,12 +349,14 @@ public sealed partial class Cum
             Look = style.Look, Colour = style.Colour, Shooter = from, OnSkin = true, Vertex = vertex, Around = world.SkinAround(on, vertex), Lay = lay, Size = size,
             Streak = 1.1f + 0.5f * (float)random.NextDouble(), Points = points, Born = now,
         };
+        b.HasRest = world.SkinRest(on, vertex, out b.Rest);
         if (source != null) (b.Look, b.Colour, b.Born, b.Depth) = (source.Look, source.Colour, source.Born, source.Depth + 1);
         keptLast = b;
         if (behind >= 0 && behind < points)
         {
             b.BehindVertex = behind;
             b.BehindAround = world.SkinAround(on, behind);
+            world.SkinRest(on, behind, out b.BehindRest);
         }
         var key = $"b{owner}";
         world.Root(on, out var at, out _, out _);
@@ -396,6 +409,7 @@ public sealed partial class Cum
                 kp.State = 2;
                 kp.Vertex = p.Vertex;
                 kp.Around = p.Around;
+                kp.HasRest = world.SkinRest(body, p.Vertex, out kp.Rest);
             }
             else if (p.State == 1 && hasRoot)
             {
@@ -537,10 +551,65 @@ public sealed partial class Cum
         keptCount = keptOrder.Count;
     }
 
+    /// How far (rest pose, m) a kept piece may be from a point of a newly read skin and still go onto it.
+    private const float RefitWithin = 0.03f;
+
+    /// Kept cum put onto a skin read anew. A body's skin is another set of points once its clothes change, and a kept
+    /// piece only knows its point by number: so each is found again by where that point was in the rest pose. Where the
+    /// new skin has nothing there (clothes over it), the piece waits, unseen, for a skin that has. A few a frame.
+    private void Refit(ICumWorld world)
+    {
+        var left = 12;
+        foreach (var g in keptGroups.Values)
+        {
+            if (g.Owner == 0 || left <= 0) continue;
+            var body = world.ActorOf(g.Owner);
+            var points = body != 0 ? world.SkinPoints(body) : 0;
+            if (points == 0) continue;
+            foreach (var b in g.Blobs)
+            {
+                if (!b.OnSkin || b.Points == points || b.FitTried == points) continue;
+                b.FitTried = points;
+                if (!b.HasRest) continue;
+                left--;
+                var at = world.SkinNear(body, b.Rest, RefitWithin);
+                if (at >= 0)
+                {
+                    (b.Vertex, b.Around, b.Points) = (at, world.SkinAround(body, at), points);
+                    var behind = b.BehindVertex >= 0 ? world.SkinNear(body, b.BehindRest, RefitWithin) : -1;
+                    (b.BehindVertex, b.BehindAround) = behind >= 0 ? (behind, world.SkinAround(body, behind)) : (-1, []);
+                }
+                if (left <= 0) break;
+            }
+            foreach (var r in g.Ropes)
+            {
+                if (left <= 0) break;
+                if (r.Points == 0 || r.Points == points || r.FitTried == points) continue;
+                r.FitTried = points;
+                left--;
+                // All of its skin points or none: a rope half on the old skin's numbers would be drawn across the body.
+                var found = new int[r.P.Length];
+                var all = true;
+                for (var i = 0; i < r.P.Length && all; i++)
+                {
+                    found[i] = -1;
+                    if (r.P[i] is not { Vertex: >= 0 } p) continue;
+                    found[i] = p.HasRest ? world.SkinNear(body, p.Rest, RefitWithin) : -1;
+                    all = found[i] >= 0;
+                }
+                if (!all) continue;
+                for (var i = 0; i < r.P.Length; i++)
+                    if (found[i] >= 0) (r.P[i].Vertex, r.P[i].Around) = (found[i], world.SkinAround(body, found[i]));
+                r.Points = points;
+            }
+        }
+    }
+
     /// The kept cum drawn: every kept piece near the camera, the nearest first, packed onto as few stand-ins as hold them.
     private void StepKept(ICumWorld world, ICumCanvas? canvas, double now)
     {
         keptCount = keptOrder.Count;
+        Refit(world);
         // Made aside and swapped in whole: the heart reads it from another thread, and emptied first it flickered.
         var on = new ConcurrentDictionary<uint, bool>();
         var floor = false;

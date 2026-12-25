@@ -180,14 +180,10 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   `DpsHands`, `Oral`, `TitsStroke`, `DpsBend` (+ pure `DpsMath`). `DpsState` carries the links and the
   `DepthChanged`/`Thrust` events; `DpsSessions.Started/Ended` too. The giver is whose genitals it is, also when licked:
   `DpsLink.Licks`/`Rim` bend no shaft. `DpsRestart` restarts both animations at the start and 0.5 s after a redraw.
-- `DpsPlace` (PoseKit's own; S&G leaves the player where they stand), with a companion only: a paired DPS moves nobody,
-  because the step is drawn on the stepper's screen alone (SimpleHeels shares only height while standing) and the
-  partner saw the hand reach from somewhere else. With no animation playing (`Mode` Normal, not seated),
-  the one whose hand, mouth or breasts it is steps to a measured spot in front of the shaft or hips, facing it, before the
-  DPS begins. A hand's distance comes from the player's own arm (`HandFrom`: the shoulder 0.68 of the arm from the
-  grip, the elbow about square); further back the arm went straight at the end of each stroke, and popped. `DpsLineUp.StartPlace` moves them with its own turn-then-move passes on the line-up layer, holding no
-  animation; `PoseTrigger.HoldStanding` keeps the offset while standing with no pose, until the character walks. Setting
-  `DpsPlace`. "No animation" is `DpsState.NoAnimation`: normal mode, no one-shot emote's timeline (`Posed`; many mods sit on
+- Nobody is stepped into place for a hand, mouth or breast DPS (S&G leaves the player where they stand; PoseKit's own
+  `DpsPlace` was removed for partners in 3.5.0.20 and for companions after 3.5.0.21, at the user's request: don't bring
+  it back). Only a pussy or anus DPS lines up (`DpsLineUp.Start`). `PoseTrigger.HoldStanding` keeps an offset while
+  standing with no pose, until the character walks. "No animation" is `DpsState.NoAnimation`: normal mode, no one-shot emote's timeline (`Posed`; many mods sit on
   those and on standing idles), and not `InPlay` (the DPS came with a library play, sent as the start event's fifth
   argument, or the player stands in a played idle, `PoseTrigger.HoldsIdlePlay`). The kneel, the titjob's crouch, the
   helping hands and the cleaning leans all ask it; never test `Mode` alone. The hand's kneel (`DpsHands.KneelLevel`) is worked out from the shoulder's height over the grip: standing,
@@ -205,7 +201,7 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   is this screen's own. Customize+'s turns on the reaching arm are undone as S&G does (`Body.LocalChange`,
   `CancelAfterUs`). For a hand DPS S&G uses the arm alone (no crouch, lean or turn: its HandsLegs is for mouse grabs and
   must not be run here; it left a half crouch with a straight arm). Kneeling first is PoseKit's own (`DpsHands.Tick`, `HandsKneel`, on by default), as far
-  down as `KneelLevel` works out, after `DpsPlace` has put the player at arm's length. A stroking hand's thumb end is picked by S&G's own rule for hands that take hold by themselves
+  down as `KneelLevel` works out. A stroking hand's thumb end is picked by S&G's own rule for hands that take hold by themselves
   (`HandThumbAuto`, key `ta`, on by default; S&G's hand DPS always uses the owner's pick, tip by default, which bends the
   wrist back from in front). A hand on its own body never lets go (`LetGoOrRetake`). `DpsHands.Why` says in the DPS row
   why an asked-for hand isn't on. Helping hands that rest
@@ -428,6 +424,10 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   cut short lets a drop fall (`Throw`, the piece carrying `Born`/`Depth`). What dripped keeps its source's `Born`, so
   it dries with it. `Cum.TryCameClean` → `CumStage.CameClean` → `ClimaxService.CleanedBy` (eyes, lips, holes; no `cc`)
   and the player's chat line. Each screen works it all out; nothing is sent. Unlike Cummy, no setting locks Clean up.
+- Kept cum and clothes: a body's skin is another set of points once its clothes change, and a kept piece knows its
+  point by number (`Points` is the skin it fits). `Cum.Refit` finds each again by the point's rest-pose place
+  (`ICumWorld.SkinRest`/`SkinNear`, 3 cm); where the new skin has nothing there (clothes over it) the piece waits
+  unseen and comes back with the skin. Before this, dressing made all of a body's cum vanish.
 - `ClimaxBar` is a round hub with a ring of buttons that opens under the mouse (not a heart); a new action is one
   line in its `petals` list.
 - `Fluids/` (fluids): `Fluids` (+ `.Runs` squirt and milk, `.Drips` with the puddles, `.Strings` with hole use and the

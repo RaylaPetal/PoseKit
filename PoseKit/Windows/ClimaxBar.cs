@@ -151,6 +151,11 @@ public sealed class ClimaxBar(Plugin plugin)
         }
         if (plugin.Configuration.SlapsOn)
             petals.Add(("Slap", FontAwesomeIcon.HandPaper, "", plugin.Slaps.On ? "Stop slapping" : "Slap", plugin.Slaps.On ? "The rings go away." : "Rings show on your partner and you: click one to slap it. Shift slaps both sides.", true, plugin.Slaps.Toggle));
+        if (config.UndressOn)
+        {
+            petals.Add(("Undress", FontAwesomeIcon.Tshirt, "", "Undress", "Takes off what's worn where your hand was placed last (with Slap on, hold on a spot and let go with Ctrl held). Your partner is asked first.", true, plugin.Undress.TakeOffUnderHand));
+            petals.Add(("Redress", FontAwesomeIcon.UndoAlt, "", "Get dressed", "Puts back what was taken off you.", true, () => plugin.Undress.DressAgain(false)));
+        }
         if (config.RemoteToysOn) petals.Add(("Remote", FontAwesomeIcon.Mobile, "", "Toy remote", "Buzz your partner's worn toys, or your own. They're asked first.", true, plugin.ToggleRemote));
         if (!plugin.Bodies.Synced) petals.Add(("OtherComes", FontAwesomeIcon.UserFriends, "", "Make them come", $"{plugin.Bodies.NameOf(plugin.Bodies.With)} comes, on your screen.", true, plugin.Climax.OtherComes));
         if (config.ToyboxOn) petals.Add(("Toybox", FontAwesomeIcon.BoxOpen, "", "Toybox", "A toy in each hand, taken in and out of a spot: yours or your partner's.", true, plugin.ToggleToybox));
