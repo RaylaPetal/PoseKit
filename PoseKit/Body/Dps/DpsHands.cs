@@ -179,14 +179,19 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         Knock = new KnockWriter(this);
         Lift = new StepWriter(LiftHeldShafts, "shaft lift");
         Grips = new StepWriter(FollowStrokeGrips, "stroke follow");
-        sync.AddProfileKey("tl", () => OwnTap(0).Write(), value => partnerTap[0] = TapSet.Parse(value));
-        sync.AddProfileKey("tr", () => OwnTap(1).Write(), value => partnerTap[1] = TapSet.Parse(value));
+        watchedTap[0] = sync.AddProfileKey("tl", () => OwnTap(0).Write(), value => partnerTap[0] = TapSet.Parse(value), TapSet.Parse);
+        watchedTap[1] = sync.AddProfileKey("tr", () => OwnTap(1).Write(), value => partnerTap[1] = TapSet.Parse(value), TapSet.Parse);
         dps.DepthChanged += NoteMouth;
         // Each hand's settings are its owner's (S&G's HandStrokeOf(side, SettingsFor(on))).
-        sync.AddProfileKey("hl", () => Own(0).Write(), value => partnerSet[0] = HandSet.Parse(value));
-        sync.AddProfileKey("hr", () => Own(1).Write(), value => partnerSet[1] = HandSet.Parse(value));
-        sync.AddProfileKey("ta", () => config.HandThumbAuto ? null : "0", value => partnerThumbAuto = value != "0");
+        watchedSet[0] = sync.AddProfileKey("hl", () => Own(0).Write(), value => partnerSet[0] = HandSet.Parse(value), HandSet.Parse);
+        watchedSet[1] = sync.AddProfileKey("hr", () => Own(1).Write(), value => partnerSet[1] = HandSet.Parse(value), HandSet.Parse);
+        watchedThumbAuto = sync.AddProfileKey("ta", () => config.HandThumbAuto ? null : "0", value => partnerThumbAuto = value != "0", value => value != "0");
     }
+
+    // Each watched body's hands (seen-by-others), beside the partner's.
+    private readonly PerBody<TapSet>[] watchedTap = new PerBody<TapSet>[2];
+    private readonly PerBody<HandSet>[] watchedSet = new PerBody<HandSet>[2];
+    private readonly PerBody<bool> watchedThumbAuto;
 
     /// Registered at the start of the MouthHoles slot: a fingering hand put back on the hips it's in, once everything that
     /// moves a body this frame has (S&amp;G's ApplyFingerFollow).
@@ -197,7 +202,12 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     private bool partnerThumbAuto = true;
 
     /// Whether a stroking hand's thumb end is picked by where its arm comes from (its owner's setting, key <c>ta</c>).
-    private bool ThumbAutoOf(nint owner) => whoseOf(owner) == BodyWhose.Partner ? partnerThumbAuto : config.HandThumbAuto;
+    private bool ThumbAutoOf(nint owner) => whoseOf(owner) switch
+    {
+        BodyWhose.Partner => partnerThumbAuto,
+        BodyWhose.Watched => watchedThumbAuto[owner],
+        _ => config.HandThumbAuto,
+    };
 
     /// Why this player's hand isn't on what it was put on, in words; empty when it is, or when nothing was asked of it.
     public string Why(nint owner, int side)
@@ -217,7 +227,8 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     public HandSet SetOf(nint owner, int side) => whoseOf(owner) switch
     {
         BodyWhose.Partner => partnerSet[side],
-        BodyWhose.PartnerSentNone => HandSet.Defaults,
+        BodyWhose.Watched => watchedSet[side][owner],
+        BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => HandSet.Defaults,
         _ => Own(side),
     };
 
@@ -976,13 +987,17 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     private readonly HelpWriter help;
 
     /// Someone licking cum off someone now, and whether the spot is low on them (the lick's own service says).
-    public Func<(nint Licker, nint On, bool Low)?>? LickHelp { get; set; }
+    public Func<int, (nint Licker, nint On, bool Low)?>? LickHelp { get; set; }
+
+    /// How many lick cleans, wipes and milkings can be going at once: this player's and the partner's first, the rest
+    /// watched pairs' (seen-by-others).
+    public const int CleanSlots = 1 + 6, MilkSlots = 4 + 12;
 
     /// Registered right after <see cref="Follow"/>: by then the kneel and the head's lean have moved the body.
     public IBodyWriter Help => help;
 
     /// Wiping cum off someone (RubClean): who, on whom, where and how far round; null when none.
-    public Func<(nint Wiper, nint On, Vector3 Local, Vector3 Normal, float Phase)?>? WipeHelp { get; set; }
+    public Func<int, (nint Wiper, nint On, Vector3 Local, Vector3 Normal, float Phase)?>? WipeHelp { get; set; }
 
     /// A slap's hand (<see cref="Slaps.Slaps"/>): the spot this hand of someone swings at now (on whom, their model
     /// space), and told back whether the hand is theirs to swing.
@@ -1061,13 +1076,15 @@ public sealed unsafe partial class DpsHands : IBodyWriter
                 }
             }
         // Licking cum off someone (LickClean): both hands on them, the thighs for a low spot, else the waist.
-        if (config.OralHands && LickHelp?.Invoke() is { } lick && DpsState.Alive(lick.Licker) && DpsState.Alive(lick.On)
-            && frame.BodyOf(lick.On) is { } licked && frame.BodyOf(lick.Licker) != null)
-            for (var side = 0; side < 2; side++) Take(lick.Licker, licked, side, lick.Low ? 2 : 3);
+        for (var k = 0; k < CleanSlots && config.OralHands; k++)
+            if (LickHelp?.Invoke(k) is { } lick && DpsState.Alive(lick.Licker) && DpsState.Alive(lick.On)
+                && frame.BodyOf(lick.On) is { } licked && frame.BodyOf(lick.Licker) != null)
+                for (var side = 0; side < 2; side++) Take(lick.Licker, licked, side, lick.Low ? 2 : 3);
         // Wiping cum off someone (RubClean): the hand nearer the spot on it, rubbing round.
-        if (WipeHelp?.Invoke() is { } wipe && wipe.Wiper != wipe.On && DpsState.Alive(wipe.Wiper) && DpsState.Alive(wipe.On)
-            && frame.BodyOf(wipe.On) is { } wiped && frame.BodyOf(wipe.Wiper) is { } wiper)
+        for (var k = 0; k < CleanSlots; k++)
         {
+            if (WipeHelp?.Invoke(k) is not { } wipe || wipe.Wiper == wipe.On || !DpsState.Alive(wipe.Wiper) || !DpsState.Alive(wipe.On)
+                || frame.BodyOf(wipe.On) is not { } wiped || frame.BodyOf(wipe.Wiper) is not { } wiper) continue;
             var side = holds.TryGetValue((wipe.Wiper, 2), out var left) && left.Help == 4 ? 0
                 : holds.TryGetValue((wipe.Wiper, 3), out var right) && right.Help == 4 ? 1 : -1;
             if (side < 0)
@@ -1083,7 +1100,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         }
         // Milking someone (Milking): a hand on each breast, the one on its own side as the two stand to each other,
         // pressing in with each squeeze.
-        for (var k = 0; k < 4; k++)
+        for (var k = 0; k < MilkSlots; k++)
         {
             if (MilkHelp?.Invoke(k) is not { } milk || !DpsState.Alive(milk.By) || !DpsState.Alive(milk.On)) continue;
             if (frame.BodyOf(milk.On) is not { } milked || frame.BodyOf(milk.By) is not { } milker) continue;

@@ -60,7 +60,8 @@ public sealed unsafe partial class DpsHands
     public TapSet TapOf(nint owner, int side) => whoseOf(owner) switch
     {
         BodyWhose.Partner => partnerTap[side],
-        BodyWhose.PartnerSentNone => TapSet.Defaults,
+        BodyWhose.Watched => watchedTap[side][owner],
+        BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => TapSet.Defaults,
         _ => OwnTap(side),
     };
 

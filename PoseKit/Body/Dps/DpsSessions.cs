@@ -82,16 +82,30 @@ public sealed unsafe class DpsSessions : IDisposable
         this.spots = spots;
 
         sync.AddProfileKey("pm", OwnMode, value => partner.Mode = int.TryParse(value, out var m) && m is >= -1 and <= 1 ? (PenisMode)m : null);
-        sync.AddProfileKey("k", OwnKnot, value => partner.Knot = ParseKnot(value));
+        watchedKnot = sync.AddProfileKey("k", OwnKnot, value => partner.Knot = ParseKnot(value), ParseKnot);
         for (var i = 0; i < SpotEditor.Count; i++)
         {
             var which = i;
-            sync.AddProfileKey($"h{i}", () => spots.Own((Spot)which)?.Encode(), value => partner.Holes[which] = value == null ? null : DpsHole.Decode(value));
+            watchedHoles[i] = sync.AddProfileKey($"h{i}", () => spots.Own((Spot)which)?.Encode(), value => partner.Holes[which] = value == null ? null : DpsHole.Decode(value),
+                value => value == null ? (DpsHole?)null : DpsHole.Decode(value));
         }
         sync.OnEvent("start", OnPartnerStart);
         sync.OnEvent("end", OnPartnerEnd);
         sync.OnEvent("sh", OnPartnerSelf);
+        // For those watching (seen-by-others): both hands as they are, since a watcher may arrive at any time.
+        sync.AddSharedState("sh", () => ownSelf[0] == 0 && ownSelf[1] == 0 ? null : $"{ownSelf[0]},{ownSelf[1]}", (who, _, value) =>
+        {
+            var parts = value?.Split(',');
+            if (parts is { Length: 2 } && int.TryParse(parts[0], out var l) && l is >= 0 and <= 2 && int.TryParse(parts[1], out var r) && r is >= 0 and <= 2 && (l | r) != 0)
+                watchedSelf[who] = [l, r];
+            else watchedSelf.Remove(who);
+        });
     }
+
+    // Each watched body's settings and hands on themselves, beside the partner's.
+    private readonly PerBody<(bool, float, float)?> watchedKnot;
+    private readonly PerBody<DpsHole?>[] watchedHoles = new PerBody<DpsHole?>[SpotEditor.Count];
+    private readonly Dictionary<nint, int[]> watchedSelf = [];
 
     // ---------------------------------------------------------------- a hand on oneself
 
@@ -156,6 +170,10 @@ public sealed unsafe class DpsSessions : IDisposable
             if (me != 0 && ownSelf[side] != 0) list.Add((me, side, ownSelf[side] == 2));
             if (partnerSentFor != 0 && Config.DpsOn && partnerSelf[side] != 0) list.Add((partnerSentFor, side, partnerSelf[side] == 2));
         }
+        if (Config.DpsOn)
+            foreach (var (who, hands) in watchedSelf)
+                for (var side = 0; side < 2; side++)
+                    if (hands[side] != 0 && Roster?.IsWatched?.Invoke(who) == true && DpsState.Alive(who)) list.Add((who, side, hands[side] == 2));
         if (list.Count == 0 && state.SelfHands.Count == 0) return;
         var same = list.Count == state.SelfHands.Count;
         for (var i = 0; same && i < list.Count; i++) same = list[i] == state.SelfHands[i];
@@ -181,10 +199,32 @@ public sealed unsafe class DpsSessions : IDisposable
     // ---------------------------------------------------------------- scenes between others
 
     /// A DPS between two bodies neither of which need be the player: companions, GPose actors. This screen only.
-    public sealed record Scene(nint Giver, nint Receiver, Spot Spot, bool Anal);
+    /// <paramref name="Watched"/>: a sharing pair's own DPS as they published it (seen-by-others), not one the player
+    /// set up; kept in step by <see cref="SetWatchedScenes"/> and left out of <see cref="Scenes"/>.
+    public sealed record Scene(nint Giver, nint Receiver, Spot Spot, bool Anal, bool Watched = false);
 
     private readonly List<Scene> scenes = [];
-    public IReadOnlyList<Scene> Scenes => scenes;
+    public IReadOnlyList<Scene> Scenes => scenes.FindAll(s => !s.Watched);
+
+    /// The DPS of the sharing pairs being watched, as they are now: ones no longer there end, new ones begin. Nothing is
+    /// said in chat and nothing is sent; a pair this screen can't draw (no shaft bones read yet, a Lalafell) waits.
+    public void SetWatchedScenes(IReadOnlyList<Scene> wanted)
+    {
+        scenes.RemoveAll(s => s.Watched && !System.Linq.Enumerable.Contains(wanted, s));
+        if (!Config.DpsOn) return;
+        foreach (var w in wanted)
+        {
+            if (!w.Watched || scenes.Contains(w) || w.Giver == 0 || w.Receiver == 0 || w.Giver == w.Receiver) continue;
+            if (w.Giver == LocalAddress || w.Receiver == LocalAddress || w.Giver == partnerSentFor || w.Receiver == partnerSentFor) continue;
+            if (BodyRegistry.DrawnLalafell(w.Giver) || BodyRegistry.DrawnLalafell(w.Receiver)) continue;
+            var isHand = BodySpots.IsHand(w.Spot);
+            if (!isHand && w.Spot != Spot.Mouth && !HasShaftBones(w.Giver)) continue;
+            if (isHand && !w.Anal && !HasShaftBones(w.Giver) && Fingered(w.Giver) != true) continue;
+            scenes.RemoveAll(s => (s.Giver == w.Giver && s.Receiver == w.Receiver) || (s.Giver == w.Receiver && s.Receiver == w.Giver));
+            scenes.Add(w);
+            penisSoft.SnapHard(w.Giver);
+        }
+    }
 
     /// Starts a scene, one for each two bodies (the same two again replaces theirs). Null, or why not.
     public string? AddScene(nint giver, nint receiver, Spot spot, bool anal)
@@ -207,7 +247,7 @@ public sealed unsafe class DpsSessions : IDisposable
 
     public void EndScene(Scene scene) => scenes.Remove(scene);
 
-    public void EndScenes() => scenes.Clear();
+    public void EndScenes() => scenes.RemoveAll(s => !s.Watched);
 
     /// Every tick: scenes whose bodies are gone dropped, their links made (replaced only on a change).
     private void StepScenes(List<nint> actors)
@@ -243,6 +283,7 @@ public sealed unsafe class DpsSessions : IDisposable
     public BodyWhose WhoseOf(nint actor) =>
         actor != 0 && actor == LocalAddress ? BodyWhose.Mine
         : actor != 0 && actor == partnerSentFor ? sync.PartnerSent ? BodyWhose.Partner : BodyWhose.PartnerSentNone
+        : actor != 0 && Roster?.IsWatched?.Invoke(actor) == true ? sync.HasWatchedProfile(actor) ? BodyWhose.Watched : BodyWhose.WatchedSentNone
         : BodyWhose.Anyone;
 
     /// True while a DPS (or its start) is going on.
@@ -316,7 +357,8 @@ public sealed unsafe class DpsSessions : IDisposable
 
     public (bool On, float AtCm, float GiveCm) KnotOf(nint actor) =>
         actor == LocalAddress ? (Config.DpsKnot, Config.DpsKnotAt, Config.DpsKnotGive)
-        : actor == partnerSentFor && partner.Knot is { } k ? k : (false, 4f, 2.5f);
+        : actor == partnerSentFor && partner.Knot is { } k ? k
+        : WhoseOf(actor) == BodyWhose.Watched && watchedKnot[actor] is { } w ? w : (false, 4f, 2.5f);
 
     // ---------------------------------------------------------------- starting
 
@@ -775,6 +817,7 @@ public sealed unsafe class DpsSessions : IDisposable
     public DpsHole HoleOf(nint actor, Spot spot) => HoleFor(actor, LocalAddress, spot);
 
     private DpsHole HoleFor(nint receiver, nint me, Spot spot) =>
-        ((int)spot >= SpotEditor.Count ? null : receiver == me || OwnCopy?.Invoke(receiver) == true ? spots.Own(spot) : receiver == partnerSentFor ? partner.Holes[(int)spot] : null) ??
+        ((int)spot >= SpotEditor.Count ? null : receiver == me || OwnCopy?.Invoke(receiver) == true ? spots.Own(spot) : receiver == partnerSentFor ? partner.Holes[(int)spot]
+            : WhoseOf(receiver) == BodyWhose.Watched ? watchedHoles[(int)spot][receiver] : null) ??
         defaults[(int)spot];
 }

@@ -493,6 +493,64 @@ public class ConfigWindow : Window, IDisposable
         if (ImGui.CollapsingHeader("Sounds##PoseKitBodySounds"))
             changed |= BodySoundsSettings.Draw(plugin);
 
+        if (ImGui.CollapsingHeader("Sharing with others##PoseKitBodySharing"))
+        {
+            PoseKitUi.TextWrappedDisabled("Normally only you and your partner see the body features. Here you can let other PoseKit players see yours, and see theirs. " +
+                                          "It travels through SimpleHeels and your sync service (Lightless, Mare), so only players you're synced with are reached. " +
+                                          "A pair is shown only when both of them share.");
+            var share = configuration.ShareBody;
+            if (ImGui.Checkbox("Let others see what I do##PoseKitShareBody", ref share))
+            {
+                configuration.ShareBody = share;
+                changed = true;
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Everyone synced with you can read what your body is doing and your body settings.\nNothing about real toys or companions is ever shared.");
+            var watch = configuration.WatchOthers;
+            if (ImGui.Checkbox("Show what others do##PoseKitWatchOthers", ref watch))
+            {
+                configuration.WatchOthers = watch;
+                changed = true;
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sharing players near your camera are drawn with their body features. You only watch: nothing you do reaches them.");
+            using (ImRaii.Disabled(!watch))
+            {
+                var most = configuration.WatchBodiesMost;
+                ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
+                if (ImGui.SliderInt("Most bodies drawn##PoseKitWatchMost", ref most, 2, 12))
+                {
+                    configuration.WatchBodiesMost = Math.Clamp(most, 2, 12);
+                    changed = true;
+                }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("The nearest first. Each one costs your PC about what your partner's body does.");
+            }
+            // Where a character stands is the game's: a pair lined up by PoseKit is only seen lined up when their
+            // offsets go through SimpleHeels, so the switch is offered here beside the one it matters for.
+            using (ImRaii.Disabled(!share || !plugin.SimpleHeelsBridge.IsLoaded))
+            {
+                var bridge = configuration.BridgeOffsetToSimpleHeels;
+                if (ImGui.Checkbox("Send my offsets through SimpleHeels##PoseKitShareBridge", ref bridge))
+                {
+                    configuration.BridgeOffsetToSimpleHeels = bridge;
+                    changed = true;
+                }
+                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                    ImGui.SetTooltip("Others see you where the game has you. With this on, where PoseKit moves you (a line-up, a preset's offset) reaches them too,\nso a watcher sees the two of you lined up. The same switch as \"Bridge offset to SimpleHeels\" in the main settings.");
+            }
+            if (share && !configuration.BridgeOffsetToSimpleHeels)
+                PoseKitUi.TextWrappedDisabled("Your offsets aren't sent: others will see you where the game has you, which can be apart from your partner in a lined-up DPS.");
+            PoseKitUi.TextWrappedDisabled(plugin.BodySharing.Status);
+            PoseKitUi.TextWrappedDisabled("A shared player is drawn with their own body settings: a DPS and its hands, mouth and breasts, reactions, faces and sounds, " +
+                                          "climaxes, cum and fluids, cleaning, kisses, hugs, slaps and grabs, milking, limp limbs, held toys and the toy remote. " +
+                                          "Undressing, real toys and companions are never shared. The remote, toys and slaps of others show only if you have those features on yourself.");
+#if DEBUG
+            if (ImGui.TreeNode("Debug: tags##PoseKitShareDebug"))
+            {
+                foreach (var line in plugin.BodySharing.Describe()) PoseKitUi.TextWrappedDisabled(line);
+                ImGui.TreePop();
+            }
+#endif
+        }
+
         if (ImGui.CollapsingHeader("Companions and GPose##PoseKitBodyCompanions"))
         {
             PoseKitUi.TextWrappedDisabled("Companions are characters of your own beside you, on your screen only, for every body feature. In GPose, what was running goes on with the copies, and a scene can be posed between the actors there.");

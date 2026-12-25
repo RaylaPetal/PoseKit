@@ -72,6 +72,10 @@ public sealed class ClimaxService : IDisposable
         sync.OnEvent("cx", _ => PartnerSequence());
         sync.OnEvent("cl", PartnerAlone);
         sync.OnEvent("cc", _ => PartnerCleaned());
+        // Watched bodies (seen-by-others): the same three, drawn between the two of them and never sent on.
+        sync.OnWatched("cx", (who, with, _) => WatchedSequence(who, with));
+        sync.OnWatched("cl", WatchedComes);
+        sync.OnWatched("cc", (who, _, _) => WatchedCleaned(who));
     }
 
     public void Dispose()
@@ -214,12 +218,12 @@ public sealed class ClimaxService : IDisposable
     // With or without a DPS: two paired players just standing see each other's cum too.
     private void SendAlone(nint me, int shaftWay, bool bodyComes, bool aimed, Vector3? aimAt, nint aimOn, Vector3 aimLocal)
     {
+        // With nobody it still goes out: nothing reaches a partner, but those this player shares with see it.
         var partner = dps.PartnerActor;
-        if (partner == 0) return;
         if (aimed)
         {
             // On the sender (1), on the receiver (2), or a spot in the world (0).
-            var who = aimOn == me ? 1 : aimOn == partner ? 2 : 0;
+            var who = aimOn == me ? 1 : partner != 0 && aimOn == partner ? 2 : 0;
             var p = who == 0 ? aimAt!.Value : aimLocal;
             sync.SendEvent("cl", shaftWay.ToString(), bodyComes ? "1" : "0", who.ToString(), N(p.X), N(p.Y), N(p.Z));
         }
@@ -311,14 +315,158 @@ public sealed class ClimaxService : IDisposable
         aloneBeats.Add((partner, Now, 0));
     }
 
-    private void PartnerComes(nint partner, int shaftWay, string[] args)
+    // ---------------------------------------------------------------- watched bodies (seen-by-others)
+
+    /// A sharing player who is watched comes, as their own <c>cl</c> says: on this screen only, nothing sent.
+    /// <paramref name="with"/> is who they are with (0 alone), for a shot aimed at that one.
+    private void WatchedComes(nint who, nint with, string[] args)
+    {
+        if (!Available || who == 0 || who == Me || BodyRegistry.DrawnLalafell(who) || args.Length < 2) return;
+        if (!int.TryParse(args[0], out var shaftWay) || shaftWay is < 0 or > 2) return;
+        FromHeart = true;
+        try
+        {
+            PartnerComes(who, shaftWay, args, with);
+        }
+        finally
+        {
+            FromHeart = false;
+        }
+        aloneBeats.Add((who, Now, 0));
+    }
+
+    /// A watched pair's climax sequence, as far as this screen can play it: both animations sped up through the
+    /// build, their faces going with it, both coming at its end, the rest after. It isn't held at the deepest frame
+    /// (that is found from the bend on the pair's own screens): the animations nearly stop where they are instead.
+    private sealed class WatchedSeq
+    {
+        public nint A, B, Taker, Giver;
+        public double At, CameAt = -1, StrainAt;
+        public float Base = 1f;
+        public bool Came;
+        public int BeatTaker, BeatGiver;
+    }
+
+    private readonly List<WatchedSeq> watchedSeqs = [];
+
+    private DpsLink? LinkBetween(nint a, nint b)
+    {
+        foreach (var link in state.Links)
+            if ((link.Giver == a && link.Receiver == b) || (link.Giver == b && link.Receiver == a)) return link;
+        return null;
+    }
+
+    private void WatchedSequence(nint who, nint with)
+    {
+        // Both of a pair say it: the first one heard starts it.
+        if (!Available || who == 0 || with == 0 || who == Me || with == Me || watchedSeqs.Count >= 6) return;
+        if (watchedSeqs.Exists(s => s.A == who || s.B == who || s.A == with || s.B == with)) return;
+        if (LinkBetween(who, with) is not { } link) return;
+        watchedSeqs.Add(new WatchedSeq { A = who, B = with, Taker = link.Receiver, Giver = link.Giver, At = Now, Base = Speed?.WatchedValue(who) ?? 1f });
+    }
+
+    private void EndWatched()
+    {
+        foreach (var s in watchedSeqs) EndWatched(s);
+        watchedSeqs.Clear();
+    }
+
+    private void EndWatched(WatchedSeq s)
+    {
+        Speed?.WatchedSequence(s.A, null);
+        Speed?.WatchedSequence(s.B, null);
+    }
+
+    private void UpdateWatched(double now)
+    {
+        for (var i = watchedSeqs.Count - 1; i >= 0; i--)
+        {
+            var s = watchedSeqs[i];
+            var part = SequenceMath.PartAt(now - s.At, out var into);
+            if (part < 0 || !sync.IsWatched(s.A) || !sync.IsWatched(s.B) || !DpsState.Alive(s.A) || !DpsState.Alive(s.B) || LinkBetween(s.A, s.B) == null)
+            {
+                EndWatched(s);
+                watchedSeqs.RemoveAt(i);
+                continue;
+            }
+            var p = SequenceMath.Parts[part];
+            reactions.FaceDrive(s.A, p.Mood);
+            reactions.FaceDrive(s.B, p.Mood);
+            if (part == SequenceMath.AboutToCome && now >= s.StrainAt)
+            {
+                s.StrainAt = now + 0.4;
+                reactions.FaceDrive(s.A, p.Mood, 3);
+                reactions.FaceDrive(s.B, p.Mood, 3);
+            }
+            if (p.Held && !s.Came)
+            {
+                s.Came = true;
+                s.CameAt = now;
+                WatchedTogether(s.A, s.B);
+            }
+            if (s.CameAt >= 0)
+            {
+                var since = now - s.CameAt;
+                while (s.BeatTaker < ClimaxMath.Waves.Length && since >= ClimaxMath.BodyBuild + ClimaxMath.Waves[s.BeatTaker])
+                {
+                    reactions.FaceDrive(s.Taker, 1f, 1);
+                    s.BeatTaker++;
+                }
+                while (s.BeatGiver < Cum.Pulses.Length && since >= Cum.Pulses[s.BeatGiver])
+                {
+                    reactions.FaceDrive(s.Giver, 1f, 1);
+                    s.BeatGiver++;
+                }
+                if (part == SequenceMath.Rest)
+                {
+                    reactions.FaceDrive(s.A, -0.35f, 2);
+                    reactions.FaceDrive(s.B, -0.35f, 2);
+                    s.CameAt = -1;
+                }
+            }
+            var speed = p.Held ? 0.02f : SequenceMath.SpeedFrom(part, into, s.Base);
+            if (!float.IsFinite(speed)) speed = 1f;
+            Speed?.WatchedSequence(s.A, speed);
+            Speed?.WatchedSequence(s.B, speed);
+        }
+    }
+
+    /// A watched pair come together (the end of their climax sequence): who comes is worked out from their DPS here, as
+    /// on their own screens.
+    private void WatchedTogether(nint a, nint b)
+    {
+        if (!Available || a == 0 || b == 0) return;
+        foreach (var link in state.Links)
+        {
+            if (!((link.Giver == a && link.Receiver == b) || (link.Giver == b && link.Receiver == a))) continue;
+            var who = ClimaxMath.Together(link, registry.HasPenis(link.Giver), registry.HasPenis(link.Receiver));
+            if (who.GiverBody && !body.Coming(link.Giver)) body.Start(link.Giver);
+            if (who.ReceiverBody && !body.Coming(link.Receiver)) body.Start(link.Receiver);
+            if (who.GiverShaft) Shaft(link.Giver, who.GiverInside);
+            if (who.ReceiverShoots) Shaft(link.Receiver, false);
+        }
+    }
+
+    /// A watched player cleaned up: the cum on them gone on this screen.
+    private void WatchedCleaned(nint who)
+    {
+        if (who == 0 || who == Me) return;
+        stage.Cum.CleanBody(who);
+        eyes.Clear(who);
+        Cleaned?.Invoke(who);
+    }
+
+    private void PartnerComes(nint partner, int shaftWay, string[] args) => PartnerComes(partner, shaftWay, args, Me);
+
+    /// <paramref name="other"/>: who a shot aimed "at the receiver" is aimed at.
+    private void PartnerComes(nint partner, int shaftWay, string[] args, nint other)
     {
         if (args[1] == "1") body.Start(partner);
         if (shaftWay == 1 && args.Length >= 6 && int.TryParse(args[2], out var who) && BodySync.TryNumber(args[3], out var x)
             && BodySync.TryNumber(args[4], out var y) && BodySync.TryNumber(args[5], out var z))
         {
             var p = new Vector3(x, y, z);
-            var on = who == 1 ? partner : who == 2 ? Me : 0;
+            var on = who == 1 ? partner : who == 2 ? other : 0;
             if (on == 0) stage.SetAim(partner, p, 0, default, Cum.ClimaxLength + 1.2);
             else if (BodyReactions.Root(on, out var rootAt, out var rootTurn, out var scale) && p.Length() < 3f)
                 stage.SetAim(partner, rootAt + Vector3.Transform(p * MathF.Max(scale.Y, 0.01f), rootTurn), on, p, Cum.ClimaxLength + 1.2);
@@ -443,6 +591,7 @@ public sealed class ClimaxService : IDisposable
         if (!Available)
         {
             StopSequence();
+            EndWatched();
             Solo?.Stop();
             aloneBeats.Clear();
             depthNow = float.NaN;
@@ -450,6 +599,7 @@ public sealed class ClimaxService : IDisposable
         }
         Track(me);
         UpdateSequence(me, now);
+        UpdateWatched(now);
         // Coming alone: a face and a moan on each throb.
         for (var i = aloneBeats.Count - 1; i >= 0; i--)
         {

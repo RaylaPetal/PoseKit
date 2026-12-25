@@ -125,6 +125,13 @@ public sealed unsafe class BodyReactions
                 partnerValues[key] = value;
                 partner = PartnerSettings();
             });
+            // Each watched body's (seen-by-others): the values kept, the settings made from them when next asked for.
+            sync.AddWatchedKey(key, (who, value) =>
+            {
+                var theirs = watchedValues.GetOrAdd(who, _ => new WatchedValues());
+                theirs.Values[key] = value;
+                theirs.Made = null;
+            }, who => watchedValues.TryRemove(who, out _));
         }
     }
 
@@ -138,11 +145,21 @@ public sealed unsafe class BodyReactions
         return mine == write(ReactionSettings.Defaults) ? null : mine;
     }
 
-    private ReactionSettings PartnerSettings()
+    private sealed class WatchedValues
+    {
+        public readonly Dictionary<string, string?> Values = [];
+        public ReactionSettings? Made;
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, WatchedValues> watchedValues = new();
+
+    private ReactionSettings PartnerSettings() => SettingsFrom(partnerValues);
+
+    private static ReactionSettings SettingsFrom(Dictionary<string, string?> values)
     {
         var s = ReactionSettings.Defaults;
         foreach (var (name, _, read) in ReactionSettings.Keys)
-            if (partnerValues.GetValueOrDefault(name) is { Length: > 0 } value && read(s, value) is { } changed)
+            if (values.GetValueOrDefault(name) is { Length: > 0 } value && read(s, value) is { } changed)
                 s = changed;
         return s;
     }
@@ -152,6 +169,8 @@ public sealed unsafe class BodyReactions
     public ReactionSettings SettingsOf(nint actor)
     {
         var p = partnerActor();
+        if (actor != p && actor != localActor && sync.IsWatched(actor))
+            return watchedValues.TryGetValue(actor, out var theirs) && sync.HasWatchedProfile(actor) ? theirs.Made ??= SettingsFrom(theirs.Values) : sentNone;
         if (p == 0 || actor != p || actor == localActor) return own;
         return sync.PartnerSent ? partner : sentNone;
     }

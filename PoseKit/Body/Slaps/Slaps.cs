@@ -67,6 +67,7 @@ public sealed unsafe partial class Slaps : IBodyWriter
     private readonly List<(Vector2 At, float Pixels, double Time)> flashes = [];
     private volatile nint[] busy = [];
     private bool partnerOff;
+    private readonly PerBody<bool> watchedOff;
     private double soundsFrom;
     private int soundsIn;
 
@@ -98,7 +99,18 @@ public sealed unsafe partial class Slaps : IBodyWriter
                 if (s.Ask.By == by && Uses(s.Ask, side)) s.Held[side] = held;
         };
         ListenGrabs();
-        sync.AddProfileKey("sa", () => config.SlapMe ? null : "0", value => partnerOff = value == "0");
+        watchedOff = sync.AddProfileKey("sa", () => config.SlapMe ? null : "0", value => partnerOff = value == "0", value => value == "0");
+        // A watched body's slap (seen-by-others): on themselves or on the one they are with, never on anyone else.
+        sync.OnWatched("sl", (from, to, args) =>
+        {
+            if (args.Length < 4 || !config.SlapsOn || !DpsState.Alive(from)) return;
+            if (!int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var zone) || zone < 0 || zone >= SlapZones.All.Length) return;
+            if (!int.TryParse(args[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var hand)) return;
+            var on = args[0] == "0" ? from : to;
+            if (on == 0 || !sync.IsWatched(on) || !DpsState.Alive(on) || (on != from && watchedOff[on])) return;
+            var at = ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)from)->Position;
+            Enqueue(new Ask(from, on, zone, args[2] == "1", Math.Clamp(hand, -1, 1), new Vector3(at.X, at.Y + 1.2f, at.Z), true));
+        });
         sync.OnEvent("sl", args =>
         {
             // who (0 the sender's own body, 1 this player's), zone, both, hand

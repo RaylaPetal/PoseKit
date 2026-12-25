@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace PoseKit.Body.Dps;
@@ -32,8 +33,44 @@ public sealed unsafe class Hug
         this.dps = dps;
         this.sync = sync;
         sync.OnEvent("hg", PartnerHugs);
+        // For those watching (seen-by-others): this player's own hug while it lasts (a hug back says nothing, as to
+        // the partner). A watched pair's is drawn both ways, as it is here.
+        sync.AddSharedState("hg", () => on[0] != 0 && !back[0] && !sync.IsWatched(on[0]) ? "1" : null, (who, with, value) =>
+        {
+            watchedOwners.RemoveAll(o => o.Who == who);
+            if (value == "1" && with != 0 && sync.IsWatched(with) && watchedOwners.Count < Watched.Length / 2 && DpsState.Alive(who) && DpsState.Alive(with)
+                && !BodyRegistry.DrawnLalafell(who) && !BodyRegistry.DrawnLalafell(with) && Near(who, with))
+                watchedOwners.Add((who, with));
+            SetWatched();
+        });
         dpsHands.HugHelp = Helping;
-        dpsHands.HugHeld = (k, state) => hands[k] = state;
+        dpsHands.HugHeld = (k, state) =>
+        {
+            if (k < 2) hands[k] = state;
+        };
+    }
+
+    // Watched pairs' hugs: whose state says so, and the slots the hands go by (2 and up; a hug and the hug back).
+    private readonly List<(nint Who, nint With)> watchedOwners = [];
+    private volatile (nint By, nint On)[] Watched = new (nint, nint)[DpsHands.HugSlots - 2];
+
+    private void SetWatched()
+    {
+        var was = Watched;
+        var next = new (nint By, nint On)[was.Length];
+        var want = new List<(nint By, nint On)>();
+        foreach (var (who, with) in watchedOwners)
+            foreach (var pair in new[] { (who, with), (with, who) })
+                if (!want.Contains(pair)) want.Add(pair);
+        // Each stays in its slot, so its hands keep the spots they picked.
+        for (var i = 0; i < was.Length; i++)
+            if (was[i].By != 0 && want.Remove(was[i])) next[i] = was[i];
+        foreach (var pair in want)
+        {
+            var free = Array.FindIndex(next, slot => slot.By == 0);
+            if (free >= 0) next[free] = pair;
+        }
+        Watched = next;
     }
 
     private static nint Me => Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
@@ -48,6 +85,7 @@ public sealed unsafe class Hug
 
     private (nint By, nint On)? Helping(int k)
     {
+        if (k >= 2) return k - 2 < Watched.Length && Watched[k - 2] is { By: not 0 } hug ? hug : null;
         if (!any) return null;
         var whom = on[k];
         if (whom == 0) return null;
@@ -145,6 +183,16 @@ public sealed unsafe class Hug
     /// Framework thread: the bodies asked for; over if they went, unpaired, or one walked off; said when it couldn't be.
     public void Tick(BodyPipeline pipeline)
     {
+        if (watchedOwners.Count > 0)
+        {
+            if (watchedOwners.RemoveAll(o => !sync.IsWatched(o.Who) || !sync.IsWatched(o.With) || !DpsState.Alive(o.Who) || !DpsState.Alive(o.With) || !Near(o.Who, o.With)) > 0)
+                SetWatched();
+            foreach (var (who, with) in watchedOwners)
+            {
+                pipeline.Want(who);
+                pipeline.Want(with);
+            }
+        }
         if (!any) return;
         var me = self = Me;
         var partner = peer = dps.PartnerActor;

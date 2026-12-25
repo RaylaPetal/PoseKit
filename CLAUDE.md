@@ -428,6 +428,29 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   point by number (`Points` is the skin it fits). `Cum.Refit` finds each again by the point's rest-pose place
   (`ICumWorld.SkinRest`/`SkinNear`, 3 cm); where the new skin has nothing there (clothes over it) the piece waits
   unseen and comes back with the skin. Before this, dressing made all of a body's cum vanish.
+- Seen by others (`Shared/`, seen-by-others; the plan is in `openspec/changes/seen-by-others/`): `SharedWire` (pure) is
+  two public SimpleHeels tags, `PoseKitSeen` (`S1|token|with-hash|state|events`: the state whole each time, a ring of 12
+  moments; a reader's first sight is a baseline) and `PoseKitBody` (`B1|rev|profile words`). `BodySharing` (framework
+  thread) publishes this player's own (`ShareBody`; silent while `BodySync.Muted`) and, with `WatchOthers`, reads sharers
+  within 30 m of the camera, pairs two only when each names the other, and draws up to `WatchBodiesMost`. Both settings
+  are off by default. Everything reaches the stages through `BodySync`, and those three calls are the whole list of what
+  a watched player can do here:
+  - Profiles: `AddProfileKey(name, own, theirs, parse)` returns a `PerBody<T>` beside the stage's one copy for the
+    partner (`AddWatchedKey` for a stage that puts several keys together). `DpsSessions.WhoseOf` answers
+    `BodyWhose.Watched` / `WatchedSentNone`, read like `Partner` / `PartnerSentNone`.
+  - What lasts: `AddSharedState(name, own, watched)`. `own` goes in the tag's state, `watched(who, with, value)` runs on
+    a change and with null when it ends or they leave (`d` is `BodySharing`'s own: a `DpsSessions.Scene` marked
+    `Watched`). States: `sh cw rt sp hg gr ms mo ss ty rl`.
+  - Moments: `OnWatched(verb, (who, with, args))`, played from the ring: `cx cl cc sl ks pe fd mk sw sp lk lkc lkx rb`.
+    `BodySync.Sent` taps every sent event, paired or not; only these verbs are published.
+  A verb with no watched handler goes nowhere: `ud`/`ua`, `rq`/`ra`, `rw`, `start`/`end` and every non-body line must
+  stay that way. A watched handler only draws: it never sends, never moves a character, never touches the local player
+  or their partner, and nothing of `Toys/`. Stages keep watched pairs in extra slots (`DpsHands.HugSlots`, `MilkSlots`,
+  `CleanSlots`, the grabs array) or per-actor dictionaries. `DpsSpeed` drives watched animations too (its `watched` and
+  `sequenced`), and `ClimaxService`'s `WatchedSeq` is the pair's sequence without the hold at the deepest frame.
+  `BodySync.WatchedBodies` is the roster for stages that walk everyone. What there is one of per screen (a drip set, a
+  string, a flood) is shared with watched bodies. Positions are the game's: a lined-up pair is seen lined up only if
+  their offsets go through SimpleHeels.
 - `ClimaxBar` is a round hub with a ring of buttons that opens under the mouse (not a heart); a new action is one
   line in its `petals` list.
 - `Fluids/` (fluids): `Fluids` (+ `.Runs` squirt and milk, `.Drips` with the puddles, `.Strings` with hole use and the

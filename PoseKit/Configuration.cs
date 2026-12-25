@@ -240,6 +240,13 @@ public class Configuration : IPluginConfiguration
     // showing cum at all, the eyes and the heart are this screen's.
     public bool CumOn { get; set; } = true;
 
+    /// Sharing (seen-by-others), both off until the player turns them on: ShareBody publishes what this player's body
+    /// does in a SimpleHeels tag everyone synced with them can read; WatchOthers draws what sharing players nearby do,
+    /// up to WatchBodiesMost bodies (2 to 12).
+    public bool ShareBody { get; set; } = false;
+    public bool WatchOthers { get; set; } = false;
+    public int WatchBodiesMost { get; set; } = 6;
+
     /// Washing off (after Cummy's): cum rinses off a body that swims, dives or is in a placed bath or shower, and, when
     /// set, outdoors in the rain, a rinse every RainWashMinutes (1 to 10). On this screen, for everyone it draws cum on.
     public bool WashInWater { get; set; } = true;

@@ -75,19 +75,29 @@ public sealed unsafe partial class Fluids : IStageGuest
         this.sync = sync;
         this.fromHeart = fromHeart;
         stage.Guest = this;
-        sync.AddProfileKey("fl", () => config.Fluids().Write(), value => partnerSet = FluidSet.Parse(value));
-        sync.AddProfileKey("fs", () => config.FluidSpots().Write(), value => partnerSpots = FluidSpots.Parse(value));
+        watchedSet = sync.AddProfileKey("fl", () => config.Fluids().Write(), value => partnerSet = FluidSet.Parse(value), FluidSet.Parse);
+        watchedSpots = sync.AddProfileKey("fs", () => config.FluidSpots().Write(), value => partnerSpots = FluidSpots.Parse(value), FluidSpots.Parse);
         sync.OnEvent("fd", PartnerPushedOut);
         sync.OnEvent("mk", _ => PartnerShotMilk());
         sync.OnEvent("pe", PartnerPees);
+        // Watched bodies (seen-by-others): the same three on their own bodies, this screen only.
+        sync.OnWatched("fd", (who, _, args) => PushedOut(who, args));
+        sync.OnWatched("mk", (who, _, _) => ShotMilk(who));
+        sync.OnWatched("pe", (who, with, args) => Pees(who, with, args));
     }
 
     public bool Awake => awake;
 
     // ---------------------------------------------------------------- whose settings
 
-    private FluidSet SetOf(nint actor) => actor == self ? config.Fluids() : actor == partner && sync.PartnerSent ? partnerSet : FluidSet.Defaults;
-    private FluidSpots SpotsOf(nint actor) => actor == self ? config.FluidSpots() : actor == partner && sync.PartnerSent ? partnerSpots : FluidSpots.None;
+    // Each watched body's (seen-by-others), beside the partner's.
+    private readonly PerBody<FluidSet> watchedSet;
+    private readonly PerBody<FluidSpots> watchedSpots;
+
+    private FluidSet SetOf(nint actor) => actor == self ? config.Fluids() : actor == partner && sync.PartnerSent ? partnerSet
+        : sync.IsWatched(actor) && sync.HasWatchedProfile(actor) ? watchedSet[actor] : FluidSet.Defaults;
+    private FluidSpots SpotsOf(nint actor) => actor == self ? config.FluidSpots() : actor == partner && sync.PartnerSent ? partnerSpots
+        : sync.IsWatched(actor) && sync.HasWatchedProfile(actor) ? watchedSpots[actor] : FluidSpots.None;
 
     /// A pussy to squirt from: no penis shown, not a Lalafell (S&amp;G's FingeredInWords).
     public bool HasPussy(nint actor) => actor != 0 && !BodyRegistry.DrawnLalafell(actor) && !registry.HasPenis(actor);
@@ -95,7 +105,7 @@ public sealed unsafe partial class Fluids : IStageGuest
     private Person? Of(nint actor)
     {
         if (actor == 0 || Array.IndexOf(pair, actor) < 0) return null;
-        if (people.Count > 8) people.Clear();
+        if (people.Count > 24) people.Clear();
         return people.GetOrAdd(actor, a => new Person(a));
     }
 
@@ -160,9 +170,10 @@ public sealed unsafe partial class Fluids : IStageGuest
         }
     });
 
-    private void PartnerPushedOut(string[] args)
+    private void PartnerPushedOut(string[] args) => PushedOut(partner, args);
+
+    private void PushedOut(nint who, string[] args)
     {
-        var who = partner;
         if (who == 0 || args.Length < 1 || !int.TryParse(args[0], out var hole) || hole is < 0 or > 1) return;
         asked.Enqueue(now =>
         {
@@ -170,9 +181,10 @@ public sealed unsafe partial class Fluids : IStageGuest
         });
     }
 
-    private void PartnerShotMilk()
+    private void PartnerShotMilk() => ShotMilk(partner);
+
+    private void ShotMilk(nint who)
     {
-        var who = partner;
         if (who == 0) return;
         asked.Enqueue(now =>
         {
@@ -342,6 +354,10 @@ public sealed unsafe partial class Fluids : IStageGuest
         var list = new List<nint>(2);
         if (me != 0 && !BodyRegistry.DrawnLalafell(me)) list.Add(me);
         if (other != 0 && other != me && !BodyRegistry.DrawnLalafell(other)) list.Add(other);
+        // Watched bodies are followed too (seen-by-others); what there is one of at a time (a drip set, a string, a
+        // rope, a flood) is shared by everyone on this screen.
+        foreach (var w in sync.WatchedBodies)
+            if (w != me && w != other && DpsState.Alive(w) && !BodyRegistry.DrawnLalafell(w)) list.Add(w);
         (self, partner) = (me, other != me ? other : 0);
         pair = list.ToArray();
         var zone = me == 0 ? 0u : Plugin.ClientState.TerritoryType;

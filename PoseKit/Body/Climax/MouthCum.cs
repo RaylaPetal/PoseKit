@@ -43,6 +43,12 @@ public sealed unsafe class MouthCum : IBodyWriter
         this.sync = sync;
         sync.OnEvent("sw", _ => Act(dps.PartnerActor, 1));
         sync.OnEvent("sp", _ => Act(dps.PartnerActor, 2));
+        // Watched bodies (seen-by-others): their own mouths, this screen only. The speed's "sp" has words; this has none.
+        sync.OnWatched("sw", (who, _, _) => Act(who, 1));
+        sync.OnWatched("sp", (who, _, args) =>
+        {
+            if (args.Length == 0) Act(who, 2);
+        });
     }
 
     private static nint Me => Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
@@ -78,7 +84,7 @@ public sealed unsafe class MouthCum : IBodyWriter
         foreach (var link in state.Links)
         {
             if (link.Giver != shaft || link.Spot != Spot.Mouth || !link.UsesShaft || BodyRegistry.DrawnLalafell(link.Receiver)) continue;
-            if (mouths.Count > 8) mouths.Clear();
+            if (mouths.Count > 24) mouths.Clear();
             mouths[link.Receiver] = new Mouth { From = shaft, Held = true };
             fluids().MouthTakes(link.Receiver, shaft);
             return;
@@ -89,7 +95,7 @@ public sealed unsafe class MouthCum : IBodyWriter
     public void TookPee(nint mouth, nint from)
     {
         if (mouth == 0 || BodyRegistry.DrawnLalafell(mouth)) return;
-        if (mouths.Count > 8) mouths.Clear();
+        if (mouths.Count > 24) mouths.Clear();
         mouths[mouth] = new Mouth { From = from, Held = true, Pee = true };
         fluids().MouthTakes(mouth, from, pee: true);
     }

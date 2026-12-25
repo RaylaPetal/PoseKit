@@ -56,16 +56,20 @@ public sealed unsafe partial class Fluids
         return true;
     }
 
-    private void PartnerPees(string[] args)
+    private void PartnerPees(string[] args) => Pees(partner, self, args);
+
+    /// <paramref name="other"/>: who "on the receiver" means for this one (this player for the partner's, a watched
+    /// body's own partner for theirs).
+    private void Pees(nint who, nint other, string[] args)
     {
-        var who = partner;
         if (who == 0 || !config.CumOn || !config.PeeOn || BodyRegistry.DrawnLalafell(who)) return;
         if (args.Length >= 4 && int.TryParse(args[0], out var on) && BodySync.TryNumber(args[1], out var x) && BodySync.TryNumber(args[2], out var y) &&
             BodySync.TryNumber(args[3], out var z))
         {
             var p = new Vector3(x, y, z);
-            var actor = on == 1 ? who : on == 2 ? self : 0;
-            if (actor == 0) StartPee(who, p, 0, default);
+            var actor = on == 1 ? who : on == 2 ? other : 0;
+            if (on == 2 && actor == 0) StartPee(who, null, 0, default);
+            else if (actor == 0) StartPee(who, p, 0, default);
             else if (p.Length() < 3f && Reactions.BodyReactions.Root(actor, out var rootAt, out var rootTurn, out var scale))
                 StartPee(who, rootAt + Vector3.Transform(p * MathF.Max(scale.Y, 0.01f), rootTurn), actor, p);
             else StartPee(who, null, 0, default);

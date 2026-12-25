@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Numerics;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
@@ -37,6 +38,8 @@ public sealed unsafe class KissAction : IBodyWriter
     private readonly BodySync sync;
     private readonly ConcurrentQueue<string> toSay = new();
     private volatile Run? run;
+    // Watched pairs' kisses, by who kisses.
+    private readonly ConcurrentDictionary<nint, Run> watched = new();
 
     public KissAction(Configuration config, BodyCrouch crouch, DpsState state, DpsSessions dps, BodySync sync)
     {
@@ -46,6 +49,20 @@ public sealed unsafe class KissAction : IBodyWriter
         this.dps = dps;
         this.sync = sync;
         sync.OnEvent("ks", PartnerKisses);
+        // A watched pair's kiss (seen-by-others): the same lean and sound, drawn between the two of them.
+        sync.OnWatched("ks", (who, with, args) =>
+        {
+            if (args.Length < 1) return;
+            if (args[0] == "0")
+            {
+                if (watched.TryGetValue(who, out var going)) going.Ending = true;
+                return;
+            }
+            if (args[0] != "1" || with == 0 || !sync.IsWatched(with) || watched.ContainsKey(who) || watched.ContainsKey(with) || watched.Count >= 6) return;
+            if (!DpsState.Alive(who) || !DpsState.Alive(with) || BodyRegistry.DrawnLalafell(who) || BodyRegistry.DrawnLalafell(with)) return;
+            if (MouthBusy(who) || MouthBusy(with) || Vector3.Distance(((GameObject*)who)->Position, ((GameObject*)with)->Position) > Within + 0.5f) return;
+            watched[who] = new Run { Kisser = who, Target = with };
+        });
         crouch.Legs.Kissing = WeightOf;
     }
 
@@ -60,7 +77,30 @@ public sealed unsafe class KissAction : IBodyWriter
     public Action<Vector3, float>? Sound { get; set; }
 
     /// How far into a kiss someone is, kissing or kissed (0: not).
-    public float WeightOf(nint actor) => run is { } r && (r.Kisser == actor || r.Target == actor) ? r.Weight : 0f;
+    public float WeightOf(nint actor)
+    {
+        if (run is { } r && (r.Kisser == actor || r.Target == actor)) return r.Weight;
+        if (!watched.IsEmpty)
+            foreach (var w in watched.Values)
+                if (w.Kisser == actor || w.Target == actor) return w.Weight;
+        return 0f;
+    }
+
+    /// Everyone kissing now, this player's kiss and watched ones, for the pucker.
+    public void Kissers(List<nint> list)
+    {
+        if (run is { Ending: false } r)
+        {
+            list.Add(r.Kisser);
+            list.Add(r.Target);
+        }
+        foreach (var w in watched.Values)
+        {
+            if (w.Ending) continue;
+            list.Add(w.Kisser);
+            list.Add(w.Target);
+        }
+    }
 
     /// Whether a kiss can be asked for at all: paired, the partner here, neither a Lalafell.
     public bool Offered => dps.PartnerActor is var partner && partner != 0 && Me is var me && me != 0 && DpsState.Alive(partner)
@@ -140,19 +180,35 @@ public sealed unsafe class KissAction : IBodyWriter
                 pipeline.Want(r.Target);
             }
         }
+        foreach (var (who, w) in watched)
+        {
+            if (!DpsState.Alive(w.Kisser) || !DpsState.Alive(w.Target) || !sync.IsWatched(w.Kisser) || !sync.IsWatched(w.Target)) watched.TryRemove(who, out _);
+            else
+            {
+                pipeline.Want(w.Kisser);
+                pipeline.Want(w.Target);
+            }
+        }
         while (toSay.TryDequeue(out var text)) Plugin.ChatGui.Print(text);
     }
 
     public void Write(BodyFrame frame)
     {
-        if (run is not { } r) return;
+        if (run is { } r && !Step(frame, r)) run = null;
+        if (watched.IsEmpty) return;
+        foreach (var (who, w) in watched)
+            if (!Step(frame, w)) watched.TryRemove(who, out _);
+    }
+
+    /// One kiss for this frame; false once it's over.
+    private bool Step(BodyFrame frame, Run r)
+    {
         var dt = Math.Clamp(frame.Dt, 0.001f, 0.1f);
         var kisser = frame.BodyOf(r.Kisser);
         var target = frame.BodyOf(r.Target);
         if (kisser == null || target == null)
         {
-            if (++r.NoBody > 120) run = null;
-            return;
+            return ++r.NoBody <= 120;
         }
         var legs = crouch.Legs;
         legs.Begin(frame);
@@ -160,11 +216,7 @@ public sealed unsafe class KissAction : IBodyWriter
         // Down on the knees takes longer than a lean.
         var kneels = legs.Stances.TryGetValue(r.Kisser, out var stance) && stance.To.Kneel;
         r.Weight = Math.Clamp(r.Weight + (r.Ending ? -1f : 1f) * dt / (kneels ? 0.75f : 0.3f), 0f, 1f);
-        if (r.Ending && r.Weight <= 0f)
-        {
-            run = null;
-            return;
-        }
+        if (r.Ending && r.Weight <= 0f) return false;
         if (!r.Ending && MouthBusy(r.Kisser) | MouthBusy(r.Target)) r.Ending = true;
         // The short kiss: its seconds counted from when the lips meet.
         var wasEnding = r.Ending;
@@ -192,13 +244,14 @@ public sealed unsafe class KissAction : IBodyWriter
         if (!legs.MouthWorld(kisser, out var mine) || !legs.MouthWorld(target, out var theirs) || !Pose(r, kisser, target, mine, theirs, w))
         {
             r.Weight = 0f;
-            if (r.Ending) run = null;
-            else if (++r.Missed > 45)
+            if (r.Ending) return false;
+            if (++r.Missed > 45)
             {
                 if (r.Mine) toSay.Enqueue("[PoseKit] Couldn't reach their lips from here. Stand in front of them and try again.");
-                run = null;
+                return false;
             }
         }
+        return true;
     }
 
     /// In an emote or a sitting pose the legs are the animation's: only the upper body leans.

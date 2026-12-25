@@ -62,16 +62,14 @@ public sealed unsafe class KissFace
 
     private static bool Player(nint who) => DpsState.Alive(who) && ((GameObject*)who)->ObjectKind == ObjectKind.Pc;
 
-    /// Every framework tick: who's kissing now (0: nobody).
-    public void Tick(nint kisser, nint target)
+    /// Every framework tick: everyone kissing now.
+    public void Tick(List<nint> kissing)
     {
         Find();
         wanted.Clear();
         if (pucker != 0)
-        {
-            if (kisser != 0 && Player(kisser)) wanted.Add(kisser);
-            if (target != 0 && Player(target)) wanted.Add(target);
-        }
+            foreach (var who in kissing)
+                if (who != 0 && Player(who)) wanted.Add(who);
         if (holds.Count > 0)
             foreach (var who in new List<nint>(holds.Keys))
             {

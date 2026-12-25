@@ -32,6 +32,8 @@ public sealed unsafe partial class Slaps
         public nint By, On;
         public int Hand, Zone = -1;
         public bool Both, Remote;
+        /// A watched body's (seen-by-others): held for as long as their state says so, not by a line coming again.
+        public bool Lasting;
         /// A part: where it's dragged to from where it was taken (the held body's model space).
         public Vector3 Pull;
         /// Skin: the spot in the rest pose, and its point in this screen's skin once found.
@@ -54,8 +56,8 @@ public sealed unsafe partial class Slaps
     }
 
     private readonly object grabGate = new();
-    // By whose hand: 0 and 1 this player's, 2 and 3 the partner's.
-    private readonly Grab?[] grabs = new Grab?[4];
+    // By whose hand: 0 and 1 this player's, 2 and 3 the partner's, the rest watched bodies' (seen-by-others).
+    private readonly Grab?[] grabs = new Grab?[4 + 24];
     private readonly HashSet<(nint, int)> heldNow = [];
     private readonly List<(Vector3 Model, Vector3 Normal, ZoneKind Kind)> pickSkin = [];
     private Press? press;
@@ -72,7 +74,10 @@ public sealed unsafe partial class Slaps
     {
         get
         {
-            lock (grabGate) return grabs[0] != null || grabs[1] != null || grabs[2] != null || grabs[3] != null;
+            lock (grabGate)
+                foreach (var g in grabs)
+                    if (g != null) return true;
+            return false;
         }
     }
 
@@ -125,11 +130,64 @@ public sealed unsafe partial class Slaps
             wanted[on] = until;
             wanted[partner] = until;
         });
+        sync.AddSharedState("gr", () =>
+        {
+            var me = Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
+            if (me == 0) return null;
+            var parts = new List<string>(2);
+            lock (grabGate)
+                for (var hand = 0; hand < 2; hand++)
+                {
+                    if (grabs[hand] is not { } g) continue;
+                    var v = g.Zone >= 0 ? g.Pull : g.Rest;
+                    parts.Add(string.Join(',', g.On == me ? "0" : "1", hand.ToString(CultureInfo.InvariantCulture), g.Zone.ToString(CultureInfo.InvariantCulture),
+                        g.Both ? "1" : "0", BodySync.Number(v.X), BodySync.Number(v.Y), BodySync.Number(v.Z)));
+                }
+            return parts.Count > 0 ? string.Join('/', parts) : null;
+        }, WatchedGrabs);
         sync.OnEvent("gx", args =>
         {
             if (args.Length < 1 || !int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var hand) || hand is < 0 or > 1) return;
             lock (grabGate) grabs[2 + hand] = null;
         });
+    }
+
+    /// A watched body's held parts and resting hands as their state has them now (null: none); on themselves or on the
+    /// one they are with only.
+    private void WatchedGrabs(nint who, nint with, string? value)
+    {
+        var seen = new bool[2];
+        if (value != null && config.SlapsOn && DpsState.Alive(who))
+            foreach (var part in value.Split('/'))
+            {
+                var a = part.Split(',');
+                if (a.Length < 7) continue;
+                var on = a[0] == "0" ? who : with;
+                if (on == 0 || !sync.IsWatched(on) || !DpsState.Alive(on) || (on != who && watchedOff[on])) continue;
+                if (!int.TryParse(a[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var hand) || hand is < 0 or > 1) continue;
+                if (!int.TryParse(a[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var zone) || zone < -1 || zone >= SlapZones.All.Length) continue;
+                if (!BodySync.TryNumber(a[4], out var x) || !BodySync.TryNumber(a[5], out var y) || !BodySync.TryNumber(a[6], out var z)) continue;
+                var v = new Vector3(Math.Clamp(x, -3f, 3f), Math.Clamp(y, -3f, 3f), Math.Clamp(z, -3f, 3f));
+                lock (grabGate)
+                {
+                    var slot = -1;
+                    for (var i = 4; i < grabs.Length; i++)
+                        if (grabs[i] is { } had && had.By == who && had.Hand == hand) slot = i;
+                    for (var i = 4; slot < 0 && i < grabs.Length; i++)
+                        if (grabs[i] == null) slot = i;
+                    if (slot < 0) continue;
+                    var g = grabs[slot];
+                    if (g == null || g.On != on || g.Zone != zone) grabs[slot] = g = new Grab { By = who, On = on, Hand = hand, Zone = zone, Remote = true, Lasting = true };
+                    g.Both = a[3] == "1";
+                    if (zone >= 0) g.Pull = v;
+                    else if (g.Rest != v) (g.Rest, g.Vertex, g.Cloud) = (v, -1, null);
+                    g.SeenAt = clock.Elapsed.TotalSeconds;
+                }
+                seen[hand] = true;
+            }
+        lock (grabGate)
+            for (var i = 4; i < grabs.Length; i++)
+                if (grabs[i] is { } g && g.By == who && !seen[g.Hand]) grabs[i] = null;
     }
 
     // ---------------------------------------------------------------- the bone thread
@@ -145,7 +203,7 @@ public sealed unsafe partial class Slaps
             for (var i = 0; i < grabs.Length; i++)
             {
                 if (grabs[i] is not { } g) continue;
-                if (!DpsState.Alive(g.On) || !DpsState.Alive(g.By) || (g.Remote && now - g.SeenAt > RemoteGone))
+                if (!DpsState.Alive(g.On) || !DpsState.Alive(g.By) || (g.Remote && !g.Lasting && now - g.SeenAt > RemoteGone) || (g.Lasting && !sync.IsWatched(g.By)))
                 {
                     grabs[i] = null;
                     continue;

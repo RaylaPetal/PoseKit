@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace PoseKit.Body.Dps;
 
@@ -41,6 +42,29 @@ public sealed class DpsRates
             theirs[kind] = args.Length > 1 && BodySync.TryNumber(args[1], out var value) && float.IsFinite(value)
                 ? Math.Clamp(value, Range[kind].Min, Range[kind].Max) : float.NaN;
         });
+        // For those watching (seen-by-others): each of mine that was changed, as it goes; theirs kept per body.
+        sync.AddSharedState("rt", () =>
+        {
+            var parts = new List<string>(4);
+            for (var kind = 0; kind < 4; kind++)
+                if (!float.IsNaN(live[kind]) && Used(Local, kind)) parts.Add($"{kind}:{BodySync.Number(Now(kind))}");
+            return parts.Count > 0 ? string.Join(',', parts) : null;
+        }, (who, _, value) =>
+        {
+            if (value == null)
+            {
+                watched.TryRemove(who, out float[]? _);
+                return;
+            }
+            var rates = new[] { float.NaN, float.NaN, float.NaN, float.NaN };
+            foreach (var part in value.Split(','))
+            {
+                var two = part.Split(':');
+                if (two.Length == 2 && int.TryParse(two[0], out var kind) && kind is >= 0 and <= 3 && BodySync.TryNumber(two[1], out var rate))
+                    rates[kind] = Math.Clamp(rate, Range[kind].Min, Range[kind].Max);
+            }
+            watched[who] = rates;
+        });
         // Asked of mine by the one my hand or mouth is on: taken on, and shown back.
         sync.OnEvent("rw", args =>
         {
@@ -49,6 +73,8 @@ public sealed class DpsRates
             Set(kind, value);
         });
     }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, float[]> watched = new();
 
     private static bool Kind(string[] args, out int kind)
     {
@@ -91,7 +117,8 @@ public sealed class DpsRates
     {
         if (kind is < 0 or > 3 || owner == 0) return asSet;
         if (owner == Local) return Now(kind);
-        return owner == partner() && !float.IsNaN(theirs[kind]) ? theirs[kind] : asSet;
+        if (owner == partner()) return !float.IsNaN(theirs[kind]) ? theirs[kind] : asSet;
+        return watched.TryGetValue(owner, out var rates) && sync.IsWatched(owner) && !float.IsNaN(rates[kind]) ? rates[kind] : asSet;
     }
 
     private void Set(int kind, float value)

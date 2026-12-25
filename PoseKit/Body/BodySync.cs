@@ -18,6 +18,31 @@ public enum BodyWhose
     Partner,
     PartnerSentNone,
     Anyone,
+    /// A sharing player being watched (seen-by-others) whose profile has been read: their settings, as a partner's.
+    Watched,
+    /// A watched player whose profile hasn't been read yet: as a partner who sent none.
+    WatchedSentNone,
+}
+
+/// <summary>One profile setting of each watched body (seen-by-others), kept beside a stage's single copy for the
+/// partner. Written on the framework thread as profiles are read, read by the writers.</summary>
+public sealed class PerBody<T>
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, T> values = new();
+    private readonly Func<string?, T> parse;
+    private readonly T none;
+
+    public PerBody(Func<string?, T> parse)
+    {
+        this.parse = parse;
+        none = parse(null);
+    }
+
+    /// Theirs as read; what a profile without the key means for a body with none yet.
+    public T this[nint actor] => values.TryGetValue(actor, out var value) ? value : none;
+
+    internal void Set(nint actor, string? value) => values[actor] = parse(value);
+    internal void Forget(nint actor) => values.TryRemove(actor, out _);
 }
 
 /// <summary>
@@ -34,6 +59,11 @@ public sealed class BodySync : IDisposable
     private readonly PairingState pairingState;
     private readonly List<Key> keys = [];
     private readonly Dictionary<string, List<Action<string[]>>> events = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<Action<nint, nint, string[]>>> watchedEvents = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<Action<nint, nint, string?>>> watchedStates = new(StringComparer.Ordinal);
+    private readonly List<(string Name, Action<nint, string?> Set, Action<nint> Forget)> watchedKeys = [];
+    private readonly List<(string Name, Func<string?> Own)> ownStates = [];
+    private readonly HashSet<nint> watchedProfiles = [];
     private string? lastSent;
     private PartnerIdentity? sentTo;
 
@@ -60,6 +90,137 @@ public sealed class BodySync : IDisposable
     /// again when the pairing ends. Key names are short, without spaces or '='.
     public void AddProfileKey(string name, Func<string?> own, Action<string?> theirs) => keys.Add(new Key(name, own, theirs));
 
+    /// The same, and each watched body's value kept too (seen-by-others): <paramref name="parse"/> reads a value as
+    /// the partner's setter does (null: the key was left out). The stage answers <see cref="BodyWhose.Watched"/> from
+    /// what this returns.
+    public PerBody<T> AddProfileKey<T>(string name, Func<string?> own, Action<string?> theirs, Func<string?, T> parse)
+    {
+        AddProfileKey(name, own, theirs);
+        var per = new PerBody<T>(parse);
+        watchedKeys.Add((name, per.Set, per.Forget));
+        return per;
+    }
+
+    /// A key's raw value for each watched body, for a stage that puts several keys together itself.
+    public void AddWatchedKey(string name, Action<nint, string?> set, Action<nint> forget) => watchedKeys.Add((name, set, forget));
+
+    /// A watched body's event (seen-by-others): <paramref name="handler"/> gets who sent it, who they are with (0:
+    /// alone) and the words. Only verbs given one are ever played for a watched body, and a handler must only draw:
+    /// it never sends, never moves a character and never touches the local player or their partner.
+    public void OnWatched(string verb, Action<nint, nint, string[]> handler)
+    {
+        if (!watchedEvents.TryGetValue(verb, out var list)) watchedEvents[verb] = list = [];
+        list.Add(handler);
+    }
+
+    /// Something of this player's that lasts (a hand on oneself, a hug, a crouch level), for the shared tag's state:
+    /// <paramref name="own"/> is it now (null: none), <paramref name="watched"/> gets a watched body's whenever it
+    /// changes and null when it ends or they stop being watched. The same rules as <see cref="OnWatched"/>.
+    public void AddSharedState(string name, Func<string?> own, Action<nint, nint, string?> watched)
+    {
+        ownStates.Add((name, own));
+        if (!watchedStates.TryGetValue(name, out var list)) watchedStates[name] = list = [];
+        list.Add(watched);
+    }
+
+    /// This player's lasting states as they are now.
+    public IEnumerable<KeyValuePair<string, string>> OwnStates()
+    {
+        foreach (var (name, own) in ownStates)
+        {
+            string? value = null;
+            try
+            {
+                value = own();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.Warning($"[shared] state {name}: {ex.Message}");
+            }
+            if (value is { Length: > 0 }) yield return new(name, value);
+        }
+    }
+
+    /// Whether a watched body's verb or state has a handler at all.
+    public bool Watches(string verb) => watchedEvents.ContainsKey(verb);
+
+    /// Plays one event of a watched body. False when the verb has no watched handler (it is then ignored: a watched
+    /// player can never reach what only a partner may ask for).
+    public bool Dispatch(nint from, nint to, string verb, string[] args)
+    {
+        if (from == 0 || !watchedEvents.TryGetValue(verb, out var handlers)) return false;
+        foreach (var handler in handlers)
+        {
+            try
+            {
+                handler(from, to, args);
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.Warning($"[shared] event {verb}: {ex.Message}");
+            }
+        }
+        return true;
+    }
+
+    /// One lasting state of a watched body changed (null: ended).
+    public void DispatchState(nint from, nint to, string name, string? value)
+    {
+        if (from == 0 || !watchedStates.TryGetValue(name, out var handlers)) return;
+        foreach (var handler in handlers)
+        {
+            try
+            {
+                handler(from, to, value);
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.Warning($"[shared] state {name}: {ex.Message}");
+            }
+        }
+    }
+
+    /// A watched body's profile as read from their tag (null: they are no longer watched, forget it).
+    public void SetWatchedProfile(nint actor, IReadOnlyDictionary<string, string>? values)
+    {
+        if (actor == 0) return;
+        if (values == null)
+        {
+            if (!watchedProfiles.Remove(actor)) return;
+            foreach (var key in watchedKeys) key.Forget(actor);
+            return;
+        }
+        watchedProfiles.Add(actor);
+        foreach (var key in watchedKeys)
+        {
+            try
+            {
+                key.Set(actor, values.GetValueOrDefault(key.Name));
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.Warning($"[shared] profile key {key.Name}: {ex.Message}");
+            }
+        }
+    }
+
+    /// The bodies being watched now (seen-by-others), for the stages that go through everyone they draw. Replaced
+    /// whole, never changed.
+    public nint[] WatchedBodies { get; private set; } = [];
+
+    public bool IsWatched(nint actor) => actor != 0 && Array.IndexOf(WatchedBodies, actor) >= 0;
+
+    /// The roster changed: whoever left has their profile forgotten.
+    public void SetWatched(nint[] actors)
+    {
+        foreach (var gone in WatchedBodies)
+            if (Array.IndexOf(actors, gone) < 0) SetWatchedProfile(gone, null);
+        WatchedBodies = actors;
+    }
+
+    /// Whether a watched body's profile has been read.
+    public bool HasWatchedProfile(nint actor) => watchedProfiles.Contains(actor);
+
     /// Runs <paramref name="handler"/> for each partner event with this verb, with the words after it.
     public void OnEvent(string verb, Action<string[]> handler)
     {
@@ -72,10 +233,20 @@ public sealed class BodySync : IDisposable
     /// start and end. The profile goes on as ever.
     public Func<bool>? Muted { get; set; }
 
+    /// Every event this player's body sends, paired or not (not while <see cref="Muted"/>): what body sharing
+    /// publishes for others to see.
+    public event Action<string, string[]>? Sent;
+
+    /// This player's profile as one run of <c>key=value</c> words, for the public profile tag.
+    public string OwnProfileWords() =>
+        string.Join(' ', keys.Select(k => k.Own() is { Length: > 0 } value ? $"{k.Name}={value}" : null).Where(w => w != null));
+
     /// Sends one event to the partner, if paired. Arguments mustn't hold spaces.
     public void SendEvent(string verb, params string[] args)
     {
-        if (!pairingState.Active || Muted?.Invoke() == true) return;
+        if (Muted?.Invoke() == true) return;
+        Sent?.Invoke(verb, args);
+        if (!pairingState.Active) return;
         listener.SendBody(args.Length == 0 ? $"e {verb}" : $"e {verb} {string.Join(' ', args)}");
     }
 

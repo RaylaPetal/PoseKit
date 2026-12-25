@@ -37,6 +37,8 @@ public sealed unsafe class LickClean : IBodyWriter
     private readonly ConcurrentQueue<string> toSend = new();
     private readonly ConcurrentQueue<string> toSay = new();
     private volatile Run? run;
+    // Watched pairs', by who licks.
+    private readonly ConcurrentDictionary<nint, Run> watched = new();
 
     public LickClean(BodyCrouch crouch, DpsState state, DpsSessions dps, Oral oral, Func<BodyReactions> reactions, Func<CumStage> stage, BodySync sync)
     {
@@ -56,6 +58,21 @@ public sealed unsafe class LickClean : IBodyWriter
         {
             if (run is { Mine: false } r) r.Ending = true;
         });
+        // A watched pair's (seen-by-others): the one who says it licks the one they are with, this screen only.
+        sync.OnWatched("lk", (who, with, args) =>
+        {
+            if (with == 0 || !sync.IsWatched(with) || watched.Count >= 6 || !Spot(args, out var local, out var normal)) return;
+            if (BodyRegistry.DrawnLalafell(who) || BodyRegistry.DrawnLalafell(with)) return;
+            watched[who] = new Run { Licker = who, On = with, Local = local, Normal = normal, Still = PoseTaken(who) };
+        });
+        sync.OnWatched("lkc", (who, _, _) =>
+        {
+            if (watched.TryGetValue(who, out var r)) r.CleanGo = true;
+        });
+        sync.OnWatched("lkx", (who, _, _) =>
+        {
+            if (watched.TryGetValue(who, out var r)) r.Ending = true;
+        });
     }
 
     private static nint Me => Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
@@ -67,6 +84,16 @@ public sealed unsafe class LickClean : IBodyWriter
 
     /// For the helping hands: who licks whom now, and whether the spot is below their hips. None with the pose taken.
     public (nint Licker, nint On, bool Low)? Helping => run is { Still: false, Ending: false } r ? (r.Licker, r.On, r.Low) : null;
+
+    /// The same for each going on this screen: slot 0 this player's or the partner's, the rest watched pairs'.
+    public (nint Licker, nint On, bool Low)? HelpingAt(int k)
+    {
+        if (k == 0) return Helping;
+        if (watched.IsEmpty) return null;
+        foreach (var r in watched.Values)
+            if (r is { Still: false, Ending: false } && --k == 0) return (r.Licker, r.On, r.Low);
+        return null;
+    }
 
     /// This player licks the partner clean round a spot on their skin (their model space, with the way the skin faces).
     public void Start(Vector3 local, Vector3 normal)
@@ -83,13 +110,19 @@ public sealed unsafe class LickClean : IBodyWriter
     {
         var me = Me;
         var partner = dps.PartnerActor;
-        if (me == 0 || partner == 0 || args.Length < 6) return;
+        if (me == 0 || partner == 0 || !Spot(args, out var local, out var normal)) return;
+        run = new Run { Licker = partner, On = me, Local = local, Normal = normal, Still = PoseTaken(partner) };
+    }
+
+    private static bool Spot(string[] args, out Vector3 local, out Vector3 normal)
+    {
+        local = normal = default;
+        if (args.Length < 6) return false;
         Span<float> v = stackalloc float[6];
         for (var i = 0; i < 6; i++)
-            if (!BodySync.TryNumber(args[i], out v[i]) || !float.IsFinite(v[i])) return;
-        var local = new Vector3(v[0], v[1], v[2]);
-        if (local.Length() > 3f) return;
-        run = new Run { Licker = partner, On = me, Local = local, Normal = new Vector3(v[3], v[4], v[5]), Still = PoseTaken(partner) };
+            if (!BodySync.TryNumber(args[i], out v[i]) || !float.IsFinite(v[i])) return false;
+        (local, normal) = (new Vector3(v[0], v[1], v[2]), new Vector3(v[3], v[4], v[5]));
+        return local.Length() <= 3f;
     }
 
     /// In an emote or a sitting pose, or in a DPS: the pose isn't this feature's to change.
@@ -113,21 +146,37 @@ public sealed unsafe class LickClean : IBodyWriter
                 pipeline.Want(r.On);
             }
         }
+        foreach (var (who, w) in watched)
+        {
+            if (!DpsState.Alive(w.Licker) || !DpsState.Alive(w.On) || !sync.IsWatched(w.Licker) || !sync.IsWatched(w.On)) watched.TryRemove(who, out _);
+            else
+            {
+                pipeline.Want(w.Licker);
+                pipeline.Want(w.On);
+            }
+        }
         while (toSend.TryDequeue(out var verb)) sync.SendEvent(verb);
         while (toSay.TryDequeue(out var text)) Plugin.ChatGui.Print(text);
     }
 
     public void Write(BodyFrame frame)
     {
-        if (run is not { } r) return;
+        if (run is { } mine && !Step(frame, mine)) run = null;
+        if (watched.IsEmpty) return;
+        foreach (var (who, w) in watched)
+            if (!Step(frame, w)) watched.TryRemove(who, out _);
+    }
+
+    /// One lick for this frame; false once it's over.
+    private bool Step(BodyFrame frame, Run r)
+    {
         var dt = Math.Clamp(frame.Dt, 0f, 0.1f);
         r.Held += dt;
         var licker = frame.BodyOf(r.Licker);
         var on = frame.BodyOf(r.On);
         if (licker == null || on == null)
         {
-            if (++r.NoBody > 120) run = null;
-            return;
+            return ++r.NoBody <= 120;
         }
         var spot = on.ToWorld(r.Local);
         r.Low = !on.Read("j_kosi", out var hipsAt, out _) || r.Local.Y < hipsAt.Y;
@@ -135,15 +184,10 @@ public sealed unsafe class LickClean : IBodyWriter
         if (r.Still)
         {
             if (r.Mine && !r.CleanGo && r.Held > 0.3f) Go(r);
-            if (r.CleanGo && Wipe(r, on, spot, dt, 0.6f) || r.Ending) run = null;
-            return;
+            return !(r.CleanGo && Wipe(r, on, spot, dt, 0.6f) || r.Ending);
         }
         r.Weight = Math.Clamp(r.Weight + (r.Ending ? -dt / EaseOut : dt / EaseIn), 0f, 1f);
-        if (r.Ending && r.Weight <= 0f)
-        {
-            run = null;
-            return;
-        }
+        if (r.Ending && r.Weight <= 0f) return false;
         var set = oral.SetOf(r.Licker);
         r.Phase = OralMath.Advance(r.Phase, set.LickSpeed, dt, out _);
         var facing = Bones.SafeNormal(on.DirToWorld(r.Normal), Vector3.Zero);
@@ -157,20 +201,21 @@ public sealed unsafe class LickClean : IBodyWriter
         if (!crouch.Legs.Lean(licker, goal, facing, w, true, ask))
         {
             r.Weight = 0f;
-            if (r.Ending) run = null;
-            else if (r.Mine && !r.CleanGo && ++r.Missed > 45)
+            if (r.Ending) return false;
+            if (r.Mine && !r.CleanGo && ++r.Missed > 45)
             {
                 toSay.Enqueue("[PoseKit] Can't reach that spot from here. Stand in front of it and try again.");
                 toSend.Enqueue("lkx");
-                run = null;
+                return false;
             }
-            return;
+            return true;
         }
         if (crouch.Legs.OralLegs.Count > 64) crouch.Legs.OralLegs.Clear();
         crouch.Legs.OralLegs[r.Licker] = (frame.Number, w);
         reactions().Lick(r.Licker, w, true, r.Phase);
         if (r.Mine && !r.CleanGo && r.Weight >= 1f) Go(r);
         if (r.CleanGo && !r.Ending && Wipe(r, on, spot, dt, Licks)) r.Ending = true;
+        return true;
     }
 
     private void Go(Run r)

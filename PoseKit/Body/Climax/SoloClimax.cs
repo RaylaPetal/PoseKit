@@ -56,10 +56,23 @@ public sealed unsafe class SoloClimax : IBodyWriter
             var who = partner();
             if (who == 0 || BodyRegistry.DrawnLalafell(who)) return;
             var elapsed = args.Length > 0 && BodySync.TryNumber(args[0], out var sent) && float.IsFinite(sent) ? Math.Clamp(sent, 0f, (float)SoloMath.Length) : 0f;
-            if (runs.Count > 8) runs.Clear();
+            if (runs.Count > 24) runs.Clear();
             runs[who] = new Run { At = Now - elapsed, Came = true };
         });
         sync.OnEvent("sx", _ => runs.TryRemove(partner(), out Run? _));
+        // For those watching (seen-by-others): how far in this player's own is, so a watcher sees it from there; a
+        // watched body's starts once and ends when their state stops saying it. Their coming is their own "cl".
+        sync.AddSharedState("ss", () => mine != 0 && TimeOf(mine) is >= 0 and var t ? ((int)t).ToString() : null, (who, _, value) =>
+        {
+            if (value == null || BodyRegistry.DrawnLalafell(who))
+            {
+                runs.TryRemove(who, out Run? _);
+                return;
+            }
+            if (runs.ContainsKey(who) || runs.Count > 24) return;
+            var elapsed = BodySync.TryNumber(value, out var sent) ? Math.Clamp(sent, 0f, (float)SoloMath.Length) : 0f;
+            runs[who] = new Run { At = Now - elapsed, Came = true };
+        });
     }
 
     /// At the end of the build: what comes (shaft shoots, body comes). The climax service does it and tells the partner.
@@ -131,7 +144,7 @@ public sealed unsafe class SoloClimax : IBodyWriter
         foreach (var (actor, run) in runs)
         {
             var t = now - run.At;
-            if (t > SoloMath.Length || !DpsState.Alive(actor) || (actor != me && actor != partner()))
+            if (t > SoloMath.Length || !DpsState.Alive(actor) || (actor != me && actor != partner() && !sync.IsWatched(actor)))
             {
                 runs.TryRemove(actor, out _);
                 continue;

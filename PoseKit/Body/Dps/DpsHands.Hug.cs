@@ -10,7 +10,7 @@ namespace PoseKit.Body.Dps;
 // S&G's HandsLegs), then both arms as resting hands with the area's shape.
 public sealed unsafe partial class DpsHands
 {
-    /// Who hugs whom now: asked for each of the two that can be going (0 this player's, 1 the partner's).
+    /// Who hugs whom now: asked for each slot (0 this player's, 1 the partner's, the rest watched pairs').
     public Func<int, (nint By, nint On)?>? HugHelp { get; set; }
     /// Told back every frame a hug is asked for: 0 their skin isn't read yet, 1 the hands are placed, -1 no place found.
     public Action<int, int>? HugHeld { get; set; }
@@ -25,7 +25,10 @@ public sealed unsafe partial class DpsHands
         public readonly Vector3[] At = new Vector3[2], Normal = new Vector3[2];
     }
 
-    private readonly HugSpots?[] hugs = new HugSpots?[2];
+    /// The hugs that can be going at once: this player's, the partner's, and watched pairs' (seen-by-others).
+    public const int HugSlots = 2 + 12;
+
+    private readonly HugSpots?[] hugs = new HugSpots?[HugSlots];
     private readonly HugWriter hugReach;
 
     /// Registered in the OralTits slot after the kiss and before <see cref="BodyCrouch.AfterLeans"/>: the legs and the
@@ -56,7 +59,7 @@ public sealed unsafe partial class DpsHands
         var legs = crouch.Legs;
         legs.Begin(frame);
         Span<Vector3> world = stackalloc Vector3[2];
-        for (var k = 0; k < 2; k++)
+        for (var k = 0; k < HugSlots; k++)
         {
             if (HugHelp?.Invoke(k) is not { } hug || hug.By == hug.On || !DpsState.Alive(hug.By) || !DpsState.Alive(hug.On)
                 || frame.BodyOf(hug.By) is not { } hugger || frame.BodyOf(hug.On) is not { } hugged)
@@ -134,7 +137,7 @@ public sealed unsafe partial class DpsHands
     /// The hug's two resting hands, on the spots the reach writer placed this frame.
     private void HugHands(BodyFrame frame, Func<nint, Body, int, int, Hold?> take)
     {
-        for (var k = 0; k < 2; k++)
+        for (var k = 0; k < HugSlots; k++)
         {
             if (hugs[k] is not { Failed: false } spots || spots.Frame != frame.Number || frame.BodyOf(spots.On) is not { } hugged) continue;
             var held = 0;

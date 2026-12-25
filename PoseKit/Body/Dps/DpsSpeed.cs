@@ -36,8 +36,32 @@ public sealed class DpsSpeed
             Value = speed;
             unsent = false;
         });
+        // For those watching (seen-by-others): the speed while it isn't 100%. Theirs is put on their own animations on
+        // this screen only, as the partner's is.
+        sync.AddSharedState("sp", () => dps.Active && !dps.Local && SpeedRules.Changed(Value) ? BodySync.Number(Value) : null, (who, _, value) =>
+        {
+            if (value != null && BodySync.TryNumber(value, out var speed) && SpeedRules.Changed(SpeedRules.Clamp(speed))) watched[who] = SpeedRules.Clamp(speed);
+            else if (watched.Remove(who)) watchedLeft.Add(who);
+        });
         // Says this build knows the speed, so the partner's control can tell whether it will be seen.
         sync.AddProfileKey("sv", () => "1", value => PartnerKnows = value != null);
+    }
+
+    // Watched bodies' speeds, and those whose animations are to get their own speed back.
+    private readonly Dictionary<nint, float> watched = [];
+    private readonly List<nint> watchedLeft = [];
+    private readonly List<nint> others = [];
+    // A watched pair's climax sequence has their speed for now (the climax service's, through WatchedSequence).
+    private readonly Dictionary<nint, float> sequenced = [];
+
+    /// A watched body's speed as they set it; 1 when they didn't.
+    public float WatchedValue(nint who) => watched.TryGetValue(who, out var speed) ? speed : 1f;
+
+    /// For a watched pair's climax sequence: this body's animation at this multiple of its own speed, until null.
+    public void WatchedSequence(nint who, float? multiple)
+    {
+        if (multiple is { } m) sequenced[who] = m;
+        else if (sequenced.Remove(who) && !watched.ContainsKey(who)) watchedLeft.Add(who);
     }
 
     /// The speed now: 1 is as the animation plays by itself.
@@ -91,6 +115,29 @@ public sealed class DpsSpeed
         if (partner != 0 && partner != me && DpsState.Alive(partner) && !BodyRegistry.DrawnLalafell(partner)) LoopReader.BaseControls(partner, controls, out _, out _);
         seenNow.Clear();
         foreach (var control in controls) seenNow.Add(control);
+        // Watched bodies: each one's animation at the speed they say, and back as it was once they stop saying it.
+        foreach (var who in watchedLeft)
+        {
+            others.Clear();
+            if (who != me && who != partner && DpsState.Alive(who)) LoopReader.BaseControls(who, others, out _, out _);
+            GiveBack(others);
+        }
+        watchedLeft.Clear();
+        foreach (var who in sequenced.Keys)
+            if (!watched.ContainsKey(who)) Watched(who, sequenced[who]);
+        foreach (var (who, set) in watched) Watched(who, sequenced.TryGetValue(who, out var seq) ? seq : set);
+
+        void Watched(nint who, float speed)
+        {
+            if (who == me || who == partner || !sync.IsWatched(who) || !DpsState.Alive(who) || BodyRegistry.DrawnLalafell(who)) return;
+            others.Clear();
+            LoopReader.BaseControls(who, others, out _, out _);
+            foreach (var control in others)
+            {
+                seenNow.Add(control);
+                LoopReader.SetSpeed(control, Remember(control) * speed);
+            }
+        }
         // One that's gone is only forgotten: nothing is written through an address that may be someone else's now.
         if (own.Count > 0)
         {
@@ -103,7 +150,7 @@ public sealed class DpsSpeed
         if (SequenceOn()) return;
         if (!active || !SpeedRules.Changed(Value))
         {
-            GiveBack();
+            GiveBack(controls);
             return;
         }
         foreach (var control in controls) LoopReader.SetSpeed(control, Remember(control) * Value);
@@ -146,13 +193,12 @@ public sealed class DpsSpeed
         foreach (var control in which) own.Remove(control);
     }
 
-    /// Every control still playing what it played when taken gets its own speed back.
-    private void GiveBack()
+    /// Each of these controls still playing what it played when taken gets its own speed back.
+    private void GiveBack(List<nint> which)
     {
         if (own.Count == 0) return;
-        foreach (var control in controls)
-            if (own.TryGetValue(control, out var known) && known.Binding == LoopReader.BindingOf(control)) LoopReader.SetSpeed(control, known.Own);
-        own.Clear();
+        foreach (var control in which)
+            if (own.Remove(control, out var known) && known.Binding == LoopReader.BindingOf(control)) LoopReader.SetSpeed(control, known.Own);
     }
 
     /// Unload: everything as it was.
@@ -161,7 +207,12 @@ public sealed class DpsSpeed
         controls.Clear();
         if (me != 0) LoopReader.BaseControls(me, controls, out _, out _);
         if (partner != 0 && partner != me && DpsState.Alive(partner)) LoopReader.BaseControls(partner, controls, out _, out _);
-        GiveBack();
+        foreach (var who in System.Linq.Enumerable.Union(watched.Keys, sequenced.Keys))
+            if (who != me && who != partner && DpsState.Alive(who)) LoopReader.BaseControls(who, controls, out _, out _);
+        sequenced.Clear();
+        GiveBack(controls);
+        own.Clear();
+        watched.Clear();
         Value = 1f;
     }
 }

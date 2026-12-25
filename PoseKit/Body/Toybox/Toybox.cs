@@ -87,6 +87,9 @@ public sealed unsafe class Toybox : IStageGuest
     public readonly bool[] Motion = new bool[2];
 
     private readonly Theirs?[] theirs = new Theirs?[2];
+    // Watched bodies' toys (seen-by-others): who they are with, and each hand's.
+    private readonly Dictionary<nint, (nint With, Theirs?[] Toys)> watchedToys = [];
+    private readonly PerBody<bool> watchedAllows;
     private readonly string[] sent = ["0", "0"];
     private readonly double[] sentAt = new double[2];
     private readonly (nint Target, int Spot, int End)[] picks = new (nint, int, int)[2];
@@ -111,8 +114,26 @@ public sealed unsafe class Toybox : IStageGuest
         this.paired = paired;
         stage.Third = this;
         hands.ToyHolds = () => current;
-        sync.AddProfileKey("tb", () => config.ToyboxOnMe ? null : "0", value => partnerAllows = value != "0");
+        watchedAllows = sync.AddProfileKey("tb", () => config.ToyboxOnMe ? null : "0", value => partnerAllows = value != "0", value => value != "0");
         sync.OnEvent("ty", PartnerToy);
+        // For those watching (seen-by-others): the toys in this player's hands as the partner is told of them, and a
+        // watched body's kept per body. This is the in-game Toybox only: nothing of a real toy is ever in it.
+        sync.AddSharedState("ty", () =>
+        {
+            if (self == 0 || !config.ToyboxOn || (!Held[0] && !Held[1])) return null;
+            var parts = new List<string>(2);
+            for (var side = 0; side < 2; side++)
+                if (Held[side]) parts.Add($"{side},{Line(side, self).Replace(' ', ',')}");
+            return string.Join('/', parts);
+        }, (who, with, value) =>
+        {
+            var toys = new Theirs?[2];
+            if (value != null)
+                foreach (var part in value.Split('/'))
+                    if (ReadToy(part.Split(',')) is { Toy: { } toy } read) toys[read.Side] = toy;
+            if (toys[0] == null && toys[1] == null) watchedToys.Remove(who);
+            else watchedToys[who] = (with, toys);
+        });
     }
 
     public bool Awake => !broken && current.Length > 0;
@@ -171,12 +192,14 @@ public sealed unsafe class Toybox : IStageGuest
 
     private void PartnerToy(string[] args)
     {
-        if (args.Length < 2 || !int.TryParse(args[0], out var side) || side is < 0 or > 1) return;
-        if (args[1] != "1" || args.Length < 25)
-        {
-            theirs[side] = null;
-            return;
-        }
+        if (ReadToy(args) is { } read) theirs[read.Side] = read.Toy;
+    }
+
+    /// One hand's toy as sent: which hand, and the toy (null: put away). Null when it can't be read at all.
+    private static (int Side, Theirs? Toy)? ReadToy(string[] args)
+    {
+        if (args.Length < 2 || !int.TryParse(args[0], out var side) || side is < 0 or > 1) return null;
+        if (args[1] != "1" || args.Length < 25) return (side, null);
         var slot = new ToySlot { Kind = Math.Clamp((int)P(args, 2, 0), 0, ToyDefs.All.Length - 1) };
         if (args[3].Length == 6 && uint.TryParse(args[3], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb))
             (slot.R, slot.G, slot.B) = (((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f);
@@ -195,7 +218,7 @@ public sealed unsafe class Toybox : IStageGuest
         var whose = args[22] == "0" ? 0 : args[22] == "1" ? 1 : -1;
         var spot = (int)P(args, 23, -1);
         if (spot is not (0 or 1 or 2 or ToyDefs.SpotShaft)) whose = -1;
-        theirs[side] = new Theirs(slot, args[16] == "1", whose, spot, P(args, 24, 1) < 0 ? -1 : 1);
+        return (side, new Theirs(slot, args[16] == "1", whose, spot, P(args, 24, 1) < 0 ? -1 : 1));
     }
 
     private string Line(int side, nint me)
@@ -259,6 +282,19 @@ public sealed unsafe class Toybox : IStageGuest
                 // Their own spot, or one of this player's, if toys may go on them.
                 var target = t.Whose == 0 ? partner : t.Whose == 1 && config.ToyboxOnMe && me != 0 ? me : 0;
                 list.Add(Make(partner, side, t.Slot, t.Motion && target != 0, false, config.ToyboxOnMe && me != 0 ? [(partner, 0), (me, 0)] : [(partner, 0)], target, t.Spot, t.End));
+            }
+        if (config.ToyboxOn && watchedToys.Count > 0)
+            foreach (var (who, w) in watchedToys)
+            {
+                if (who == me || who == partner || !sync.IsWatched(who) || !DpsState.Alive(who) || BodyRegistry.DrawnLalafell(who)) continue;
+                // Their own spot, or one of the one they are with, if that one takes toys.
+                var other = w.With != 0 && w.With != me && sync.IsWatched(w.With) && DpsState.Alive(w.With) && !BodyRegistry.DrawnLalafell(w.With) && watchedAllows[w.With] ? w.With : 0;
+                for (var side = 0; side < 2; side++)
+                {
+                    if (w.Toys[side] is not { } t) continue;
+                    var target = t.Whose == 0 ? who : t.Whose == 1 ? other : 0;
+                    list.Add(Make(who, side, t.Slot, t.Motion && target != 0, false, other != 0 ? [(who, 0), (other, 0)] : [(who, 0)], target, t.Spot, t.End));
+                }
             }
         foreach (var held in list)
         {

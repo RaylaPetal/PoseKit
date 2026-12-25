@@ -95,6 +95,13 @@ public sealed class ChangelogWindow : Window, IDisposable
             "New: after a shaft comes in your mouth a little shows on your lips, and Swallow and Spit appear in the ring. Swallow clears it; Spit lets it run down your chin.",
             "Clean up wipes you off. Clean everything clears everyone and the floor on your screen.",
         ]),
+        ("New: seen by others", [
+            "Until now only you and your partner saw the body features. Settings > Body > Sharing with others has two switches, both off: let others see what you do, and show what others do.",
+            "It travels through SimpleHeels and your sync service, so it reaches players you're synced with who also run PoseKit. A pair is shown only when both of them share.",
+            "A shared player is drawn with their own body settings: a DPS with its hands, mouth and breasts, reactions, faces and sounds, the climax and its build-up, cum and fluids, pee, swallow and spit, lick clean and wipe off, kisses, hugs, slaps and grabs, milking, limp limbs, held toys and the toy remote.",
+            "Where someone stands is what your sync shows you. \"Send my offsets through SimpleHeels\" in the same section lets others see a lined-up pair lined up.",
+            "Never shared: undressing, real toys, companions. Watching is one-way: nothing you do reaches the people you watch.",
+        ]),
         ("New: cum over time", [
             "Cum washes off in water: swim, dive, or get into a placed bathtub, shower stand or open-air bath, and it rinses off in about fifteen seconds. It works for anyone with cum on them on your screen.",
             "Cum drips: now and then it runs further down the body, the way you're posed, and drops off where the skin ends. It thins as it goes and stops by itself.",

@@ -54,8 +54,8 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
         this.registry = registry;
         this.pool = pool;
         this.whoseOf = whoseOf;
-        sync.AddProfileKey("cs", () => config.CumStyle().Write(), value => partnerStyle = CumStyle.Parse(value));
-        sync.AddProfileKey("ct", () => config.CumTip().Write(), value => partnerTip = TipSet.Parse(value));
+        watchedStyle = sync.AddProfileKey("cs", () => config.CumStyle().Write(), value => partnerStyle = CumStyle.Parse(value), CumStyle.Parse);
+        watchedTip = sync.AddProfileKey("ct", () => config.CumTip().Write(), value => partnerTip = TipSet.Parse(value), TipSet.Parse);
     }
 
     public Cum Cum { get; } = new();
@@ -124,6 +124,9 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
         var list = new List<nint>(2);
         if (me != 0 && !BodyRegistry.DrawnLalafell(me)) list.Add(me);
         if (partner != 0 && partner != me && !BodyRegistry.DrawnLalafell(partner)) list.Add(partner);
+        // Sharing players being watched: their cum lands on them too.
+        foreach (var other in Watched)
+            if (other != 0 && !list.Contains(other) && !BodyRegistry.DrawnLalafell(other)) list.Add(other);
         pair = list.ToArray();
         // Gone on a zone change and on logout.
         var now = me == 0 ? 0u : Plugin.ClientState.TerritoryType;
@@ -162,6 +165,9 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
         while (Cum.TryCameClean(out var owner, out var cause))
             if (owners.TryGetValue(owner, out var body)) CameClean?.Invoke(body, cause);
     }
+
+    /// The sharing players being watched (seen-by-others), set by <c>BodySharing</c>: cum can land on them as on the pair.
+    public volatile nint[] Watched = [];
 
     /// Washing off in water and rain (<see cref="Wash.WashWatch"/>); null until the plugin sets it.
     public Wash.WashWatch? Wash { get; set; }
@@ -294,12 +300,22 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
 
     public bool Washing(nint actor) => Wash?.Washing(actor) == true;
 
-    public CumStyle StyleOf(nint shooter) => whoseOf(shooter) == BodyWhose.Partner ? partnerStyle : config.CumStyle();
+    // Each watched body's (seen-by-others), beside the partner's.
+    private readonly PerBody<CumStyle> watchedStyle;
+    private readonly PerBody<TipSet> watchedTip;
+
+    public CumStyle StyleOf(nint shooter) => whoseOf(shooter) switch
+    {
+        BodyWhose.Partner => partnerStyle,
+        BodyWhose.Watched => watchedStyle[shooter],
+        _ => config.CumStyle(),
+    };
 
     private TipSet? TipOf(nint shooter) => whoseOf(shooter) switch
     {
         BodyWhose.Partner => partnerTip,
-        BodyWhose.PartnerSentNone => null,
+        BodyWhose.Watched => watchedTip[shooter],
+        BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => null,
         _ => config.CumTip(),
     };
 

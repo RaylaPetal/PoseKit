@@ -95,6 +95,8 @@ public sealed class Plugin : IDalamudPlugin
     /// The player's companions (Body/Companions) and the roster of every body the features may touch (Body/Bodies).
     public Body.Companions.Companions Companions { get; init; }
     public Body.Bodies Bodies { get; init; }
+    /// Seen by others (Body/Shared): what this player's body does published for everyone synced, and sharing players drawn.
+    public Body.Shared.BodySharing BodySharing { get; init; }
     private Windows.CompanionsWindow CompanionsWindow { get; init; }
     public void ToggleCompanions() => ToggleWindow(CompanionsWindow);
     /// The render hook every body feature writes bones through, and what runs on it (Body/, Body/Dps/).
@@ -173,6 +175,7 @@ public sealed class Plugin : IDalamudPlugin
 
     /// The pucker both wear while kissing (Body/Dps/KissFace.cs).
     public Body.Dps.KissFace KissFace { get; } = new();
+    private readonly List<nint> kissing = [];
 
     /// The DPS's animation speed, shared with the partner; the one writer of animation speed (Body/Dps/DpsSpeed.cs).
     public Body.Dps.DpsSpeed DpsSpeed { get; init; }
@@ -319,6 +322,7 @@ public sealed class Plugin : IDalamudPlugin
         Dps.Roster = Bodies;
         Dps.OwnCopy = actor => Companions.Of(actor) is { LookFile: null };
         BodySync.Muted = () => !Bodies.Synced;
+        BodySharing = new Body.Shared.BodySharing(Configuration, SimpleHeelsTags, BodySync, PairingState, Dps, Bodies, BodyRegistry);
         DpsRestart = new Body.Dps.DpsRestart(DpsState, DpsLineUp);
         BodyPipeline.Hair = new Body.Hair.HairFall(() => Configuration.HairFallOn);
         BodyPipeline.Register(Body.BodySlot.LineUp, DpsLineUp);
@@ -350,12 +354,12 @@ public sealed class Plugin : IDalamudPlugin
         // After the oral, before the crouch: its lean has the legs this frame.
         LickClean = new Body.Climax.LickClean(BodyCrouch, DpsState, Dps, Oral, () => Reactions!, () => CumStage!, BodySync);
         BodyPipeline.Register(Body.BodySlot.OralTits, LickClean);
-        DpsHands.LickHelp = () => LickClean.Helping;
+        DpsHands.LickHelp = k => LickClean.HelpingAt(k);
         // The kiss too: its lean has both pairs of legs this frame.
         Kiss = new Body.Dps.KissAction(Configuration, BodyCrouch, DpsState, Dps, BodySync);
         BodyPipeline.Register(Body.BodySlot.OralTits, Kiss);
         RubClean = new Body.Climax.RubClean(DpsState, Dps, () => CumStage!, () => Fluids!, BodySync);
-        DpsHands.WipeHelp = () => RubClean.Helping;
+        DpsHands.WipeHelp = k => RubClean.HelpingAt(k);
         MouthCum = new Body.Climax.MouthCum(DpsState, Dps, () => Reactions!, () => Fluids!, () => BodySounds!, BodySync);
         BodyPipeline.Register(Body.BodySlot.OralTits, BodyCrouch);
         TitsStroke = new Body.Dps.TitsStroke(Configuration, DpsState, BodyCrouch, BodyRegistry, actor => Dps.WhoseOf(actor), BodySync);
@@ -472,6 +476,9 @@ public sealed class Plugin : IDalamudPlugin
         Climax.Cleaned += Fluids.Cleaned;
         // Washing off and drying: each screen sees the water for itself, so nothing is sent; a body left clean (or just
         // wetted) gets what a clean-up ends, and the player a line once the last of it is off them.
+        // Seen by others: watched bodies are followed by the cum stage too. Their events reach the stages through
+        // BodySync.OnWatched and AddSharedState only, which is the whole list of what a watched player can do here.
+        BodySharing.WatchedChanged = bodies => CumStage.Watched = bodies;
         CumStage.Wash = new Body.Wash.WashWatch(Configuration);
         CumStage.CameClean += (actor, cause) =>
         {
@@ -647,6 +654,7 @@ public sealed class Plugin : IDalamudPlugin
         Body.BodySpots.MouthMiddle = null;
         DpsLineUp.Cancel();
         DpsLineUp.Update();
+        BodySharing.Dispose();
         BodySync.Dispose();
         StandIns.Dispose();
         BoneStage.Dispose();
@@ -742,6 +750,7 @@ public sealed class Plugin : IDalamudPlugin
         BodySync.Tick();
         Companions.Tick();
         Bodies.Tick();
+        BodySharing.Tick();
         Dps.Tick();
         DpsRestart.Tick();
         DpsHands.Tick();
@@ -758,7 +767,9 @@ public sealed class Plugin : IDalamudPlugin
         Hug.Tick(BodyPipeline);
         Faces.LocalTargeting = TargetManager.Target != null;
         Kiss.Tick(BodyPipeline);
-        KissFace.Tick(Kiss.Pair.Kisser, Kiss.Pair.Target);
+        kissing.Clear();
+        Kiss.Kissers(kissing);
+        KissFace.Tick(kissing);
         // A drool spot being picked: the face is posed for it, in a DPS or not.
         if (Faces.Pick is { } droolPick) BodyPipeline.Want(droolPick.Actor);
         Milking.Tick(BodyPipeline);

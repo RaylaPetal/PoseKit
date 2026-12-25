@@ -187,12 +187,12 @@ public sealed unsafe class BodyMotion : IBodyWriter
     private void Huggers(BodyFrame frame, float dt)
     {
         foreach (var h in hugs.Values) h.Seen = false;
-        for (var k = 0; k < 2; k++)
+        for (var k = 0; k < DpsHands.HugSlots; k++)
         {
             if (hands.HugHelp?.Invoke(k) is not { } hug || hug.By == 0 || hug.On == 0) continue;
             if (!hugs.TryGetValue(hug.By, out var state))
             {
-                if (hugs.Count > 8) hugs.Clear();
+                if (hugs.Count > 24) hugs.Clear();
                 hugs[hug.By] = state = new HugState();
             }
             state.With = hug.On;

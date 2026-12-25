@@ -55,25 +55,46 @@ public sealed unsafe class Limp : IBodyWriter
     /// The penis's writer: first in the SoftPenis slot's own (before <c>PenisSoft</c> and the tapping hand).
     public IBodyWriter Shaft { get; }
 
+    // Each watched body's (seen-by-others), beside the partner's.
+    private readonly BodySync sync;
+    private readonly PerBody<int> watchedParts, watchedSides, watchedStyle;
+    private readonly PerBody<float[]> watchedStrengths;
+
+    private static int PartsSent(string? value) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mask) ? mask & LimpParts.All : 0;
+
+    private static int SidesSent(string? value)
+    {
+        var two = value?.Split(',');
+        return two is { Length: 2 } && int.TryParse(two[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var left)
+            && int.TryParse(two[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var right) ? LimpParts.SideBits(left, right) : 0;
+    }
+
+    private static float[] StrengthsSent(string? value)
+    {
+        var all = LimpParts.UsualStrengths;
+        var given = value?.Split(',') ?? [];
+        for (var i = 0; i < Math.Min(given.Length, all.Length); i++)
+            if (float.TryParse(given[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && float.IsFinite(v)) all[i] = Math.Clamp(v, 0f, 2f);
+        return all;
+    }
+
+    private static int StyleSent(string? value) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var style) ? Math.Clamp(style, 0, LimpParts.Styles.Length - 1) : 0;
+
     public Limp(Configuration config, BodySync sync, DpsHands hands, DpsState dps, ShaftTouches touches, Func<bool> liningUp)
     {
         this.config = config;
+        this.sync = sync;
         this.hands = hands;
         this.dps = dps;
         this.touches = touches;
         this.liningUp = liningUp;
         Shaft = new ShaftWriter(this);
-        sync.AddProfileKey("lp", () => OwnMask is var mask && mask != 0 ? mask.ToString(CultureInfo.InvariantCulture) : null,
-            value => partnerParts = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mask) ? mask & LimpParts.All : 0);
-        sync.AddProfileKey("ls", () => ((config.LimpNoLeft | config.LimpNoRight) & LimpParts.Sided) != 0
+        watchedParts = sync.AddProfileKey("lp", () => OwnMask is var mask && mask != 0 ? mask.ToString(CultureInfo.InvariantCulture) : null,
+            value => partnerParts = PartsSent(value), PartsSent);
+        watchedSides = sync.AddProfileKey("ls", () => ((config.LimpNoLeft | config.LimpNoRight) & LimpParts.Sided) != 0
                 ? $"{config.LimpNoLeft & LimpParts.Sided},{config.LimpNoRight & LimpParts.Sided}" : null,
-            value =>
-            {
-                var two = value?.Split(',');
-                partnerSides = two is { Length: 2 } && int.TryParse(two[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var left)
-                    && int.TryParse(two[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var right) ? LimpParts.SideBits(left, right) : 0;
-            });
-        sync.AddProfileKey("lt", () =>
+            value => partnerSides = SidesSent(value), SidesSent);
+        watchedStrengths = sync.AddProfileKey("lt", () =>
             {
                 var own = Strengths(config);
                 var usual = LimpParts.UsualStrengths;
@@ -81,16 +102,9 @@ public sealed unsafe class Limp : IBodyWriter
                 for (var i = 0; i < own.Length; i++) same &= MathF.Abs(own[i] - usual[i]) < 0.005f;
                 return same ? null : string.Join(",", Array.ConvertAll(own, v => v.ToString("0.##", CultureInfo.InvariantCulture)));
             },
-            value =>
-            {
-                var all = LimpParts.UsualStrengths;
-                var given = value?.Split(',') ?? [];
-                for (var i = 0; i < Math.Min(given.Length, all.Length); i++)
-                    if (float.TryParse(given[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && float.IsFinite(v)) all[i] = Math.Clamp(v, 0f, 2f);
-                partnerStrengths = all;
-            });
-        sync.AddProfileKey("ly", () => config.LimpStyle > 0 ? Math.Clamp(config.LimpStyle, 0, LimpParts.Styles.Length - 1).ToString(CultureInfo.InvariantCulture) : null,
-            value => partnerStyle = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var style) ? Math.Clamp(style, 0, LimpParts.Styles.Length - 1) : 0);
+            value => partnerStrengths = StrengthsSent(value), StrengthsSent);
+        watchedStyle = sync.AddProfileKey("ly", () => config.LimpStyle > 0 ? Math.Clamp(config.LimpStyle, 0, LimpParts.Styles.Length - 1).ToString(CultureInfo.InvariantCulture) : null,
+            value => partnerStyle = StyleSent(value), StyleSent);
     }
 
     private int OwnMask => config.LimpOn ? config.LimpParts & LimpParts.All : 0;
@@ -123,6 +137,9 @@ public sealed unsafe class Limp : IBodyWriter
             list.Add(new Ask(me, OwnMask | LimpParts.SideBits(config.LimpNoLeft, config.LimpNoRight), Strengths(config), config.LimpStyle));
         if (partner != 0 && partner != me && partnerParts != 0 && DpsState.Alive(partner) && !BodyRegistry.DrawnLalafell(partner))
             list.Add(new Ask(partner, partnerParts | partnerSides, partnerStrengths, partnerStyle));
+        foreach (var who in sync.WatchedBodies)
+            if (who != me && who != partner && watchedParts[who] is not 0 and var parts && DpsState.Alive(who) && !BodyRegistry.DrawnLalafell(who))
+                list.Add(new Ask(who, parts | watchedSides[who], watchedStrengths[who], watchedStyle[who]));
         if (config.LimpNpcs && OwnMask != 0 && !Plugin.ClientState.IsPvP) Npcs(me, partner, list);
         foreach (var ask in list) pipeline.Want(ask.Actor);
         if (list.Count > 0 || asks.Length > 0) asks = list.ToArray();

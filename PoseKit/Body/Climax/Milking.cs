@@ -88,6 +88,10 @@ public sealed unsafe class Milking : IBodyWriter
         public int Held;
         public long HeldAt;
         public readonly Spring[] Springs = [new(), new()];
+        // A watched body's (seen-by-others): whose state it is, and whether it's their own breasts (false: the one
+        // they are with).
+        public nint Owner;
+        public bool OwnBreasts;
     }
 
     private readonly Configuration config;
@@ -96,7 +100,8 @@ public sealed unsafe class Milking : IBodyWriter
     private readonly Func<Fluids.Fluids> fluids;
     private readonly BodySync sync;
     // At most one each way: mine on me, mine on the partner, the partner's on themselves, the partner's on me.
-    private readonly Run?[] runs = new Run?[4];
+    // The rest: watched pairs' (seen-by-others).
+    private readonly Run?[] runs = new Run?[DpsHands.MilkSlots];
     private readonly Dictionary<nint, int> milked = new();
     private long last;
 
@@ -109,6 +114,9 @@ public sealed unsafe class Milking : IBodyWriter
         this.sync = sync;
         sync.OnEvent("ms", args => Partner(2, args));
         sync.OnEvent("mo", args => Partner(3, args));
+        // For those watching (seen-by-others): this player's two while they last, with what the hands do.
+        sync.AddSharedState("ms", () => Shared(0), (who, with, value) => Watched(who, who, true, value));
+        sync.AddSharedState("mo", () => Shared(1), (who, with, value) => Watched(who, with, false, value));
     }
 
     private static nint Me => Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
@@ -181,6 +189,36 @@ public sealed unsafe class Milking : IBodyWriter
         SetMode(r, mode, speed);
     }
 
+    private string? Shared(int which) => runs[which] is { Ending: false } r && !sync.IsWatched(r.On) ? FormattableString.Invariant($"{r.Mode},{r.Speed:0.##}") : null;
+
+    /// A watched body's milking as their state has it now (null: over): their own breasts, or those of the one they
+    /// are with.
+    private void Watched(nint who, nint on, bool ownBreasts, string? value)
+    {
+        var slot = -1;
+        for (var k = 4; k < runs.Length; k++)
+            if (runs[k] is { Ending: false } had && had.Owner == who && had.OwnBreasts == ownBreasts) slot = k;
+        var parts = value?.Split(',');
+        if (parts == null || on == 0 || !sync.IsWatched(on) || !DpsState.Alive(who) || !DpsState.Alive(on))
+        {
+            if (slot >= 0) Stop(slot);
+            return;
+        }
+        if (slot < 0)
+        {
+            for (var k = 4; slot < 0 && k < runs.Length; k++)
+                if (runs[k] == null) slot = k;
+            if (slot < 0) return;
+            Start(slot, on, who);
+            if (runs[slot] is not { } made) return;
+            (made.Owner, made.OwnBreasts) = (who, ownBreasts);
+        }
+        if (runs[slot] is not { } r) return;
+        var mode = parts.Length > 0 && int.TryParse(parts[0], out var m) ? Math.Clamp(m, 0, ModeNames.Length - 1) : 0;
+        var speed = parts.Length > 1 && float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && float.IsFinite(s) ? Math.Clamp(s, 0.25f, 3f) : 1f;
+        SetMode(r, mode, speed);
+    }
+
     private static void SetMode(Run r, int mode, float speed)
     {
         r.Speed = speed;
@@ -222,7 +260,7 @@ public sealed unsafe class Milking : IBodyWriter
     /// For the helping hands: who milks whom and how far the fingers close now (0 to 1), each of the four that can be.
     public (nint By, nint On, float Squeeze, float Weight)? Helping(int k)
     {
-        if (k is < 0 or >= 4 || runs[k] is not { Still: false, Ending: false } r) return null;
+        if (k < 0 || k >= runs.Length || runs[k] is not { Still: false, Ending: false } r) return null;
         var grab = MathF.Max(Now(r, 0, Vector3.UnitZ).Squeeze, Now(r, 1, Vector3.UnitZ).Squeeze);
         return (r.By, r.On, Math.Clamp(grab / 2f * 0.6f + Pulse(r) * 0.4f, 0f, 1f), r.W);
     }
@@ -230,7 +268,7 @@ public sealed unsafe class Milking : IBodyWriter
     /// From the helping hands, every frame they're posed: the breasts those hands are really on (1 the left, 2 the right).
     public void Held(int k, int sides)
     {
-        if (k is < 0 or >= 4 || runs[k] is not { } r) return;
+        if (k < 0 || k >= runs.Length || runs[k] is not { } r) return;
         r.Held = sides & 3;
         r.HeldAt = Environment.TickCount64;
     }
@@ -242,12 +280,13 @@ public sealed unsafe class Milking : IBodyWriter
         var dt = Math.Clamp((ticks - last) / 1000f, 0f, 0.1f);
         last = ticks;
         var partner = dps.PartnerActor;
-        Span<(nint On, int Sides)> want = stackalloc (nint, int)[4];
+        Span<(nint On, int Sides)> want = stackalloc (nint, int)[runs.Length];
         var wants = 0;
         for (var k = 0; k < runs.Length; k++)
         {
             if (runs[k] is not { } r) continue;
-            var gone = !DpsState.Alive(r.On) || !DpsState.Alive(r.By) || !fluids().MilkOffered || (k != 0 && (partner == 0 || (r.On != partner && r.By != partner)));
+            var gone = !DpsState.Alive(r.On) || !DpsState.Alive(r.By) || !fluids().MilkOffered || (k is > 0 and < 4 && (partner == 0 || (r.On != partner && r.By != partner)))
+                       || (k >= 4 && (!sync.IsWatched(r.On) || !sync.IsWatched(r.By)));
             if (!gone && r.On != r.By && Body.ForReading(r.On) is { } a && Body.ForReading(r.By) is { } b && Vector3.Distance(a.RootAt, b.RootAt) > TooFar * a.Size) gone = true;
             if (gone && !r.Ending)
             {

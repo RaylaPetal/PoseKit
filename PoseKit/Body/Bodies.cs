@@ -13,6 +13,8 @@ public enum BodyKind
     Companion,
     /// Someone else in a GPose scene (another plugin's actor, a bystander's copy).
     Actor,
+    /// Another player who shares what their body does (seen-by-others): drawn here, never acted on or sent to.
+    Watched,
 }
 
 /// <summary>
@@ -81,8 +83,11 @@ public sealed unsafe class Bodies
         if (companions.Is(actor)) return BodyKind.Companion;
         foreach (var (other, _) in actors)
             if (other == actor) return BodyKind.Actor;
-        return BodyKind.Unknown;
+        return IsWatched?.Invoke(actor) == true ? BodyKind.Watched : BodyKind.Unknown;
     }
+
+    /// Whether a character is one of the sharing players being watched (set by <c>BodySharing</c>).
+    public Func<nint, bool>? IsWatched { get; set; }
 
     public string NameOf(nint actor)
     {

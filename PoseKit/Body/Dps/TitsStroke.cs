@@ -76,15 +76,19 @@ public sealed unsafe class TitsStroke : IBodyWriter
         this.crouch = crouch;
         this.registry = registry;
         this.whoseOf = whoseOf;
-        sync.AddProfileKey("tj",
+        watchedSet = sync.AddProfileKey("tj",
             () => Mine() is var m && m != TitsSet.Usual ? string.Join(',', BodySync.Number(m.Move), BodySync.Number(m.Bob), BodySync.Number(m.Depth), m.Mirror ? "1" : "0") : null,
-            value =>
-            {
-                partnerSet = TitsSet.Usual;
-                var parts = value?.Split(',');
-                if (parts is { Length: 4 } && BodySync.TryNumber(parts[0], out var move) && BodySync.TryNumber(parts[1], out var bob) && BodySync.TryNumber(parts[2], out var depth))
-                    partnerSet = new TitsSet(move, bob, depth, parts[3] == "1").Clamped();
-            });
+            value => partnerSet = Parse(value), Parse);
+    }
+
+    private readonly PerBody<TitsSet> watchedSet;
+
+    private static TitsSet Parse(string? value)
+    {
+        var parts = value?.Split(',');
+        return parts is { Length: 4 } && BodySync.TryNumber(parts[0], out var move) && BodySync.TryNumber(parts[1], out var bob) && BodySync.TryNumber(parts[2], out var depth)
+            ? new TitsSet(move, bob, depth, parts[3] == "1").Clamped()
+            : TitsSet.Usual;
     }
 
     private TitsSet Mine() => new TitsSet(config.TitsMove, config.TitsBob, config.TitsDepth, config.TitsMirror).Clamped();
@@ -92,7 +96,8 @@ public sealed unsafe class TitsStroke : IBodyWriter
     public TitsSet SetOf(nint actor) => whoseOf(actor) switch
     {
         BodyWhose.Partner => partnerSet,
-        BodyWhose.PartnerSentNone => TitsSet.Usual,
+        BodyWhose.Watched => watchedSet[actor],
+        BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => TitsSet.Usual,
         _ => Mine(),
     };
 

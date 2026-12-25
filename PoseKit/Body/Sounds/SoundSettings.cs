@@ -45,18 +45,29 @@ public sealed class SoundSettings
     {
         this.config = config;
         this.whoseOf = whoseOf;
-        sync.AddProfileKey("pl", () => MyImpact() is var mine && mine != ImpactSet.Defaults
+        watchedImpact = sync.AddProfileKey("pl", () => MyImpact() is var mine && mine != ImpactSet.Defaults
             ? $"{Flag(mine.On)},{mine.Sound},{BodySync.Number(mine.Boost)},{Flag(mine.Echo)}" : null,
-            text => partnerImpact = Numbers(text, 4) is { } n
-                ? new ImpactSet(n[0] != 0, Pick(n[1], SoundSynth.ImpactNames.Length), Loud(n[2]), n[3] != 0) : ImpactSet.Defaults);
-        sync.AddProfileKey("mn", () => config.MoanOn && known && MyVoice(myMaleVoice) is var mine
+            text => partnerImpact = Impact(text), Impact);
+        watchedVoice = sync.AddProfileKey("mn", () => config.MoanOn && known && MyVoice(myMaleVoice) is var mine
             ? $"{mine.Voice},{BodySync.Number(mine.Volume)},{BodySync.Number(mine.Rate)}" : null,
-            text => partnerVoice = Numbers(text, 3) is { } n
-                ? new VoiceSet(true, Pick(n[0], SoundSynth.VoiceNames.Length), Loud(n[1]), Math.Clamp(n[2], 0.1f, 2f)) : default);
-        sync.AddProfileKey("bj", () => MyMouth() is var mine && mine != MouthSet.Defaults
+            text => partnerVoice = Voice(text), Voice);
+        watchedMouth = sync.AddProfileKey("bj", () => MyMouth() is var mine && mine != MouthSet.Defaults
             ? $"{Flag(mine.Sucks)},{BodySync.Number(mine.SuckVolume)},{Flag(mine.Gags)},{BodySync.Number(mine.GagVolume)}" : null,
-            text => partnerMouth = Numbers(text, 4) is { } n ? new MouthSet(n[0] != 0, Loud(n[1]), n[2] != 0, Loud(n[3])) : MouthSet.Defaults);
+            text => partnerMouth = Mouth(text), Mouth);
     }
+
+    // Each watched body's (seen-by-others), beside the partner's.
+    private readonly PerBody<ImpactSet> watchedImpact;
+    private readonly PerBody<VoiceSet> watchedVoice;
+    private readonly PerBody<MouthSet> watchedMouth;
+
+    private static ImpactSet Impact(string? text) => Numbers(text, 4) is { } n
+        ? new ImpactSet(n[0] != 0, Pick(n[1], SoundSynth.ImpactNames.Length), Loud(n[2]), n[3] != 0) : ImpactSet.Defaults;
+
+    private static VoiceSet Voice(string? text) => Numbers(text, 3) is { } n
+        ? new VoiceSet(true, Pick(n[0], SoundSynth.VoiceNames.Length), Loud(n[1]), Math.Clamp(n[2], 0.1f, 2f)) : default;
+
+    private static MouthSet Mouth(string? text) => Numbers(text, 4) is { } n ? new MouthSet(n[0] != 0, Loud(n[1]), n[2] != 0, Loud(n[3])) : MouthSet.Defaults;
 
     private static string Flag(bool on) => on ? "1" : "0";
     private static float Loud(float volume) => Math.Clamp(volume, 0f, 2f);
@@ -83,20 +94,27 @@ public sealed class SoundSettings
         ? SoundSynth.FemaleVoices + Math.Clamp(config.MoanVoiceMale, 0, SoundSynth.VoiceNames.Length - SoundSynth.FemaleVoices - 1)
         : Math.Clamp(config.MoanVoice, 0, SoundSynth.FemaleVoices - 1);
 
-    public ImpactSet ImpactOf(nint actor) => whoseOf(actor) == BodyWhose.Partner ? partnerImpact : MyImpact();
+    public ImpactSet ImpactOf(nint actor) => whoseOf(actor) switch
+    {
+        BodyWhose.Partner => partnerImpact,
+        BodyWhose.Watched => watchedImpact[actor],
+        _ => MyImpact(),
+    };
 
     /// A partner who sent no profile is silent, as in S&amp;G.
     public VoiceSet VoiceOf(nint actor) => whoseOf(actor) switch
     {
         BodyWhose.Partner => partnerVoice,
-        BodyWhose.PartnerSentNone => default,
+        BodyWhose.Watched => watchedVoice[actor],
+        BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => default,
         _ => MyVoice(MaleVoice(actor)),
     };
 
     public MouthSet MouthOf(nint actor) => whoseOf(actor) switch
     {
         BodyWhose.Partner => partnerMouth,
-        BodyWhose.PartnerSentNone => default,
+        BodyWhose.Watched => watchedMouth[actor],
+        BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => default,
         _ => MyMouth(),
     };
 

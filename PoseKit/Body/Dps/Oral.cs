@@ -71,10 +71,13 @@ public sealed unsafe class Oral : IBodyWriter
         this.whoseOf = whoseOf;
         this.reactions = reactions;
         // S&G's fields 11-21 of its mouth key; the gaps apart, as they change on their own.
-        sync.AddProfileKey("or", () => Mine() is var mine && mine != OralSet.Defaults ? Write(mine) : null, value => partnerSet = Parse(value));
-        sync.AddProfileKey("lg", () => OralSet.ClampGap(config.OralLickGap) is var p && OralSet.ClampGap(config.OralRimGap) is var r && (p != 0f || r != 0f)
-            ? $"{BodySync.Number(p)},{BodySync.Number(r)}" : null, value => partnerGap = ParseGap(value));
+        watchedSet = sync.AddProfileKey("or", () => Mine() is var mine && mine != OralSet.Defaults ? Write(mine) : null, value => partnerSet = Parse(value), Parse);
+        watchedGap = sync.AddProfileKey("lg", () => OralSet.ClampGap(config.OralLickGap) is var p && OralSet.ClampGap(config.OralRimGap) is var r && (p != 0f || r != 0f)
+            ? $"{BodySync.Number(p)},{BodySync.Number(r)}" : null, value => partnerGap = ParseGap(value), ParseGap);
     }
+
+    private readonly PerBody<OralSet> watchedSet;
+    private readonly PerBody<(float Pussy, float Rim)> watchedGap;
 
     public IReadOnlyDictionary<(nint From, nint On), Run> Runs => runs;
 
@@ -122,14 +125,16 @@ public sealed unsafe class Oral : IBodyWriter
     public OralSet SetOf(nint actor) => whoseOf(actor) switch
     {
         BodyWhose.Partner => partnerSet,
-        BodyWhose.PartnerSentNone => default,
+        BodyWhose.Watched => watchedSet[actor],
+        BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => default,
         _ => Mine(),
     };
 
     private float GapOf(nint actor, bool rim) => whoseOf(actor) switch
     {
         BodyWhose.Partner => rim ? partnerGap.Rim : partnerGap.Pussy,
-        BodyWhose.PartnerSentNone => 0f,
+        BodyWhose.Watched => rim ? watchedGap[actor].Rim : watchedGap[actor].Pussy,
+        BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => 0f,
         _ => OralSet.ClampGap(rim ? config.OralRimGap : config.OralLickGap),
     };
 

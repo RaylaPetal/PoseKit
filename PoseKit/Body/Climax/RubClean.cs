@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using PoseKit.Body.Dps;
@@ -29,6 +30,9 @@ public sealed unsafe class RubClean
     private readonly Func<Fluids.Fluids> fluids;
     private readonly BodySync sync;
     private Run? run;
+    // Watched pairs' wipes.
+    private readonly List<Run> watched = [];
+    private volatile Run[] watchedNow = [];
     private long last;
 
     public RubClean(DpsState state, DpsSessions dps, Func<CumStage> stage, Func<Fluids.Fluids> fluids, BodySync sync)
@@ -39,6 +43,13 @@ public sealed unsafe class RubClean
         this.fluids = fluids;
         this.sync = sync;
         sync.OnEvent("rb", PartnerWipes);
+        // A watched pair's (seen-by-others): the one who says it wipes the one they are with, this screen only.
+        sync.OnWatched("rb", (who, with, args) =>
+        {
+            if (with == 0 || !sync.IsWatched(with) || watched.Count >= DpsHands.CleanSlots - 1 || !Spot(args, out var local, out var normal)) return;
+            if (watched.Exists(w => w.Wiper == who) || BodyRegistry.DrawnLalafell(who) || BodyRegistry.DrawnLalafell(with)) return;
+            watched.Add(new Run { Wiper = who, On = with, Local = local, Normal = normal, Still = PoseTaken(who) });
+        });
     }
 
     private static nint Me => Plugin.ObjectTable.LocalPlayer?.Address ?? 0;
@@ -49,6 +60,17 @@ public sealed unsafe class RubClean
     /// round the rub is (radians). None with the pose taken.
     public (nint Wiper, nint On, Vector3 Local, Vector3 Normal, float Phase)? Helping =>
         run is { Still: false } r ? (r.Wiper, r.On, r.Local, r.Normal, MathF.Max(0f, r.T - Reach) * RubsPerSecond * MathF.PI * 2) : null;
+
+    private static (nint Wiper, nint On, Vector3 Local, Vector3 Normal, float Phase) Help(Run r) =>
+        (r.Wiper, r.On, r.Local, r.Normal, MathF.Max(0f, r.T - Reach) * RubsPerSecond * MathF.PI * 2);
+
+    /// The same for each going on this screen: slot 0 this player's or the partner's, the rest watched pairs'.
+    public (nint Wiper, nint On, Vector3 Local, Vector3 Normal, float Phase)? HelpingAt(int k)
+    {
+        if (k == 0) return Helping;
+        var now = watchedNow;
+        return k - 1 < now.Length && now[k - 1] is { Still: false } r ? Help(r) : null;
+    }
 
     /// This player wipes the partner clean round a spot on their skin.
     public void Start(Vector3 local, Vector3 normal)
@@ -72,13 +94,19 @@ public sealed unsafe class RubClean
     {
         var me = Me;
         var partner = dps.PartnerActor;
-        if (me == 0 || partner == 0 || args.Length < 6) return;
+        if (me == 0 || partner == 0 || !Spot(args, out var local, out var normal)) return;
+        run = new Run { Wiper = partner, On = me, Local = local, Normal = normal, Still = PoseTaken(partner) };
+    }
+
+    private static bool Spot(string[] args, out Vector3 local, out Vector3 normal)
+    {
+        local = normal = default;
+        if (args.Length < 6) return false;
         Span<float> v = stackalloc float[6];
         for (var i = 0; i < 6; i++)
-            if (!BodySync.TryNumber(args[i], out v[i]) || !float.IsFinite(v[i])) return;
-        var local = new Vector3(v[0], v[1], v[2]);
-        if (local.Length() > 3f) return;
-        run = new Run { Wiper = partner, On = me, Local = local, Normal = new Vector3(v[3], v[4], v[5]), Still = PoseTaken(partner) };
+            if (!BodySync.TryNumber(args[i], out v[i]) || !float.IsFinite(v[i])) return false;
+        (local, normal) = (new Vector3(v[0], v[1], v[2]), new Vector3(v[3], v[4], v[5]));
+        return local.Length() <= 3f;
     }
 
     /// In an emote or a sitting pose, or in a DPS: the pose isn't this feature's to change.
@@ -96,12 +124,16 @@ public sealed unsafe class RubClean
         var ticks = Environment.TickCount64;
         var dt = Math.Clamp((ticks - last) / 1000f, 0f, 0.1f);
         last = ticks;
-        if (run is not { } r) return;
-        if (!DpsState.Alive(r.Wiper) || !DpsState.Alive(r.On))
-        {
-            run = null;
-            return;
-        }
+        if (run is { } mine && !Step(mine, dt, pipeline)) run = null;
+        if (watched.Count == 0) return;
+        watched.RemoveAll(w => !sync.IsWatched(w.Wiper) || !sync.IsWatched(w.On) || !Step(w, dt, pipeline));
+        watchedNow = watched.ToArray();
+    }
+
+    /// One wipe a frame on; false once it's over.
+    private bool Step(Run r, float dt, BodyPipeline pipeline)
+    {
+        if (!DpsState.Alive(r.Wiper) || !DpsState.Alive(r.On)) return false;
         pipeline.Want(r.Wiper);
         pipeline.Want(r.On);
         r.T += dt;
@@ -112,8 +144,8 @@ public sealed unsafe class RubClean
             r.SmearAt = r.T + SmearEvery;
             fluids().Smear(r.On, r.Wiper, r.Local, r.Normal, 0.03f + 0.07f * rubbed);
         }
-        if (rubbed < 1f) return;
+        if (rubbed < 1f) return true;
         fluids().WipeOff(r.On, r.Local, Wide);
-        run = null;
+        return false;
     }
 }

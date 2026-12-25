@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using PoseKit.Body.Dps;
 
 namespace PoseKit.Body.Remote;
 
@@ -76,12 +77,26 @@ public sealed class ToyRemote
         this.partnerOf = partnerOf;
         this.paired = paired;
         // Always sent, so a partner can tell "no toys" from a build without them.
-        sync.AddProfileKey("rg", () => config.RemoteToysOn ? WornToys.Mine(config).Write() : null, value => partnerSet = WornSet.Parse(value));
+        watchedSet = sync.AddProfileKey("rg", () => config.RemoteToysOn ? WornToys.Mine(config).Write() : null, value => partnerSet = WornSet.Parse(value), WornSet.Parse);
+        // For those watching (seen-by-others): this player's remote while it runs, on their own toys or the partner's
+        // (only once the partner said yes: it isn't connected before). The asking and its answer stay the pair's own.
+        sync.AddSharedState("rl", () => sharedRemote, (who, with, value) =>
+        {
+            var parts = value?.Split(',');
+            if (parts != null && parts.Length > 1 && RemoteSource.Read(parts, 1) is { } source && (parts[0] == "0" || with != 0))
+                watchedRemotes[who] = (parts[0] == "0" ? who : with, source);
+            else watchedRemotes.Remove(who);
+        });
         sync.OnEvent("rq", _ => PartnerAsks());
         sync.OnEvent("ra", args => PartnerAnswers(args.Length > 0 && args[0] == "1"));
         sync.OnEvent("rl", PartnerSet);
         sync.OnEvent("rx", args => PartnerEnds(args.Length > 0 && args[0] == "1"));
     }
+
+    // Watched bodies' toys and remotes (seen-by-others): whose toys a remote is on, and what it does.
+    private readonly PerBody<WornSet?> watchedSet;
+    private readonly Dictionary<nint, (nint On, RemoteSource Source)> watchedRemotes = [];
+    private string? sharedRemote;
 
     public ToyRun[] Runs => runs;
     private double Now => clock.Elapsed.TotalSeconds;
@@ -296,11 +311,13 @@ public sealed class ToyRemote
 
         // This player's remote as it is, sent when it changed (at most four times a second).
         RemoteSource? mine = null;
+        sharedRemote = null;
         if (session is { Connected: true } going)
         {
             mine = new RemoteSource { Pattern = Pattern, Speed = Math.Clamp(Speed, 0.25f, 3f), Burst = Burst };
             for (var i = 0; i < RemotePatterns.Count; i++) mine.Levels[i] = Math.Clamp(Linked ? Master : Levels[i], 0f, 1f);
             var line = (going.OnPartner ? "1 " : "0 ") + string.Join(' ', mine.Write());
+            sharedRemote = line.Replace(' ', ',');
             if (line != sentLine && Environment.TickCount64 - sentAt >= 250)
             {
                 sentLine = line;
@@ -326,6 +343,14 @@ public sealed class ToyRemote
             if (mine != null && session is { OnPartner: true }) onThem.Add(mine);
             if (theirOwn != null) onThem.Add(theirOwn);
             if (onThem.Count > 0) list.Add(Run(partner, false, theirs, theirs.Shake, onThem, now));
+        }
+        foreach (var who in sync.WatchedBodies)
+        {
+            if (who == me || who == partner || !DpsState.Alive(who) || BodyRegistry.DrawnLalafell(who) || watchedSet[who] is not { Any: true } worn) continue;
+            List<RemoteSource>? onThem = null;
+            foreach (var (by, remote) in watchedRemotes)
+                if (remote.On == who && sync.IsWatched(by)) (onThem ??= []).Add(remote.Source);
+            if (onThem != null) list.Add(Run(who, false, worn, worn.Shake, onThem, now));
         }
         runs = [.. list];
     }

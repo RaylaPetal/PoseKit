@@ -112,10 +112,28 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
         this.shaftTouches = shaftTouches;
         this.collide = collide;
         this.whoseOf = whoseOf;
-        sync.AddProfileKey("pd", OwnShape, ReadShape);
-        sync.AddProfileKey("pb", OwnBalls, ReadBalls);
-        sync.AddProfileKey("pp", () => config.PenisPhysics ? "1" : null, value => theirs = theirs with { PenisPhysicsOn = value == "1" });
-        sync.AddProfileKey("ps", OwnNow, value => theirsNow = value != null && BodySync.TryNumber(value, out var soft) ? Math.Clamp(soft, 0f, 1f) : 0f);
+        watchedShape = sync.AddProfileKey("pd", OwnShape, value => theirs = Shape(theirs, value), value => value);
+        watchedBalls = sync.AddProfileKey("pb", OwnBalls, value => theirs = Balls(theirs, value), value => value);
+        watchedPhysics = sync.AddProfileKey("pp", () => config.PenisPhysics ? "1" : null, value => theirs = theirs with { PenisPhysicsOn = value == "1" }, value => value == "1");
+        watchedNow = sync.AddProfileKey("ps", OwnNow, value => theirsNow = SoftNow(value), SoftNow);
+    }
+
+    private static float SoftNow(string? value) => value != null && BodySync.TryNumber(value, out var soft) ? Math.Clamp(soft, 0f, 1f) : 0f;
+
+    // Each watched body's (seen-by-others), as sent: put together once per change, not every frame.
+    private readonly PerBody<string?> watchedShape, watchedBalls;
+    private readonly PerBody<bool> watchedPhysics;
+    private readonly PerBody<float> watchedNow;
+    private readonly Dictionary<nint, (string? Shape, string? Balls, bool Physics, SoftSettings Set)> watchedMade = [];
+
+    private SoftSettings WatchedSettings(nint actor)
+    {
+        var (shape, balls, physics) = (watchedShape[actor], watchedBalls[actor], watchedPhysics[actor]);
+        if (watchedMade.TryGetValue(actor, out var made) && made.Shape == shape && made.Balls == balls && made.Physics == physics) return made.Set;
+        if (watchedMade.Count > 64) watchedMade.Clear();
+        var set = Balls(Shape(SoftSettings.Defaults, shape), balls) with { PenisPhysicsOn = physics };
+        watchedMade[actor] = (shape, balls, physics, set);
+        return set;
     }
 
     /// The openings' state and the distance rule live there; set once it exists.
@@ -195,7 +213,8 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
     private SoftSettings SettingsOf(nint actor) => IsMine(actor) ? Own : whoseOf(actor) switch
     {
         BodyWhose.Partner => theirs,
-        BodyWhose.PartnerSentNone => Own with { Softens = false, BallsShrink = false, PenisPhysicsOn = false, BallPhysics = false },
+        BodyWhose.Watched => WatchedSettings(actor),
+        BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => Own with { Softens = false, BallsShrink = false, PenisPhysicsOn = false, BallPhysics = false },
         _ => Own,
     };
 
@@ -209,10 +228,10 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
                $"{BodySync.Number(o.SwingSides)},{BodySync.Number(o.SoftOut)},{BodySync.Number(o.SoftUp)}";
     }
 
-    private void ReadShape(string? value)
+    private static SoftSettings Shape(SoftSettings theirs, string? value)
     {
         var n = Numbers(value, 7) ?? [1f, 1f, 40f, 120f, 35f, 0f, 0f];
-        theirs = theirs with
+        return theirs with
         {
             Softens = n[0] != 0f,
             BallsShrink = n[1] != 0f,
@@ -232,10 +251,10 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
         return $"{(o.BallPhysics ? 1 : 0)},{BodySync.Number(o.BallDroop)},{BodySync.Number(o.BallDroopMost)},{BodySync.Number(o.BallLower)}";
     }
 
-    private void ReadBalls(string? value)
+    private static SoftSettings Balls(SoftSettings theirs, string? value)
     {
         var n = Numbers(value, 4) ?? [1f, 85f, 80f, 0.6f];
-        theirs = theirs with
+        return theirs with
         {
             BallPhysics = n[0] != 0f,
             BallDroop = Math.Clamp(n[1], 0f, 100f),
@@ -416,7 +435,7 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
             if (!isMine)
             {
                 // A partner's as they have it; anyone else's (and a partner's who doesn't send it) as their model has it.
-                want = whoseOf(actor) == BodyWhose.Partner ? theirsNow : 0f;
+                want = whoseOf(actor) switch { BodyWhose.Partner => theirsNow, BodyWhose.Watched => watchedNow[actor], _ => 0f };
                 if (!s.Seen && want > 0f) s.Soft = want;
             }
             s.Seen = true;

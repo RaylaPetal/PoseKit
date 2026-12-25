@@ -74,17 +74,32 @@ public sealed class BodyCrouch : IBodyWriter
         partnerActor = partner;
         on = dpsOn;
         bodySync = sync;
-        sync.OnEvent("cw", args => partnerHand = args.Length > 0 && BodySync.TryNumber(args[0], out var down) && float.IsFinite(down)
-            ? Math.Clamp(down, 0f, KissSolve.HandTop) : 0f);
-        sync.AddProfileKey("cr",
+        sync.OnEvent("cw", args => partnerHand = args.Length > 0 ? HandSent(args[0]) : 0f);
+        // For those watching (seen-by-others): the level by hand as it is, and theirs kept per body.
+        sync.AddSharedState("cw", () => handLevel > 0.001f ? BodySync.Number(handLevel) : null, (who, _, value) =>
+        {
+            if (HandSent(value) is > 0.001f and var level) watchedHand[who] = level;
+            else watchedHand.TryRemove(who, out float _);
+        });
+        watchedLevel = sync.AddProfileKey("cr",
             () => LevelOf(Plugin.ObjectTable.LocalPlayer?.Address ?? 0) is > 0.001f and var level ? BodySync.Number(level) : null,
-            value => partnerLevel = value != null && BodySync.TryNumber(value, out var sent) ? Math.Clamp(sent, 0f, Most) : 0f);
+            value => partnerLevel = LevelSent(value), LevelSent);
     }
+
+    private static float HandSent(string? value) => value != null && BodySync.TryNumber(value, out var down) && float.IsFinite(down) ? Math.Clamp(down, 0f, KissSolve.HandTop) : 0f;
+    private static float LevelSent(string? value) => value != null && BodySync.TryNumber(value, out var sent) ? Math.Clamp(sent, 0f, Most) : 0f;
+
+    // Watched bodies' levels (seen-by-others): the automatic one from their profile, the one by hand from their state.
+    private PerBody<float>? watchedLevel;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, float> watchedHand = new();
+
+    private float WatchedLevel(nint actor) => bodySync?.IsWatched(actor) == true && on() ? watchedLevel?[actor] ?? 0f : 0f;
+    private float WatchedHand(nint actor) => bodySync?.IsWatched(actor) == true && watchedHand.TryGetValue(actor, out var level) ? level : 0f;
 
     /// How far down a character is crouched (S&amp;G's CrouchLevelOf); 0 when standing. The partner's as they sent it, unless
     /// it was set on this screen.
     public float LevelOf(nint actor) =>
-        actor == 0 ? 0f : levels.TryGetValue(actor, out var level) ? level : partnerLevel > 0f && actor == partnerActor() && on() ? partnerLevel : 0f;
+        actor == 0 ? 0f : levels.TryGetValue(actor, out var level) ? level : partnerLevel > 0f && actor == partnerActor() && on() ? partnerLevel : WatchedLevel(actor);
 
     // Taken each framework tick: the writers ask from the bone stage.
     private nint Local;
@@ -102,7 +117,7 @@ public sealed class BodyCrouch : IBodyWriter
 
     /// How far down a character is by hand, on the wheel's scale; 0 when not. The partner's as they sent it.
     public float HandLevelOf(nint actor) =>
-        actor == 0 || !on() ? 0f : actor == Local ? handLevel : setLevels.TryGetValue(actor, out var set) ? set : actor == partnerActor() ? partnerHand : 0f;
+        actor == 0 || !on() ? 0f : actor == Local ? handLevel : setLevels.TryGetValue(actor, out var set) ? set : actor == partnerActor() ? partnerHand : WatchedHand(actor);
 
     /// This player's own level by hand.
     public float HandLevel => handLevel;
@@ -174,6 +189,9 @@ public sealed class BodyCrouch : IBodyWriter
             if (DpsState.Alive(actor)) pipeline.Want(actor);
         }
         if (partnerLevel > 0f || partnerHand > 0f) WantAlive(partnerActor());
+        if (bodySync != null)
+            foreach (var actor in bodySync.WatchedBodies)
+                if (WatchedLevel(actor) > 0f || WatchedHand(actor) > 0f) WantAlive(actor);
         foreach (var actor in seen.Keys) WantAlive(actor);
         foreach (var actor in Legs.Stances.Keys) WantAlive(actor);
     }
@@ -209,6 +227,9 @@ public sealed class BodyCrouch : IBodyWriter
         var who = new HashSet<nint>(levels.Keys);
         who.UnionWith(seen.Keys);
         if (partnerLevel > 0f || partnerHand > 0f) who.Add(partnerActor());
+        if (bodySync != null)
+            foreach (var actor in bodySync.WatchedBodies)
+                if (WatchedLevel(actor) > 0f || WatchedHand(actor) > 0f) who.Add(actor);
         if (handLevel > 0f) who.Add(Local);
         who.Remove(0);
         foreach (var actor in who)
