@@ -30,8 +30,7 @@ public sealed class ChangelogWindow : Window, IDisposable
             "Block: right-click someone you're paired with or who invited you and choose Block in PoseKit, or /posekit block Name@World. They can't pair with you again. Settings > Pairing lists who you blocked.",
             "Others now see what your body does, and you see theirs, without turning anything on (Settings > Body > Sharing with others to turn either off). It only reaches players you're synced with.",
         ]),
-        ("New: hands that join in", [
-            "With no animation playing, the one it's done to uses their hands too: one on the back of the head of whoever sucks or licks, on the shoulder of whoever strokes, on the waist with a shaft inside. Settings > Body > Hands and mouth.",
+        ("Hands and clothes", [
             "Hands that rest on someone (wiping off, licking clean) no longer turn over or twist as the bodies move.",
             "Undress and Get dressed now show a point on each piece, on you and on whoever you're paired with: click one to take it off or put it back. No hand needs placing first.",
         ]),

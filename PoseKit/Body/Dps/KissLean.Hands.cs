@@ -203,7 +203,7 @@ public sealed unsafe partial class KissLean
 
     /// The back bent only as far as it takes to get the shoulder within reach of what the hands hold (each joint a
     /// share, none past 30 degrees: <paramref name="all"/> of that), and the head held most of the way up.
-    private void HandsBack(Body body, Vector3 goal, float within, int shoulderOf, float all, Quaternion? headBefore, float headUp = 1f)
+    private static void HandsBack(Body body, Vector3 goal, float within, int shoulderOf, float all, Quaternion? headBefore, float headUp = 1f)
     {
         var head = body.Index("j_kao");
         var headWas = Quaternion.Identity;

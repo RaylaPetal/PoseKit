@@ -241,10 +241,9 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   titjob (build-up before coming via `ClimaxService.ComeLater`, skin-read cleavage, crouch to the shaft; profile key `tj`).
   Both hands go on one shaft (`HandMath.StrokeGripAt` two), and `DpsState.SelfHands` (event `sh <side> <0|1|2>`, the DPS
   row's Self) is a hand on oneself, kept out of `Links`, which are always between two characters.
-- The one it is done to (`DpsHands.Receive.cs`, PoseKit's own, setting `ReceiverHands`): with no animation, the giver of
-  a link rests hands on the other: one hand on the back of the head for a mouth (not a rim; one, at the user's request), a shoulder for a hand, both shoulders
-  for the breasts, the waist with a shaft inside (and the other's hands on the shoulders, face to face). Kinds 3 and 4
-  through `HelpAll`'s `Take`, called after every other rule and before the hug; a spot is given up past the arm's reach.
+- The one a DPS is done to is left as S&G leaves them: PoseKit's own receiver hands and pose (`DpsHands.Receive.cs`,
+  3.5.0.24 and .25) looked unnatural however they were limited and were removed at the user's request: don't bring
+  them back. Only the giver's body is moved.
 - A resting hand's fingers' way is kept (`Hold.RestWayKept`, `RestWay`): a reach straight at the skin has no way of its
   own along it, and the little there was turned the hand over as a body nodded or a wipe circled. It now starts from a
   hand laid flat (fingers up), turns only as far as the reach is sure, and the area's own way is given up and taken back

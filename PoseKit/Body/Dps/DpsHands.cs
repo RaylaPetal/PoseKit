@@ -1179,9 +1179,6 @@ public sealed unsafe partial class DpsHands : IBodyWriter
             }
         }
 
-        // The one it is done to joins in: after every other rule, so a hand already asked for is left to it.
-        ReceiverHands(frame, Take);
-
         // A hug: both hands on the skin of the other's far side, where the reach writer found them this frame.
         HugHands(frame, Take);
 
