@@ -46,7 +46,10 @@ public sealed unsafe partial class DpsHands
         }
     }
 
-    private delegate bool SpotOf(Body on, int side, out Vector3 at, out Vector3 normal);
+    /// The wrist to the middle of the palm (m, by the body's size).
+    private const float PalmLength = 0.08f;
+
+    private delegate bool SpotOf(Body on, Body mine, int side, out Vector3 at, out Vector3 normal);
 
     /// Both hands of <paramref name="mine"/> (or the nearer one) laid on the two spots of <paramref name="on"/>, each hand
     /// on the spot of its own side as the two stand to each other, and only within the arm's reach.
@@ -59,10 +62,11 @@ public sealed unsafe partial class DpsHands
         for (var k = 0; k < 2; k++)
         {
             var s = BodyIk.SideName[k];
-            if (!spotOf(on, k, out at[k], out normal[k])) return;
+            if (!spotOf(on, mine, k, out at[k], out normal[k])) return;
             if (!mine.Read($"j_ude_a_{s}", out var upper, out _) || !mine.Read($"j_ude_b_{s}", out var fore, out _) || !mine.Read($"j_te_{s}", out var wrist, out _)) return;
             shoulder[k] = mine.ToWorld(upper);
-            reach[k] = (Vector3.Distance(upper, fore) + Vector3.Distance(fore, wrist)) * mine.Size;
+            // To the palm, not the wrist: the spot is where the palm lies.
+            reach[k] = (Vector3.Distance(upper, fore) + Vector3.Distance(fore, wrist) + PalmLength) * mine.Size;
         }
         Vector3 w0 = on.ToWorld(at[0]), w1 = on.ToWorld(at[1]);
         var crossed = Vector3.Distance(shoulder[0], w1) + Vector3.Distance(shoulder[1], w0) < Vector3.Distance(shoulder[0], w0) + Vector3.Distance(shoulder[1], w1);
@@ -78,8 +82,11 @@ public sealed unsafe partial class DpsHands
             if (only >= 0 && side != only) continue;
             var k = (side == 0) != crossed ? 0 : 1;
             var far = Vector3.Distance(shoulder[side], k == 0 ? w0 : w1);
-            // Taken a little inside the reach and kept to just past it: at the edge it would come and go.
-            if (far > reach[side] * (Has(mine.Actor, on.Actor, side) ? 1.02f : 0.9f)) continue;
+            // Taken within the reach and kept well past it. The first limits were the arm to the wrist, taken at 90% and
+            // dropped at 102%: a head bobbing at the hips of someone standing is right at that length, so the hand came
+            // for a moment as the head rose and was dropped again as it sank, for good. The arm's own let-go (half over
+            // the reach, turned away) still ends one that is really out of it.
+            if (far > reach[side] * (Has(mine.Actor, on.Actor, side) ? 1.5f : 1.2f)) continue;
             if (take(mine.Actor, on, side, 4) is not { } hold) continue;
             (hold.SpotLocal, hold.SpotNormal, hold.SpotFingers) = (at[k], normal[k], Vector3.Zero);
             (hold.Rub, hold.RubWide, hold.Cup, hold.OnBreast, hold.Quick) = (0f, 0f, 0f, false, false);
@@ -89,8 +96,10 @@ public sealed unsafe partial class DpsHands
     private bool Has(nint owner, nint on, int side) =>
         holds.TryGetValue((owner, side + 2), out var hold) && hold is { Help: 4, Releasing: false } && hold.Giver == on;
 
-    /// The back of the head, a little to each side (the body's model space), as the head is posed this frame.
-    private static bool HeadSpot(Body on, int side, out Vector3 at, out Vector3 normal)
+    /// Where a hand lies on the head (the body's model space), as the head is posed this frame: on the side of it the
+    /// arm comes from, so the top for someone standing over a kneeling head and the back for one level with it; never
+    /// the face, and a little to each side.
+    private static bool HeadSpot(Body on, Body mine, int side, out Vector3 at, out Vector3 normal)
     {
         at = normal = default;
         var head = on.Index("j_kao");
@@ -98,13 +107,23 @@ public sealed unsafe partial class DpsHands
         // The head's own left, up and forward: turned as the bone is turned from how it rests.
         var lean = Bones.ReferenceModelTurn(on.Pose, head, out var rest) ? Quaternion.Normalize(turn * Quaternion.Inverse(rest)) : Quaternion.Identity;
         if (!float.IsFinite(lean.W)) lean = Quaternion.Identity;
-        normal = Vector3.Transform(Vector3.Normalize(new Vector3(side == 0 ? 0.55f : -0.55f, 0.1f, -1f)), lean);
-        at = headAt + Vector3.Transform(new Vector3(0f, 0.07f, 0f), lean) + normal * 0.09f;
+        var middle = headAt + Vector3.Transform(new Vector3(0f, 0.07f, 0f), lean);
+        var back = Vector3.Transform(Vector3.Normalize(new Vector3(side == 0 ? 0.45f : -0.45f, 0.1f, -1f)), lean);
+        var face = Vector3.Transform(Vector3.UnitZ, lean);
+        normal = back;
+        if (mine.Read("j_kubi", out var neck, out _))
+        {
+            var toArm = Bones.SafeNormal(on.ToModel(mine.ToWorld(neck)) - middle, back);
+            // Off the face: what of it points the way the face does is dropped.
+            toArm -= face * MathF.Max(0f, Vector3.Dot(toArm, face));
+            normal = Bones.SafeNormal(toArm + back * 0.6f, back);
+        }
+        at = middle + normal * 0.09f;
         return float.IsFinite(at.X + at.Y + at.Z);
     }
 
     /// The top of a shoulder.
-    private static bool ShoulderSpot(Body on, int side, out Vector3 at, out Vector3 normal)
+    private static bool ShoulderSpot(Body on, Body mine, int side, out Vector3 at, out Vector3 normal)
     {
         at = normal = default;
         if (!BodyAxes(on, out var left, out var up, out _) || !on.Read($"j_ude_a_{BodyIk.SideName[side]}", out var joint, out _)) return false;
