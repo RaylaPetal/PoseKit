@@ -141,6 +141,8 @@ public class Configuration : IPluginConfiguration
     public bool ArmAvoidBody { get; set; }
     /// PoseKit's own: with no animation playing, the hands of whoever's mouth it is go to the shaft and a thigh.
     public bool OralHands { get; set; } = true;
+    /// Free hands resting on the one a DPS is with: 0 not, 1 hips, 2 thighs, 3 butt, 4 breasts (DpsRest.cs, S&G's DpsRestHands).
+    public int DpsRestHands { get; set; }
     // The titjob, S&G's: how far the breasts go (0-2), how much the torso bobs (0-3), how much deeper the shaft sits (m),
     // the right breast the other way, and going down to the shaft as it starts.
     public float TitsMove { get; set; } = 0.5f;

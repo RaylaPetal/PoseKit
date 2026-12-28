@@ -539,7 +539,7 @@ public sealed unsafe partial class DpsHands
     /// Undoes Customize+'s turns on an arm (each bone's own, carried down the chain); its sizes and shifts stay. Each
     /// bone under <paramref name="root"/> is set so that, once Customize+ is applied on top, it's drawn turned just as
     /// posed. The hand as wanted (before this) comes back, to measure where it's drawn. False: not measured yet.
-    private static bool CancelAfterUs(Body body, int root, int handRoot, out Matrix4x4 wantedHand)
+    internal static bool CancelAfterUs(Body body, int root, int handRoot, out Matrix4x4 wantedHand)
     {
         wantedHand = Matrix4x4.Identity;
         var local = body.LocalChange;

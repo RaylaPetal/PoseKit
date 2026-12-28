@@ -239,7 +239,16 @@ public sealed unsafe partial class DpsHands : IBodyWriter
 
     /// What a hand is doing: 0 nothing, 1 fingering, 2 stroking, 3 tapping (the settings light the one going on).
     /// Whether this arm is a hand's right now: a grip, fingering, a tap, or a hand laid on someone or on oneself.
-    public bool ArmTaken(nint owner, int side) => holds.ContainsKey((owner, side)) || ToyArm(owner, side);
+    public bool ArmTaken(nint owner, int side) => holds.ContainsKey((owner, side)) || ToyArm(owner, side) || Resting?.Invoke(owner, side) == true;
+
+    /// An arm resting on the one a DPS is with (<see cref="DpsRest"/>), which keeps its own hands.
+    public Func<nint, int, bool>? Resting;
+
+    /// A hand off to slap: it is back in a moment.
+    public bool QuickHand(nint owner, int side) => holds.TryGetValue((owner, side + 2), out var hold) && hold.Quick;
+
+    /// Whether nothing here has this hand: no grip, fingering or tap, no helping hand, no toy.
+    public bool HandFree(nint owner, int side) => !holds.ContainsKey((owner, side)) && !holds.ContainsKey((owner, side + 2)) && !ToyArm(owner, side);
 
     public int ModeOf(nint owner, int side) => holds.TryGetValue((owner, side), out var hold) && !hold.Releasing ? hold.Finger ? 1 : hold.Pat ? 3 : 2 : 0;
 

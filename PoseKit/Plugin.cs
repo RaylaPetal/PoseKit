@@ -102,6 +102,13 @@ public sealed class Plugin : IDalamudPlugin
     /// The render hook every body feature writes bones through, and what runs on it (Body/, Body/Dps/).
     public Body.BoneStage BoneStage { get; init; }
     public Body.BodyRegistry BodyRegistry { get; } = new();
+    /// The bodies APE follows (dps-rest-hands): whole surfaces and measured builds, only while somebody asks.
+    public Body.ApeBridge.ApeBodies ApeBodies { get; } = new();
+    /// Free hands resting on the one a DPS is with (dps-rest-hands).
+    public Body.Dps.DpsRest DpsRest { get; private set; } = null!;
+#if DEBUG
+    public Body.ApeBridge.ApeTest ApeTest { get; private set; } = null!;
+#endif
     public Body.BodyPipeline BodyPipeline { get; } = new();
 
     /// The hidden characters fluids are drawn with; last on the bone stage, after everything that draws with them.
@@ -284,6 +291,7 @@ public sealed class Plugin : IDalamudPlugin
         StandIns = new Body.StandIns(BoneStage, PluginInterface.GetPluginConfigDirectory());
 #if DEBUG
         BoneTest = new Body.BoneTest(BoneStage);
+        ApeTest = new Body.ApeBridge.ApeTest(ApeBodies);
         StandInTest = new Body.StandInTest(BoneStage, StandIns);
 #endif
         // Added to the stage before the body pipeline, so everything after poses each companion where it's drawn.
@@ -406,6 +414,9 @@ public sealed class Plugin : IDalamudPlugin
         BodyPipeline.Register(Body.BodySlot.MouthHoles, DpsHands.Help);
         BodyPipeline.Register(Body.BodySlot.MouthHoles, new Body.Reactions.MouthFace(Reactions, faceBones));
         BodyPipeline.Register(Body.BodySlot.MouthHoles, new Body.Reactions.HoleOpen(Reactions, HoleFit));
+        // Last of the slot: the resting hands are solved on both bodies as everything before left them.
+        DpsRest = new Body.Dps.DpsRest(Configuration, DpsState, DpsHands, BodySync, ApeBodies);
+        BodyPipeline.Register(Body.BodySlot.MouthHoles, DpsRest);
         PenisSoft.Reactions = Reactions;
         BodySounds = new Body.Sounds.BodySounds(Configuration, DpsState, Reactions, Oral, actor => Dps.WhoseOf(actor), BodySync);
         // A tap landing: a soft slap where it lands, and their moan (S&G's PatHit).
@@ -679,6 +690,7 @@ public sealed class Plugin : IDalamudPlugin
         BodySharing.Dispose();
         BodySync.Dispose();
         StandIns.Dispose();
+        ApeBodies.Clear();
         BoneStage.Dispose();
         BodySounds.Dispose();
         // Removes any router port mapping a share left open; bounded so unload never hangs on a slow router.
@@ -784,7 +796,10 @@ public sealed class Plugin : IDalamudPlugin
         DpsRates.Tick();
 #if DEBUG
         Windows.BodyOralTests.Tick(this);
+        ApeTest.Tick();
 #endif
+        DpsRest.Tick();
+        ApeBodies.Tick();
         Reactions.Tick();
         Climax.Tick();
         LickClean.Tick(BodyPipeline);
@@ -999,6 +1014,7 @@ public sealed class Plugin : IDalamudPlugin
         OffsetGizmo.Draw(this);
 #if DEBUG
         Windows.BodyTestsPanel.DrawMarkers(this);
+        ApeTest.Draw();
 #endif
         WindowSystem.Draw();
         // After the windows: the settings say which spots are open this frame.
@@ -1469,6 +1485,12 @@ public sealed class Plugin : IDalamudPlugin
         }
 
 #if DEBUG
+        if (string.Equals(splitArgs[0], "apetest", StringComparison.OrdinalIgnoreCase))
+        {
+            ApeTest.Toggle();
+            return;
+        }
+
         if (string.Equals(splitArgs[0], "bonetest", StringComparison.OrdinalIgnoreCase))
         {
             BoneTest.Command(splitArgs.Length == 2 && string.Equals(splitArgs[1], "bend", StringComparison.OrdinalIgnoreCase)

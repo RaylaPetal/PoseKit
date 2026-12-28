@@ -72,6 +72,7 @@ public static class DpsPanel
         for (var side = 0; me != 0 && side < 2; side++)
             if (plugin.DpsHands.Why(me, side) is { Length: > 0 } why)
                 PoseKitUi.TextWrappedDisabled($"{(side == 0 ? "Left" : "Right")} hand {why}.");
+        if (plugin.DpsRest.Why is { Length: > 0 } resting) PoseKitUi.TextWrappedDisabled($"Hands not resting on them: {resting}.");
     }
 
     /// How fast the DPS's animation plays for both (S&amp;G's DPS speed), shown while a DPS runs. Right click: 100%.

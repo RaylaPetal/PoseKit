@@ -130,6 +130,15 @@
         "resolved": "9.0.8",
         "contentHash": "5TJUS9EIYrp0VEcm06EPYxXmLmsVUakewFnM/CAxQfvlasI9fGkTKM9afSf2dodZcMCzFna/o7Fn+gYRt3uTiA=="
       },
+      "ape": {
+        "type": "Project"
+      },
+      "ape.game": {
+        "type": "Project",
+        "dependencies": {
+          "Ape": "[0.1.0, )"
+        }
+      },
       "luna": {
         "type": "Project",
         "dependencies": {

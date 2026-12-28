@@ -12,7 +12,7 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.5.0.24";
+    public const string ChangelogId = "3.5.0.27";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
@@ -31,6 +31,7 @@ public sealed class ChangelogWindow : Window, IDisposable
             "Others now see what your body does, and you see theirs, without turning anything on (Settings > Body > Sharing with others to turn either off). It only reaches players you're synced with.",
         ]),
         ("Hands and clothes", [
+            "New: Rest hands on partner (Settings > Body > Hands and mouth; off until you pick a place). During a DPS that isn't a hand DPS, your free hands rest on the other's hips, thighs, butt or breasts. A hand is only laid where your arm really reaches without going through either body; out of reach, your arms stay as they are. Your partner and others near you see it.",
             "Hands that rest on someone (wiping off, licking clean) no longer turn over or twist as the bodies move.",
             "Undress and Get dressed now show a point on each piece, on you and on whoever you're paired with: click one to take it off or put it back. No hand needs placing first.",
         ]),

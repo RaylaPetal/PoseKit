@@ -4,3 +4,6 @@
 [submodule "Luna"]
 	path = Luna
 	url = https://github.com/Ottermandias/Luna
+[submodule "Ape"]
+	path = Ape
+	url = https://github.com/link-0402/AnatomyPhysicsPosingEngine

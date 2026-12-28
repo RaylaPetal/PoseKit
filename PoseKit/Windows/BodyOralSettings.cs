@@ -16,6 +16,14 @@ public static class BodyOralSettings
     public static bool Draw(Configuration c)
     {
         var changed = false;
+        var rest = Math.Clamp(c.DpsRestHands, 0, Body.ApeBridge.ApeBodies.RestNames.Length - 1);
+        ImGui.SetNextItemWidth(140f * Scale);
+        if (ImGui.Combo("Rest hands on partner##PoseKitDpsRest", ref rest, Body.ApeBridge.ApeBodies.RestNames, Body.ApeBridge.ApeBodies.RestNames.Length))
+        {
+            c.DpsRestHands = rest;
+            changed = true;
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Where your free hands go on the other during a DPS (not a hand DPS). A hand is only laid where your arm\nreaches without going through either body; out of reach it stays as it is. Your partner and others see it.");
         var helpHands = c.OralHands;
         if (ImGui.Checkbox("Hands join in when no animation plays##PoseKitOralHands", ref helpHands))
         {

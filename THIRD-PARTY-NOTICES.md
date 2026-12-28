@@ -774,6 +774,13 @@ Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
 ```
 
+## APE
+
+`Ape.dll` and `Ape.Game.dll` are APE, the Anatomy, Physics & Posing Engine
+(https://github.com/link-0402/AnatomyPhysicsPosingEngine), built from source as the `Ape` submodule and licensed under
+the GNU General Public License version 3 (the text above, under Slappy & Grabby). PoseKit uses its body reader and
+measured shape and its arm solver for hands resting on the other body in a DPS, as Slappy & Grabby does.
+
 ## OpenNSFW SFX Pack
 
 The recorded body sounds (`sounds/*.ogg`, shipped with the plugin) are takes from the OpenNSFW SFX Pack, licensed under the

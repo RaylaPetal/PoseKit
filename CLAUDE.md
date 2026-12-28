@@ -10,7 +10,7 @@ and a freecam.
 
 - Build: `dotnet build PoseKit/PoseKit.csproj -c Debug -p:Platform=x64` (output in `PoseKit/bin/x64/Debug`).
   CI builds `--configuration Release` on windows with .NET 10 and Dalamud from `%AppData%\XIVLauncher\addon\Hooks\dev`.
-- `Penumbra.Api` and `Luna` are git submodules built from source (`git submodule update --init --recursive`);
+- `Penumbra.Api`, `Luna` and `Ape` (APE, for resting hands) are git submodules built from source (`git submodule update --init --recursive`);
   the published Penumbra.Api package doesn't work with the published Luna.
 - There is no test project. Changes are verified by building, then in-game. For pure logic (e.g. the meta.json
   scanning code) a throwaway console project that compiles the real source files against a stub `Plugin.Log` works.
@@ -241,9 +241,20 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   titjob (build-up before coming via `ClimaxService.ComeLater`, skin-read cleavage, crouch to the shaft; profile key `tj`).
   Both hands go on one shaft (`HandMath.StrokeGripAt` two), and `DpsState.SelfHands` (event `sh <side> <0|1|2>`, the DPS
   row's Self) is a hand on oneself, kept out of `Links`, which are always between two characters.
-- The one a DPS is done to is left as S&G leaves them: PoseKit's own receiver hands and pose (`DpsHands.Receive.cs`,
-  3.5.0.24 and .25) looked unnatural however they were limited and were removed at the user's request: don't bring
-  them back. Only the giver's body is moved.
+- Resting hands in a DPS (dps-rest-hands; S&G's DpsRestHands.cs at 0.2.13.0; the plan is
+  `openspec/changes/dps-rest-hands/design.md`): setting `DpsRestHands` (off, hips, thighs, butt, breasts; profile key
+  `rh`), each body's free hands on the one its DPS is with, giver or taker alike, never in a hand DPS, in GPose or with a
+  Lalafell. `Body/ApeBridge/ApeBodies` follows the bodies with APE (the `Ape` submodule, GPL-3.0: whole surfaces with
+  clothes and a measured build, read in the background, only while asked for) and `Dps/DpsRest` (last writer of
+  MouthHoles) solves each arm with APE's `ArmSolver` against both bodies and writes it, fingers included, or writes
+  nothing: an arm is held or refused, and the body is never moved for it. Each screen solves every pair it shows (own,
+  members, watched; eight at most, own only for half a minute when frames run long) from the key each sent. The arm goes
+  there and back on APE's `ArmWay`; both bodies are given to APE as drawn (`Body.ChangeOf`) and the written arm has
+  Customize+ taken off again (`CancelAfterUs`). A hand taken away while resting is left for that DPS, but a slap's. `DpsHands.HandFree` says which hands it may take,
+  `DpsHands.Resting` tells `ArmTaken`. The namespace is `ApeBridge` because `PoseKit.Body.Ape` would hide APE's.
+  PoseKit's own receiver hands and pose (`DpsHands.Receive.cs`, 3.5.0.24 and .25: the back, legs and head moved to make
+  a hand reach) looked unnatural however they were limited and were removed at the user's request: don't bring them back.
+  Debug: `/posekit apetest` draws the measured places.
 - A resting hand's fingers' way is kept (`Hold.RestWayKept`, `RestWay`): a reach straight at the skin has no way of its
   own along it, and the little there was turned the hand over as a body nodded or a wipe circled. It now starts from a
   hand laid flat (fingers up), turns only as far as the reach is sure, and the area's own way is given up and taken back
