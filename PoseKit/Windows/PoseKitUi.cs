@@ -395,7 +395,7 @@ internal static class PoseKitUi
     {
         var queue = plugin.CoupleQueueService;
         var isOwn = queue.QueuedSelectionName == label;
-        var isPartner = queue.PartnerSelectionName == label;
+        var isPartner = queue.PickedByMember(label);
         return isOwn && isPartner ? PickState.Both : isOwn ? PickState.Own : isPartner ? PickState.Partner : PickState.None;
     }
 

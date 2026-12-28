@@ -83,9 +83,7 @@ public sealed unsafe class BodyReactions
     private readonly DpsState dps;
     private readonly Func<nint> partnerActor;
     private readonly BodyPipeline pipeline;
-    private readonly Dictionary<string, string?> partnerValues = [];
     private ReactionSettings own = ReactionSettings.Defaults;
-    private ReactionSettings partner = ReactionSettings.Defaults;
     private ReactionSettings sentNone = ReactionSettings.SentNone(ReactionSettings.Defaults);
     private readonly BodySync sync;
     private nint localActor;
@@ -120,18 +118,15 @@ public sealed unsafe class BodyReactions
         foreach (var (name, write, _) in ReactionSettings.Keys)
         {
             var key = name;
-            sync.AddProfileKey(key, () => OwnKey(write), value =>
-            {
-                partnerValues[key] = value;
-                partner = PartnerSettings();
-            });
-            // Each watched body's (seen-by-others): the values kept, the settings made from them when next asked for.
-            sync.AddWatchedKey(key, (who, value) =>
+            // Each member's and each watched body's: the values kept, the settings made from them when next asked for.
+            void Set(nint who, string? value)
             {
                 var theirs = watchedValues.GetOrAdd(who, _ => new WatchedValues());
                 theirs.Values[key] = value;
                 theirs.Made = null;
-            }, who => watchedValues.TryRemove(who, out _));
+            }
+            sync.AddProfileKey(key, () => OwnKey(write), Set);
+            sync.AddWatchedKey(key, Set, who => watchedValues.TryRemove(who, out _));
         }
     }
 
@@ -153,8 +148,6 @@ public sealed unsafe class BodyReactions
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, WatchedValues> watchedValues = new();
 
-    private ReactionSettings PartnerSettings() => SettingsFrom(partnerValues);
-
     private static ReactionSettings SettingsFrom(Dictionary<string, string?> values)
     {
         var s = ReactionSettings.Defaults;
@@ -168,11 +161,11 @@ public sealed unsafe class BodyReactions
     /// none), this player's own on anyone else.
     public ReactionSettings SettingsOf(nint actor)
     {
-        var p = partnerActor();
-        if (actor != p && actor != localActor && sync.IsWatched(actor))
-            return watchedValues.TryGetValue(actor, out var theirs) && sync.HasWatchedProfile(actor) ? theirs.Made ??= SettingsFrom(theirs.Values) : sentNone;
-        if (p == 0 || actor != p || actor == localActor) return own;
-        return sync.PartnerSent ? partner : sentNone;
+        if (actor == 0 || actor == localActor) return own;
+        var member = sync.IsMember(actor);
+        if (!member && !sync.IsWatched(actor)) return own;
+        var sent = member ? sync.HasProfile(actor) : sync.HasWatchedProfile(actor);
+        return sent && watchedValues.TryGetValue(actor, out var theirs) ? theirs.Made ??= SettingsFrom(theirs.Values) : sentNone;
     }
 
     public ReactionSettings Own => own;

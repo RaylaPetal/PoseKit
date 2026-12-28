@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using PoseKit.Pairing;
 
 namespace PoseKit.Library;
 
 /// <summary>
-/// What was last played with each partner, and alone. Remembered per partner because what suits one
-/// couple says little about another. Stored in its own recents.json so a bad file can't break the
+/// What was last played with each partner, with each group, and alone. Remembered per partner or group because what
+/// suits one couple says little about another. Stored in its own recents.json so a bad file can't break the
 /// settings.
 ///
 /// An unreadable file starts empty and is renamed to .bad on the next save. Saves go through a temp
@@ -32,14 +33,25 @@ public sealed class RecentPlays
         Load();
     }
 
-    /// <param name="partner">Null records and reads the solo list.</param>
-    public IReadOnlyList<string> Get(PartnerIdentity? partner) =>
-        lists.TryGetValue(ListKey(partner), out var list) ? list : Empty;
+    /// The list a play belongs to now: the partner's, the group's (the same whoever of its members is asked), or
+    /// null for the solo list.
+    public static string? KeyFor(PairingState pairing)
+    {
+        if (!pairing.Active || pairing.SoloPlayEnabled) return null;
+        if (!pairing.IsGroup) return pairing.Members[0].TellAddress;
+        var own = Plugin.ObjectTable.LocalPlayer is { } me ? PartnerIdentity.FromCharacter(me) : (PartnerIdentity?)null;
+        var all = own is { } self ? GroupRoster.Whole(self, pairing.Members) : [.. pairing.Members];
+        return "group:" + string.Join('+', all.Select(member => member.TellAddress));
+    }
+
+    /// <param name="key">From <see cref="KeyFor"/>; null records and reads the solo list.</param>
+    public IReadOnlyList<string> Get(string? key) =>
+        lists.TryGetValue(key ?? SoloList, out var list) ? list : Empty;
 
     /// <param name="entryId">The option's LibraryEntry.Id.</param>
-    public void Record(PartnerIdentity? partner, string entryId)
+    public void Record(string? listKey, string entryId)
     {
-        var key = ListKey(partner);
+        var key = listKey ?? SoloList;
         if (!lists.TryGetValue(key, out var list))
             lists[key] = list = [];
         else if (list.Count > 0 && list[0] == entryId)
@@ -51,8 +63,6 @@ public sealed class RecentPlays
             list.RemoveRange(MaxPerList, list.Count - MaxPerList);
         Save();
     }
-
-    private static string ListKey(PartnerIdentity? partner) => partner?.TellAddress ?? SoloList;
 
     private void Load()
     {

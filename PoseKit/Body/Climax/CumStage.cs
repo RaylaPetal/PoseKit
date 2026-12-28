@@ -40,8 +40,6 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
     private readonly ConcurrentDictionary<nint, double> coming = new();
     private volatile nint[] pair = [];
     private volatile Dictionary<uint, nint> owners = [];
-    private CumStyle partnerStyle = CumStyle.Defaults;
-    private TipSet? partnerTip;
     private StandIn? current;
     private long number;
     private double last = -1;
@@ -54,8 +52,8 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
         this.registry = registry;
         this.pool = pool;
         this.whoseOf = whoseOf;
-        watchedStyle = sync.AddProfileKey("cs", () => config.CumStyle().Write(), value => partnerStyle = CumStyle.Parse(value), CumStyle.Parse);
-        watchedTip = sync.AddProfileKey("ct", () => config.CumTip().Write(), value => partnerTip = TipSet.Parse(value), TipSet.Parse);
+        watchedStyle = sync.AddProfileKey("cs", () => config.CumStyle().Write(), CumStyle.Parse);
+        watchedTip = sync.AddProfileKey("ct", () => config.CumTip().Write(), TipSet.Parse);
     }
 
     public Cum Cum { get; } = new();
@@ -117,13 +115,16 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
         return float.IsFinite(target.X + target.Y + target.Z);
     }
 
-    /// Framework thread: who the cum can land on (this player and the partner), whose bodies kept cum is on, and
+    /// Framework thread: who the cum can land on (this player, the picked one and every member here), whose bodies kept cum is on, and
     /// everything gone on a zone change.
     public void Tick(nint me, nint partner, BodyPipeline pipeline)
     {
         var list = new List<nint>(2);
         if (me != 0 && !BodyRegistry.DrawnLalafell(me)) list.Add(me);
         if (partner != 0 && partner != me && !BodyRegistry.DrawnLalafell(partner)) list.Add(partner);
+        // Every member of the group, in a DPS with this player or not: cum lands and stays on any of them.
+        foreach (var member in Members?.Invoke() ?? [])
+            if (member != 0 && !list.Contains(member) && !BodyRegistry.DrawnLalafell(member)) list.Add(member);
         // Sharing players being watched: their cum lands on them too.
         foreach (var other in Watched)
             if (other != 0 && !list.Contains(other) && !BodyRegistry.DrawnLalafell(other)) list.Add(other);
@@ -168,6 +169,9 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
 
     /// The sharing players being watched (seen-by-others), set by <c>BodySharing</c>: cum can land on them as on the pair.
     public volatile nint[] Watched = [];
+
+    /// The members' characters here now (set by the plugin: the body channel knows them).
+    public Func<nint[]>? Members { get; set; }
 
     /// Washing off in water and rain (<see cref="Wash.WashWatch"/>); null until the plugin sets it.
     public Wash.WashWatch? Wash { get; set; }
@@ -300,21 +304,19 @@ public sealed unsafe class CumStage : IBoneWriter, ICumWorld, ICumCanvas
 
     public bool Washing(nint actor) => Wash?.Washing(actor) == true;
 
-    // Each watched body's (seen-by-others), beside the partner's.
+    // Each member's and each watched body's, as sent.
     private readonly PerBody<CumStyle> watchedStyle;
     private readonly PerBody<TipSet> watchedTip;
 
     public CumStyle StyleOf(nint shooter) => whoseOf(shooter) switch
     {
-        BodyWhose.Partner => partnerStyle,
-        BodyWhose.Watched => watchedStyle[shooter],
+        BodyWhose.Partner or BodyWhose.Watched => watchedStyle[shooter],
         _ => config.CumStyle(),
     };
 
     private TipSet? TipOf(nint shooter) => whoseOf(shooter) switch
     {
-        BodyWhose.Partner => partnerTip,
-        BodyWhose.Watched => watchedTip[shooter],
+        BodyWhose.Partner or BodyWhose.Watched => watchedTip[shooter],
         BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => null,
         _ => config.CumTip(),
     };

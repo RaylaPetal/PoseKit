@@ -163,7 +163,8 @@ public sealed unsafe partial class Slaps
                 var a = part.Split(',');
                 if (a.Length < 7) continue;
                 var on = a[0] == "0" ? who : with;
-                if (on == 0 || !sync.IsWatched(on) || !DpsState.Alive(on) || (on != who && watchedOff[on])) continue;
+                if (on == 0 || !sync.IsSeen(on) || !DpsState.Alive(on) || (on != who && watchedOff[on])) continue;
+                if (on != who && on == (Plugin.ObjectTable.LocalPlayer?.Address ?? 0) && !config.SlapMe) continue;
                 if (!int.TryParse(a[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var hand) || hand is < 0 or > 1) continue;
                 if (!int.TryParse(a[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var zone) || zone < -1 || zone >= SlapZones.All.Length) continue;
                 if (!BodySync.TryNumber(a[4], out var x) || !BodySync.TryNumber(a[5], out var y) || !BodySync.TryNumber(a[6], out var z)) continue;
@@ -203,7 +204,7 @@ public sealed unsafe partial class Slaps
             for (var i = 0; i < grabs.Length; i++)
             {
                 if (grabs[i] is not { } g) continue;
-                if (!DpsState.Alive(g.On) || !DpsState.Alive(g.By) || (g.Remote && !g.Lasting && now - g.SeenAt > RemoteGone) || (g.Lasting && !sync.IsWatched(g.By)))
+                if (!DpsState.Alive(g.On) || !DpsState.Alive(g.By) || (g.Remote && !g.Lasting && now - g.SeenAt > RemoteGone) || (g.Lasting && !sync.IsSeen(g.By)))
                 {
                     grabs[i] = null;
                     continue;
@@ -340,7 +341,8 @@ public sealed unsafe partial class Slaps
     }
 
     /// Slap turned off, or the player gone: everything this player holds is let go.
-    private void LetGoAll()
+    /// Both hands let go of what they hold, and the one held is told.
+    public void LetGoAll()
     {
         press = null;
         LetGo(0, true);
@@ -401,7 +403,9 @@ public sealed unsafe partial class Slaps
                 pickedAt = now;
                 skinUnder = null;
                 var best = float.MaxValue;
-                Span<nint> who = [me, partner];
+                var who = new List<nint> { me, partner };
+                foreach (var member in sync.MemberActors)
+                    if (!who.Contains(member) && !watchedOff[member]) who.Add(member);
                 foreach (var actor in who)
                 {
                     if (actor == 0 || !DpsState.Alive(actor) || BodyRegistry.DrawnLalafell(actor)) continue;
@@ -439,6 +443,9 @@ public sealed unsafe partial class Slaps
             LetGo(button, true);
             return;
         }
+        // Touching another member picks them: a slap or a hold is always with the picked one.
+        var touched = over >= 0 ? rings[over].Actor : skinUnder!.Value.Actor;
+        if (touched != me && touched != partner && sync.IsMember(touched)) Pick?.Invoke(touched);
         if (over >= 0)
         {
             var ring = rings[over];

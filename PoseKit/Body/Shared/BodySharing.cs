@@ -195,8 +195,8 @@ public sealed class BodySharing : IDisposable
         var ticks = Environment.TickCount64;
         foreach (var obj in Plugin.ObjectTable)
         {
-            // Never the player, never their own partner (that is the pairing's), never a GPose copy.
-            if (obj is not IPlayerCharacter pc || obj.ObjectIndex >= 200 || pc.Address == me.Address || pc.Address == partner) continue;
+            // Never the player, never a member of their pairing or group (that is the pairing's), never a GPose copy.
+            if (obj is not IPlayerCharacter pc || obj.ObjectIndex >= 200 || pc.Address == me.Address || pc.Address == partner || sync.IsMember(pc.Address)) continue;
             if (SharedWire.ParseSeen(tags.Read(pc.ObjectIndex, SharedWire.SeenKey)) is not { } tag) continue;
             var who = PartnerIdentity.FromCharacter(pc);
             if (who.Name.Length == 0 || who.World.Length == 0) continue;

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.ImGuiNotification.EventArgs;
@@ -42,7 +43,9 @@ public sealed class PairingInviteNotifier : IDisposable
         toast = notifications.AddNotification(new Notification
         {
             Title = "PoseKit pairing invite",
-            Content = $"{pending.Sender} wants to pair with you.",
+            Content = state.PendingGroup is { } group
+                ? $"{pending.Sender} invites you into a group with {PairingListener.Names(group.Members.Where(member => !member.Equals(pending.Sender)).ToList())}."
+                : $"{pending.Sender} wants to pair with you.",
             Type = NotificationType.Info,
             InitialDuration = TimeSpan.FromSeconds(60),
         });

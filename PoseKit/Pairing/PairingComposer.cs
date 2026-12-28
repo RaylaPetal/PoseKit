@@ -35,6 +35,44 @@ public static class PairingComposer
     private const string ShareTestKeyword = "posekitsharetest";
 #endif
 
+    /// Group lines (group-pairing). Builds before groups ignore them all.
+    public const string CapsKeyword = "posekitcaps";
+    public const string GroupInviteKeyword = "posekitginvite";
+    public const string GroupJoinKeyword = "posekitgjoin";
+    public const string GroupRosterKeyword = "posekitgroster";
+    public const string SoloKeyword = "posekitsolo";
+    public const string RoleCancelKeyword = "posekitrolecancel";
+    public const string RoleGoKeyword = "posekitrolego";
+
+    /// "My build knows groups": sent once as a pairing of two starts, and again to ask a member for the roster.
+    public static string ComposeCaps() => $"{CapsKeyword} g1";
+
+    /// Invites a player into the group, naming its current members (the inviter among them).
+    public static string ComposeGroupInvite(string groupId, string inviteId, IEnumerable<PartnerIdentity> members) =>
+        $"{GroupInviteKeyword} {groupId} {inviteId} {GroupRoster.Format(members)}";
+
+    /// The invited player's accept, to every member the invite named.
+    public static string ComposeGroupJoin(string groupId, string inviteId) => $"{GroupJoinKeyword} {groupId} {inviteId}";
+
+    /// The whole group as the sender knows it.
+    public static string ComposeGroupRoster(string groupId, IEnumerable<PartnerIdentity> roster) =>
+        $"{GroupRosterKeyword} {groupId} {GroupRoster.Format(roster)}";
+
+    /// In a group only: this side plays solo, so nobody waits for its pick.
+    public static string ComposeSolo(bool solo) => $"{SoloKeyword} {(solo ? "on" : "off")}";
+
+    /// One role of a scene for three or four: the scene's id, the receiver's role and who has which
+    /// (<paramref name="map"/>: one digit per member in roster order, '-' for a member with no role).
+    public static string ComposeGroupRoleRelay(string sceneId, int roleIndex, string map, string name, RoleHashes role) =>
+        $"{RoleRelayKeyword} @{sceneId} {roleIndex.ToString(CultureInfo.InvariantCulture)} {map} {role.ModDirectoryHash} {role.GroupNameHash} " +
+        $"{role.OptionNameHash} {role.TriggerHash} {role.OptionKeyHash} {name}";
+
+    /// Ends a scene for three or four for everyone asked.
+    public static string ComposeRoleCancel(string sceneId) => $"{RoleCancelKeyword} {sceneId}";
+
+    /// Everyone accepted a scene for three or four: all play now.
+    public static string ComposeRoleGo(string sceneId) => $"{RoleGoKeyword} {sceneId}";
+
     public static string ComposeInvite(string inviteId) => $"{InviteKeyword} {inviteId}";
 
     public static string ComposeAccept(string inviteId) => $"{AcceptKeyword} {inviteId}";

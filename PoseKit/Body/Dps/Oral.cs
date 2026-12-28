@@ -59,8 +59,6 @@ public sealed unsafe class Oral : IBodyWriter
     private readonly Dictionary<(nint From, nint On), Run> runs = [];
     private readonly HashSet<nint> posedOn = [];
     private static readonly DpsHole AnusSpot = BodySpots.Default(Spot.Anus);
-    private OralSet partnerSet = OralSet.Defaults;
-    private (float Pussy, float Rim) partnerGap;
     private string miss = "";
 
     public Oral(Configuration config, DpsState dps, BodyCrouch crouch, Func<nint, BodyWhose> whoseOf, Func<BodyReactions> reactions, BodySync sync)
@@ -71,9 +69,9 @@ public sealed unsafe class Oral : IBodyWriter
         this.whoseOf = whoseOf;
         this.reactions = reactions;
         // S&G's fields 11-21 of its mouth key; the gaps apart, as they change on their own.
-        watchedSet = sync.AddProfileKey("or", () => Mine() is var mine && mine != OralSet.Defaults ? Write(mine) : null, value => partnerSet = Parse(value), Parse);
+        watchedSet = sync.AddProfileKey("or", () => Mine() is var mine && mine != OralSet.Defaults ? Write(mine) : null, Parse);
         watchedGap = sync.AddProfileKey("lg", () => OralSet.ClampGap(config.OralLickGap) is var p && OralSet.ClampGap(config.OralRimGap) is var r && (p != 0f || r != 0f)
-            ? $"{BodySync.Number(p)},{BodySync.Number(r)}" : null, value => partnerGap = ParseGap(value), ParseGap);
+            ? $"{BodySync.Number(p)},{BodySync.Number(r)}" : null, ParseGap);
     }
 
     private readonly PerBody<OralSet> watchedSet;
@@ -124,16 +122,14 @@ public sealed unsafe class Oral : IBodyWriter
     /// for a partner who sent no profile. Stage 4's lick sounds go by its volume.
     public OralSet SetOf(nint actor) => whoseOf(actor) switch
     {
-        BodyWhose.Partner => partnerSet,
-        BodyWhose.Watched => watchedSet[actor],
+        BodyWhose.Partner or BodyWhose.Watched => watchedSet[actor],
         BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => default,
         _ => Mine(),
     };
 
     private float GapOf(nint actor, bool rim) => whoseOf(actor) switch
     {
-        BodyWhose.Partner => rim ? partnerGap.Rim : partnerGap.Pussy,
-        BodyWhose.Watched => rim ? watchedGap[actor].Rim : watchedGap[actor].Pussy,
+        BodyWhose.Partner or BodyWhose.Watched => rim ? watchedGap[actor].Rim : watchedGap[actor].Pussy,
         BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => 0f,
         _ => OralSet.ClampGap(rim ? config.OralRimGap : config.OralLickGap),
     };

@@ -138,13 +138,13 @@ public sealed unsafe class SoloClimax : IBodyWriter
         var now = Now;
         pace.Clear();
         // Paired just now with one going: they see it from as far in as it is.
-        var known = sync.PartnerSent;
+        var known = sync.HasProfile(partner());
         if (known && !partnerKnown && TimeOf(me) is >= 0 and var sofar) sync.SendEvent("ss", BodySync.Number((float)Math.Floor(sofar)));
         partnerKnown = known;
         foreach (var (actor, run) in runs)
         {
             var t = now - run.At;
-            if (t > SoloMath.Length || !DpsState.Alive(actor) || (actor != me && actor != partner() && !sync.IsWatched(actor)))
+            if (t > SoloMath.Length || !DpsState.Alive(actor) || (actor != me && actor != partner() && !sync.IsSeen(actor)))
             {
                 runs.TryRemove(actor, out _);
                 continue;

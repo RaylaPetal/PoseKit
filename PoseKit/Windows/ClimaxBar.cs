@@ -153,14 +153,28 @@ public sealed class ClimaxBar(Plugin plugin)
             petals.Add(("Slap", FontAwesomeIcon.HandPaper, "", plugin.Slaps.On ? "Stop slapping" : "Slap", plugin.Slaps.On ? "The rings go away." : "Rings show on your partner and you: click one to slap it. Shift slaps both sides.", true, plugin.Slaps.Toggle));
         if (config.UndressOn)
         {
-            petals.Add(("Undress", FontAwesomeIcon.Tshirt, "", "Undress", "Takes off what's worn where your hand was placed last (with Slap on, hold on a spot and let go with Ctrl held). Your partner is asked first.", true, plugin.Undress.TakeOffUnderHand));
-            petals.Add(("Redress", FontAwesomeIcon.UndoAlt, "", "Get dressed", "Puts back what was taken off you.", true, () => plugin.Undress.DressAgain(false)));
+            petals.Add(("Undress", FontAwesomeIcon.Tshirt, "", "Undress", "Shows a point on each piece you and your partner wear: click one to take it off. Your partner is asked first.", true, () => plugin.Undress.BeginPick(false)));
+            petals.Add(("Redress", FontAwesomeIcon.UndoAlt, "", "Get dressed", "Shows a point on each piece that came off: click one to put it back, or Everything.", true, () => plugin.Undress.BeginPick(true)));
         }
         if (config.RemoteToysOn) petals.Add(("Remote", FontAwesomeIcon.Mobile, "", "Toy remote", "Buzz your partner's worn toys, or your own. They're asked first.", true, plugin.ToggleRemote));
         if (!plugin.Bodies.Synced) petals.Add(("OtherComes", FontAwesomeIcon.UserFriends, "", "Make them come", $"{plugin.Bodies.NameOf(plugin.Bodies.With)} comes, on your screen.", true, plugin.Climax.OtherComes));
         if (config.ToyboxOn) petals.Add(("Toybox", FontAwesomeIcon.BoxOpen, "", "Toybox", "A toy in each hand, taken in and out of a spot: yours or your partner's.", true, plugin.ToggleToybox));
         petals.Add(("Clean", FontAwesomeIcon.Broom, "", "Clean up", climax.Dirty ? "Wipe the cum off yourself." : "Nothing on you to clean.", climax.Dirty, climax.CleanUp));
         if (climax.AnyCum) petals.Add(("CleanAll", FontAwesomeIcon.TrashAlt, "", "Clean everything", "Everyone and the floor, on your screen.", true, climax.CleanAll));
+        if (plugin.PairingState.IsGroup)
+        {
+            // The member switch: everything on the ring that is with someone is with the picked member.
+            var pairing = plugin.PairingState;
+            petals.Add(("With", FontAwesomeIcon.Users, "", $"With {pairing.Peer?.Name ?? "nobody"}", "Who the hug, kiss, slaps, toys and the DPS row are with. Click for the next member.", true, () =>
+            {
+                var members = pairing.Members;
+                var at = -1;
+                for (var i = 0; i < members.Count; i++)
+                    if (members[i].Equals(pairing.Peer)) at = i;
+                plugin.Bodies.With = 0;
+                if (members.Count > 0) pairing.Focus(members[(at + 1) % members.Count]);
+            }));
+        }
         if (config.DpsOn) petals.Add(("Dps", FontAwesomeIcon.None, "DPS", "DPS", "The DPS window: what's running, and starting or switching one by hand.", true, plugin.ToggleDps));
         petals.Add(("Settings", FontAwesomeIcon.Cog, "", "Settings", "Open the settings.", true, plugin.ToggleConfigUi));
 

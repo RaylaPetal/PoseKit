@@ -52,7 +52,6 @@ public sealed unsafe class TitsStroke : IBodyWriter
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly List<(double At, Action Fire)> comeDue = [];
     private bool comeFiring;
-    private TitsSet partnerSet = TitsSet.Usual;
 
     // The cleavage and each breast's outside, from the skin.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(nint Actor, int Side), Vector3> sides = new();
@@ -78,7 +77,7 @@ public sealed unsafe class TitsStroke : IBodyWriter
         this.whoseOf = whoseOf;
         watchedSet = sync.AddProfileKey("tj",
             () => Mine() is var m && m != TitsSet.Usual ? string.Join(',', BodySync.Number(m.Move), BodySync.Number(m.Bob), BodySync.Number(m.Depth), m.Mirror ? "1" : "0") : null,
-            value => partnerSet = Parse(value), Parse);
+            Parse);
     }
 
     private readonly PerBody<TitsSet> watchedSet;
@@ -95,8 +94,7 @@ public sealed unsafe class TitsStroke : IBodyWriter
 
     public TitsSet SetOf(nint actor) => whoseOf(actor) switch
     {
-        BodyWhose.Partner => partnerSet,
-        BodyWhose.Watched => watchedSet[actor],
+        BodyWhose.Partner or BodyWhose.Watched => watchedSet[actor],
         BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => TitsSet.Usual,
         _ => Mine(),
     };

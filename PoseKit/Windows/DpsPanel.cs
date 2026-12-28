@@ -132,7 +132,12 @@ public static class DpsPanel
         nint me = Plugin.ObjectTable.LocalPlayer?.Address ?? 0, partner = plugin.Dps.PartnerActor;
         var label = ImGui.CalcTextSize("Where").X + ImGui.GetStyle().ItemSpacing.X * 2;
         var first = true;
-        foreach (var owner in new[] { me, partner })
+        // This player's, and everyone's they are in a DPS with.
+        var owners = new System.Collections.Generic.List<nint> { me, partner };
+        foreach (var running in plugin.Dps.All)
+            if (!owners.Contains(running.Partner)) owners.Add(running.Partner);
+        var several = owners.Count > 2;
+        foreach (var owner in owners)
         {
             if (owner == 0 || (owner == partner && owner == me)) continue;
             for (var kind = 0; kind < 4; kind++)
@@ -153,7 +158,7 @@ public static class DpsPanel
                 ImGui.SetNextItemWidth(180 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
                 using (ImRaii.Disabled(!rates.Slides(owner)))
                 {
-                    if (ImGui.SliderFloat($"{(owner == me ? "Your" : "Their")} {RateNames[kind].ToLowerInvariant()}##PoseKitRate{(owner == me ? 0 : 1)}{kind}", ref value, min, max, "%.0f a minute"))
+                    if (ImGui.SliderFloat($"{(owner == me ? "Your" : several ? $"{plugin.Bodies.NameOf(owner)}'s" : "Their")} {RateNames[kind].ToLowerInvariant()}##PoseKitRate{owner:X}{kind}", ref value, min, max, "%.0f a minute"))
                         rates.Change(owner, kind, value);
                     if (ImGui.IsItemDeactivatedAfterEdit()) rates.Commit(owner, kind);
                     if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) rates.Reset(owner, kind);
@@ -166,7 +171,7 @@ public static class DpsPanel
         }
     }
 
-    /// Who the row's DPS is with, once there's a choice: the partner, a companion, an actor in GPose.
+    /// Who the row's DPS is with, once there's a choice: a member of the group, a companion, an actor in GPose.
     private static void DrawWith(Plugin plugin, nint with)
     {
         var others = plugin.Bodies.Others();
@@ -175,13 +180,21 @@ public static class DpsPanel
         ImGui.TextColored(PoseKitUi.Muted, "With");
         ImGui.SameLine();
         ImGui.SetNextItemWidth(200 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
-        var partner = plugin.PairingState.Active ? plugin.PairingState.Peer?.Name ?? "your partner" : "";
+        var pairing = plugin.PairingState;
+        var partner = pairing.Active ? pairing.Peer?.Name ?? "your partner" : "";
         var label = with != 0 ? plugin.Bodies.NameOf(with) : partner.Length > 0 ? partner : "nobody picked";
         using (var combo = ImRaii.Combo("##PoseKitDpsWith", label))
         {
             if (combo)
             {
-                if (partner.Length > 0 && ImGui.Selectable($"{partner} (your partner)", with == 0)) plugin.Bodies.With = 0;
+                if (pairing.Active)
+                    foreach (var member in pairing.Members)
+                    {
+                        var isPicked = with == 0 && member.Equals(pairing.Peer);
+                        if (!ImGui.Selectable(pairing.IsGroup ? $"{member.Name}##PoseKitWith{member.TellAddress}" : $"{member.Name} (your partner)", isPicked)) continue;
+                        plugin.Bodies.With = 0;
+                        pairing.Focus(member);
+                    }
                 foreach (var (actor, name, kind) in others)
                     if (kind != Body.BodyKind.Partner && ImGui.Selectable($"{name}##{actor:X}", with == actor)) plugin.Bodies.With = actor;
             }
@@ -236,7 +249,7 @@ public static class DpsPanel
         if (ImGui.RadioButton("Mine##PoseKitDpsMine", mine) && !mine) SetMine(true);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Yours is the one being used: your penis in them, or you being licked or fingered.");
         ImGui.SameLine();
-        if (ImGui.RadioButton($"{(with != 0 ? "Theirs" : "My partner's")}##PoseKitDpsTheirs", !mine) && mine) SetMine(false);
+        if (ImGui.RadioButton($"{(with != 0 ? "Theirs" : plugin.PairingState is { IsGroup: true, Peer: { } picked } ? $"{picked.Name}'s" : "My partner's")}##PoseKitDpsTheirs", !mine) && mine) SetMine(false);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Theirs is the one being used: their penis in you, or them being licked or fingered.");
 
         ImGui.AlignTextToFramePadding();
@@ -280,6 +293,8 @@ public static class DpsPanel
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(PoseKitUi.Muted, now.On ? $"Running with {now.Partner}" : $"Starting with {now.Partner}...");
         }
+        // A part of theirs busy with someone else, or one of yours that moved over: said here for a few seconds.
+        if (plugin.Dps.Refused is { Length: > 0 } refused) ImGui.TextColored(PoseKitUi.Bad, refused);
 
         DrawSpeed(plugin);
         DrawRates(plugin);

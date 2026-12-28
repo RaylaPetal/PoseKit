@@ -25,9 +25,6 @@ public sealed class SoundSettings
 {
     private readonly Configuration config;
     private readonly Func<nint, BodyWhose> whoseOf;
-    private ImpactSet partnerImpact = ImpactSet.Defaults;
-    private VoiceSet partnerVoice;
-    private MouthSet partnerMouth = MouthSet.Defaults;
 
     /// Whether this player's voice is a man's, kept while they aren't drawn (zoning), so the partner isn't sent it twice.
     private bool myMaleVoice;
@@ -47,16 +44,16 @@ public sealed class SoundSettings
         this.whoseOf = whoseOf;
         watchedImpact = sync.AddProfileKey("pl", () => MyImpact() is var mine && mine != ImpactSet.Defaults
             ? $"{Flag(mine.On)},{mine.Sound},{BodySync.Number(mine.Boost)},{Flag(mine.Echo)}" : null,
-            text => partnerImpact = Impact(text), Impact);
+            Impact);
         watchedVoice = sync.AddProfileKey("mn", () => config.MoanOn && known && MyVoice(myMaleVoice) is var mine
             ? $"{mine.Voice},{BodySync.Number(mine.Volume)},{BodySync.Number(mine.Rate)}" : null,
-            text => partnerVoice = Voice(text), Voice);
+            Voice);
         watchedMouth = sync.AddProfileKey("bj", () => MyMouth() is var mine && mine != MouthSet.Defaults
             ? $"{Flag(mine.Sucks)},{BodySync.Number(mine.SuckVolume)},{Flag(mine.Gags)},{BodySync.Number(mine.GagVolume)}" : null,
-            text => partnerMouth = Mouth(text), Mouth);
+            Mouth);
     }
 
-    // Each watched body's (seen-by-others), beside the partner's.
+    // Each member's and each watched body's, as sent.
     private readonly PerBody<ImpactSet> watchedImpact;
     private readonly PerBody<VoiceSet> watchedVoice;
     private readonly PerBody<MouthSet> watchedMouth;
@@ -96,24 +93,21 @@ public sealed class SoundSettings
 
     public ImpactSet ImpactOf(nint actor) => whoseOf(actor) switch
     {
-        BodyWhose.Partner => partnerImpact,
-        BodyWhose.Watched => watchedImpact[actor],
+        BodyWhose.Partner or BodyWhose.Watched => watchedImpact[actor],
         _ => MyImpact(),
     };
 
     /// A partner who sent no profile is silent, as in S&amp;G.
     public VoiceSet VoiceOf(nint actor) => whoseOf(actor) switch
     {
-        BodyWhose.Partner => partnerVoice,
-        BodyWhose.Watched => watchedVoice[actor],
+        BodyWhose.Partner or BodyWhose.Watched => watchedVoice[actor],
         BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => default,
         _ => MyVoice(MaleVoice(actor)),
     };
 
     public MouthSet MouthOf(nint actor) => whoseOf(actor) switch
     {
-        BodyWhose.Partner => partnerMouth,
-        BodyWhose.Watched => watchedMouth[actor],
+        BodyWhose.Partner or BodyWhose.Watched => watchedMouth[actor],
         BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => default,
         _ => MyMouth(),
     };

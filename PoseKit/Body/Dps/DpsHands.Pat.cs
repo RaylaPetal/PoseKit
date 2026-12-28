@@ -30,7 +30,6 @@ public sealed unsafe partial class DpsHands
 
     private sealed record PatKick(double At, double Period, float Hard);
     private readonly Dictionary<nint, PatKick> patKicks = [];
-    private readonly TapSet[] partnerTap = [TapSet.Defaults, TapSet.Defaults];
 
     /// A tap landed (whoever's hand, on every screen): whose penis, whose hand, how hard (0.1..1) and where (world). From
     /// the bone stage.
@@ -59,8 +58,7 @@ public sealed unsafe partial class DpsHands
     /// Whose tapping settings move a hand: its owner's (as <see cref="SetOf"/>).
     public TapSet TapOf(nint owner, int side) => whoseOf(owner) switch
     {
-        BodyWhose.Partner => partnerTap[side],
-        BodyWhose.Watched => watchedTap[side][owner],
+        BodyWhose.Partner or BodyWhose.Watched => watchedTap[side][owner],
         BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => TapSet.Defaults,
         _ => OwnTap(side),
     };

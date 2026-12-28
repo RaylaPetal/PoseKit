@@ -4,8 +4,8 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 namespace PoseKit.Pairing;
 
 /// <summary>
-/// Plays a chat sound when something from the partner needs this player's attention: an invite, the
-/// partner accepting this side's invite, their pick, an offer waiting for an answer, or their unpair.
+/// Plays a chat sound when something from a member needs this player's attention: an invite, someone joining (this
+/// side's invite accepted, or another member's), a pick, an offer waiting for an answer, or someone leaving.
 /// Chat lines alone scroll away, and a partner who already picked ends up waiting. Nothing this side
 /// did makes a sound.
 /// </summary>
@@ -24,8 +24,7 @@ public sealed class PairingAlerts : IDisposable
 
     // The state as of the last Changed, to tell what just happened.
     private string? lastInviteId;
-    private bool wasActive;
-    private PartnerIdentity? lastOutgoingTarget;
+
     private CoupleRelayRequest? lastRelay;
 
     public PairingAlerts(Configuration configuration, PairingState state, PairingListener listener, CoupleRelayInbox inbox)
@@ -36,6 +35,7 @@ public sealed class PairingAlerts : IDisposable
         this.inbox = inbox;
 
         state.Changed += OnPairingChanged;
+        state.MemberJoined += OnMemberJoined;
         listener.QueueSignalReceived += OnPartnerPicked;
         listener.PartnerUnpaired += OnPartnerUnpaired;
         inbox.Changed += OnRelayChanged;
@@ -44,6 +44,7 @@ public sealed class PairingAlerts : IDisposable
     public void Dispose()
     {
         state.Changed -= OnPairingChanged;
+        state.MemberJoined -= OnMemberJoined;
         listener.QueueSignalReceived -= OnPartnerPicked;
         listener.PartnerUnpaired -= OnPartnerUnpaired;
         inbox.Changed -= OnRelayChanged;
@@ -54,14 +55,14 @@ public sealed class PairingAlerts : IDisposable
         var inviteId = state.PendingInvite?.InviteId;
         if (inviteId != null && inviteId != lastInviteId)
             Alert();
-        // This side accepting clears its pending invite first, so only an accepted outgoing invite activates
-        // with one on record.
-        else if (state.Active && !wasActive && lastOutgoingTarget is { } invited && state.Peer is { } peer && invited.Equals(peer))
-            Alert();
-
         lastInviteId = inviteId;
-        wasActive = state.Active;
-        lastOutgoingTarget = state.OutgoingInvite?.Target;
+    }
+
+    /// Someone accepted an invite (this side's, or another member's into the group). Not this side accepting one: its
+    /// pending invite was still on record at the last change.
+    private void OnMemberJoined(PartnerIdentity member)
+    {
+        if (lastInviteId == null) Alert();
     }
 
     private void OnPartnerPicked(PartnerIdentity sender, string name) => Alert();

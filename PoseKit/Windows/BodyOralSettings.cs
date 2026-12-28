@@ -23,6 +23,13 @@ public static class BodyOralSettings
             changed = true;
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Oral started from the DPS row while standing: one hand holds the shaft and the other rests on a thigh. Licking, both rest on the thighs.");
+        var receiver = c.ReceiverHands;
+        if (ImGui.Checkbox("The one it's done to joins in too##PoseKitReceiverHands", ref receiver))
+        {
+            c.ReceiverHands = receiver;
+            changed = true;
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("With no animation playing: a hand on the back of the head of whoever sucks or licks, a hand on the shoulder of whoever strokes,\nhands on the waist with a shaft inside. Only within the arm's reach, and never a hand that is busy.");
         if (ImGui.TreeNode("Head bobbing##PoseKitOralBob"))
         {
             var bob = c.OralBob;

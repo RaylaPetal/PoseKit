@@ -16,6 +16,10 @@ public static class PairingTargets
     public static PartnerIdentity? TryGetTargetedIdentity(IPlayerCharacter? localPlayer) =>
         TryGetTargetedPlayer(localPlayer) is { } target ? PartnerIdentity.FromCharacter(target) : null;
 
-    /// Whether a new invite may be sent: not paired and no invite already waiting for an answer.
-    public static bool CanInvite(PairingState state) => !state.Active && state.OutgoingInvite == null;
+    /// Whether a new invite may be sent: no invite already waiting for an answer. While paired it is an invite into the
+    /// pairing; a full group or a member on an old build is said in chat when it's tried.
+    public static bool CanInvite(PairingState state) => state.OutgoingInvite == null;
+
+    /// Whether this player can be invited now: not a member already.
+    public static bool CanInvite(PairingState state, PartnerIdentity target) => CanInvite(state) && !state.IsMember(target);
 }

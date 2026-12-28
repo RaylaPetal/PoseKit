@@ -54,8 +54,6 @@ public sealed unsafe partial class Fluids : IStageGuest
     private readonly Random random = new();
     private readonly ConcurrentQueue<Action<double>> asked = new();
     private readonly ConcurrentDictionary<nint, Person> people = new();
-    private FluidSet partnerSet = FluidSet.Defaults;
-    private FluidSpots partnerSpots = FluidSpots.None;
     private volatile nint[] pair = [];
     private nint self, partner;
     private uint territory;
@@ -75,8 +73,8 @@ public sealed unsafe partial class Fluids : IStageGuest
         this.sync = sync;
         this.fromHeart = fromHeart;
         stage.Guest = this;
-        watchedSet = sync.AddProfileKey("fl", () => config.Fluids().Write(), value => partnerSet = FluidSet.Parse(value), FluidSet.Parse);
-        watchedSpots = sync.AddProfileKey("fs", () => config.FluidSpots().Write(), value => partnerSpots = FluidSpots.Parse(value), FluidSpots.Parse);
+        watchedSet = sync.AddProfileKey("fl", () => config.Fluids().Write(), FluidSet.Parse);
+        watchedSpots = sync.AddProfileKey("fs", () => config.FluidSpots().Write(), FluidSpots.Parse);
         sync.OnEvent("fd", PartnerPushedOut);
         sync.OnEvent("mk", _ => PartnerShotMilk());
         sync.OnEvent("pe", PartnerPees);
@@ -90,14 +88,14 @@ public sealed unsafe partial class Fluids : IStageGuest
 
     // ---------------------------------------------------------------- whose settings
 
-    // Each watched body's (seen-by-others), beside the partner's.
+    // Each member's and each watched body's, as sent.
+    private bool Sent(nint actor) => sync.IsMember(actor) ? sync.HasProfile(actor) : sync.IsWatched(actor) && sync.HasWatchedProfile(actor);
+
     private readonly PerBody<FluidSet> watchedSet;
     private readonly PerBody<FluidSpots> watchedSpots;
 
-    private FluidSet SetOf(nint actor) => actor == self ? config.Fluids() : actor == partner && sync.PartnerSent ? partnerSet
-        : sync.IsWatched(actor) && sync.HasWatchedProfile(actor) ? watchedSet[actor] : FluidSet.Defaults;
-    private FluidSpots SpotsOf(nint actor) => actor == self ? config.FluidSpots() : actor == partner && sync.PartnerSent ? partnerSpots
-        : sync.IsWatched(actor) && sync.HasWatchedProfile(actor) ? watchedSpots[actor] : FluidSpots.None;
+    private FluidSet SetOf(nint actor) => actor == self ? config.Fluids() : Sent(actor) ? watchedSet[actor] : FluidSet.Defaults;
+    private FluidSpots SpotsOf(nint actor) => actor == self ? config.FluidSpots() : Sent(actor) ? watchedSpots[actor] : FluidSpots.None;
 
     /// A pussy to squirt from: no penis shown, not a Lalafell (S&amp;G's FingeredInWords).
     public bool HasPussy(nint actor) => actor != 0 && !BodyRegistry.DrawnLalafell(actor) && !registry.HasPenis(actor);
@@ -354,9 +352,9 @@ public sealed unsafe partial class Fluids : IStageGuest
         var list = new List<nint>(2);
         if (me != 0 && !BodyRegistry.DrawnLalafell(me)) list.Add(me);
         if (other != 0 && other != me && !BodyRegistry.DrawnLalafell(other)) list.Add(other);
-        // Watched bodies are followed too (seen-by-others); what there is one of at a time (a drip set, a string, a
+        // Every member and watched body is followed too; what there is one of at a time (a drip set, a string, a
         // rope, a flood) is shared by everyone on this screen.
-        foreach (var w in sync.WatchedBodies)
+        foreach (var w in sync.SeenBodies)
             if (w != me && w != other && DpsState.Alive(w) && !BodyRegistry.DrawnLalafell(w)) list.Add(w);
         (self, partner) = (me, other != me ? other : 0);
         pair = list.ToArray();

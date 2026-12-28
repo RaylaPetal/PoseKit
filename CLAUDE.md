@@ -102,6 +102,30 @@ partner) that recomputes the offset on replay. Couple presets carry the partner'
   character carrying the tag), never the text. After an invite, only the peer or the invited character is listened to.
   `StartsWith` order matters for keywords that prefix others. Mod/group/option names travel as hashes
   (`ModDirectoryHash`); offsets are written with 3 decimals to keep lines short.
+- Groups (group-pairing; the plan and what was built differently are in `openspec/changes/group-pairing/design.md`): a
+  pairing holds up to three others (`PairingState.Members`, `GroupId`), a full mesh with no host. `Peer` is the member
+  in focus, "the picked one" (`Focus`, `/posekit with`, the ring's With petal; `FocusChanging` fires before it moves and
+  when the picked one leaves), so everything written for one partner acts with them. `GroupRoster` (pure) holds the
+  roster rules: `posekitginvite`, `posekitgjoin`, `posekitgroster` go to each member by itself, a roster is taken only
+  from a member or the inviter, adds only and never removes (leaving is `posekitunpair`). `posekitcaps g1` says a build
+  knows groups; one that doesn't is never put in a group of three. `PairingTransport.SendGroup` is one outbox event
+  addressed to the group id's hash plus a tell to each member the outbox can't reach; the tell queue is capped at 16
+  and a `repeatKey` keeps only the latest of a repeating line. A pairing of two sends exactly the old lines.
+  `CoupleQueueService` holds a pick per member and plays when every non-solo member has one (60 s); the joint play's
+  anchor is the roster's first member; `SceneRoles` takes three or four roles (`posekitrole @<sceneId> …`,
+  `posekitrolego`, `posekitrolecancel`). Couple presets and mod sharing stay with the picked member.
+- Kept pairings (`PairingKeeper`, setting `KeepPairings`, on by default): a pairing lasts until someone unpairs. It is
+  saved per character (`Configuration.SavedPairings`) and comes back at login with every member *away*
+  (`PairingState.IsAway`/`Here`): nothing is sent to someone away (`PairingTransport` skips them), the queue and the
+  joint anchor don't count them. Only `PairingListener.Presence` reaches them: a `posekitcaps` hello once they stand
+  near (four at most, since someone without PoseKit sees each as a tell), and any line heard from them brings them back
+  (`MemberBack`: the profile, the state and the standing switches go out again). A member not near and silent 30 min
+  goes away instead of being dropped; one unheard for 30 days is forgotten. A hello from someone who isn't a member is
+  answered with one unpair (`AnswerStale`), which is how an Unpair reaches a member who was away. With the setting off,
+  the old two-hour timeout applies. A logout clears the pairing from memory without forgetting it.
+- Block (`PairingKeeper.Block`, `Configuration.BlockedPlayers`, `/posekit block|unblock`, the context menu, Settings >
+  Pairing): every line of a blocked character is dropped at the top of `Handle`, invites included; blocking a member
+  leaves the pairing first. `PickByTarget`: in a group, targeting a member picks them (`Plugin.PickTargetedMember`).
 - No retries or acks on either path. Over tells, only the capture reply, the body profile (on pairing and on change), a DPS end that happened by itself, the override
   state on a new pairing, a mod share's connection line and its "not accepting" answer are sent without a click.
 - 3.1.x used a Cloudflare relay (`posekit-relay`); it was deleted with 3.2.0.0 and its code removed. Don't bring back
@@ -217,6 +241,14 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   titjob (build-up before coming via `ClimaxService.ComeLater`, skin-read cleavage, crouch to the shaft; profile key `tj`).
   Both hands go on one shaft (`HandMath.StrokeGripAt` two), and `DpsState.SelfHands` (event `sh <side> <0|1|2>`, the DPS
   row's Self) is a hand on oneself, kept out of `Links`, which are always between two characters.
+- The one it is done to (`DpsHands.Receive.cs`, PoseKit's own, setting `ReceiverHands`): with no animation, the giver of
+  a link rests hands on the other: one hand on the back of the head for a mouth (not a rim; one, at the user's request), a shoulder for a hand, both shoulders
+  for the breasts, the waist with a shaft inside (and the other's hands on the shoulders, face to face). Kinds 3 and 4
+  through `HelpAll`'s `Take`, called after every other rule and before the hug; a spot is given up past the arm's reach.
+- A resting hand's fingers' way is kept (`Hold.RestWayKept`, `RestWay`): a reach straight at the skin has no way of its
+  own along it, and the little there was turned the hand over as a body nodded or a wipe circled. It now starts from a
+  hand laid flat (fingers up), turns only as far as the reach is sure, and the area's own way is given up and taken back
+  at different angles (`ShapedOff`).
 - DPS poses at S&G 0.1.1775 (dps-poses-parity; the plan is `openspec/changes/dps-poses-parity/design.md`):
   - Tapping (`DpsHands.Pat.cs`, pure `PatMath`/`TapSet`, S&G's PenisPat.cs): a hand on a soft penis taps it instead of
     stroking (per hand: only a soft one, never, always; profile keys `tl tr`). Its `Knock` writer goes right after
@@ -300,7 +332,11 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   release keeps the hand (`LastHeld`, which Undress reads). Hands are kind-4 helpers through `DpsHands.SlapHelp`.
   Events `gr <who> <hand> <zone|-1> <both> <x y z>` (4 a second while it moves) and `gx <hand>`. Not built: ears, tail
   and hair pulls (S&G's LooseChains), the tail drag and fit, the elbow wheel, walking over, the hand preview.
-- Undress (`Undress/Undress.cs`, undress; S&G's Undress.cs): `/posekit undress` or a key takes off the piece under the
+- Undress (`Undress/Undress.cs`, undress; S&G's Undress.cs): `/posekit undress`, the ring or a key shows a point on each
+  piece of the player and of every member near (`BeginPick`, `DrawPick`: small ImGui buttons at the bones), and a click
+  takes that piece off; `/posekit redress` the same to put one back (`removed` keeps each slot's item and dyes from
+  Glamourer's `GetState`; `ud <100+slot>` asks a member), with Everything for the lot (`/posekit redress all`). The
+  user asked for this: the hand-first way gave no hint of what to do. That old way is `/posekit undress hand`: the piece under the
   hand placed last (S&G's slot rule: gloves near a wrist, headwear above the neck, shoes below the shin, legwear below
   the pelvis, else the top) through Glamourer's IPC (`SetItem.V3` with item 0, the state kept first for
   `ApplyState`), only ever on the local character: the partner is asked (`ud <slot|99>`, answer `ua 0|1`, a refusal
@@ -375,6 +411,21 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   SFX Pack, CC BY 4.0: credit in `sounds/CREDITS.txt` and the notices must stay; decoded with NVorbis); moans have none and
   stay made in code. "Recorded sounds" off makes everything in code.
   `DpsHands` notes each hand with `DpsState.NoteHand`, fingering included; a hand that doesn't is silent.
+- Bodies in a group: `BodySync` keeps a profile per member, and a stage's `AddProfileKey<T>(name, own, parse)` returns
+  the `PerBody<T>` that holds every member's and every watched body's value by character; no stage keeps "the partner's"
+  in a field. `DpsSessions.WhoseOf` says `Partner` for any member. `SendEvent` is with the picked member,
+  `SendEventTo(actor, …)`/`SendEventToMember` with a named one. In a group only moments (verbs with an `OnWatched`
+  handler) and a DPS's `start`/`end` go to everyone, as `posekitbody e @<hash> verb args`; the rest goes to the one
+  member in the plain form, and what lasts travels in `posekitbody s <withHash|-> [d=…] name=value…` (the
+  `AddSharedState` states plus this player's DPS, whole each time, four a second at most). A member's scene with
+  someone else is drawn through the watched handlers, so those still only draw. From a member who isn't picked, only
+  `FromAnyMember` verbs (`start end rq ra rx ud ua rt rw`) run the partner handlers, with `sync.From`/`FromActor`
+  saying who. `DpsSessions` keeps a session per other body with a part table (`PartsOf`, `TakeParts`: the player's own
+  busy part moves over, a member's refuses with a line, their `start` on a busy part is answered `end busy`), lines up
+  only a body in no other session, and shows other members' DPS as `Scene`s marked `Member`. The climax sequence is
+  the picked member's links only (`ClimaxService.PickedLinks`). Hug, kiss, milking, the cleans, Toybox spots, grabs
+  and slaps are with the picked member (a click on another member's ring picks them); a DPS and the toy remote stay
+  with the member they began with.
 - `BodySync`: `posekitbody p <i>/<n> key=value…` (the profile, only non-defaults, in lines of at most 380 characters, applied
   once all are in; sent on pairing and once a change has held still for a second) and
   `posekitbody e verb args…`; unknown keys and verbs are ignored, so stages add theirs with `AddProfileKey`/`OnEvent`.
@@ -433,7 +484,7 @@ wins, constants included). The plan is `openspec/changes/body-rework-spikes/desi
   moments; a reader's first sight is a baseline) and `PoseKitBody` (`B1|rev|profile words`). `BodySharing` (framework
   thread) publishes this player's own (`ShareBody`; silent while `BodySync.Muted`) and, with `WatchOthers`, reads sharers
   within 30 m of the camera, pairs two only when each names the other, and draws up to `WatchBodiesMost`. Both settings
-  are off by default. Everything reaches the stages through `BodySync`, and those three calls are the whole list of what
+  are on by default since 3.5.0.24 (`SharingOnByDefault` switches an older config over once). Everything reaches the stages through `BodySync`, and those three calls are the whole list of what
   a watched player can do here:
   - Profiles: `AddProfileKey(name, own, theirs, parse)` returns a `PerBody<T>` beside the stage's one copy for the
     partner (`AddWatchedKey` for a stage that puts several keys together). `DpsSessions.WhoseOf` answers

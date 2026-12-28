@@ -30,10 +30,23 @@ public sealed class DpsWindow : Window
             return;
         }
         var dps = plugin.Dps;
-        if (dps.Current is { } now)
+        var all = dps.All;
+        if (all.Count == 1 && dps.Current is { } now)
         {
             ImGui.TextWrapped($"{(now.On ? "With" : "Starting with")} {now.Partner}: {dps.Words}.");
             PoseKitUi.TextWrappedDisabled($"Started by {dps.StartedBy}. Pick something else below and press Switch, or End.");
+        }
+        else if (all.Count > 0)
+        {
+            // Several at once, or one with someone who isn't picked: each with its own End.
+            foreach (var running in all)
+            {
+                if (PoseKitUi.DangerButton($"End##PoseKitDpsEnd{running.Partner:X}")) dps.EndWith(running.Partner, "you ended it");
+                ImGui.SameLine();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextWrapped($"{(running.On ? "With" : "Starting with")} {running.Name}: {running.Words}.");
+            }
+            PoseKitUi.TextWrappedDisabled("Pick who below to start another or switch theirs. A hand, a mouth and each other part is in one DPS at a time.");
         }
         else
         {
@@ -41,6 +54,8 @@ public sealed class DpsWindow : Window
             PoseKitUi.TextWrappedDisabled("Playing an animation whose name states the act starts one by itself. For any other, play it first, " +
                                           "then pick below whose and where, and press Start.");
         }
+        // What other members of the group are in with each other: theirs to change and end.
+        foreach (var scene in dps.MemberScenes) ImGui.TextColored(PoseKitUi.Muted, $"{dps.Describe(scene)} (theirs)");
         DpsPanel.DrawRow(plugin);
         ImGui.Spacing();
         ImGui.Separator();

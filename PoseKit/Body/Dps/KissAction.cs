@@ -58,7 +58,7 @@ public sealed unsafe class KissAction : IBodyWriter
                 if (watched.TryGetValue(who, out var going)) going.Ending = true;
                 return;
             }
-            if (args[0] != "1" || with == 0 || !sync.IsWatched(with) || watched.ContainsKey(who) || watched.ContainsKey(with) || watched.Count >= 6) return;
+            if (args[0] != "1" || with == 0 || !sync.IsSeen(with) || watched.ContainsKey(who) || watched.ContainsKey(with) || watched.Count >= 6) return;
             if (!DpsState.Alive(who) || !DpsState.Alive(with) || BodyRegistry.DrawnLalafell(who) || BodyRegistry.DrawnLalafell(with)) return;
             if (MouthBusy(who) || MouthBusy(with) || Vector3.Distance(((GameObject*)who)->Position, ((GameObject*)with)->Position) > Within + 0.5f) return;
             watched[who] = new Run { Kisser = who, Target = with };
@@ -182,7 +182,7 @@ public sealed unsafe class KissAction : IBodyWriter
         }
         foreach (var (who, w) in watched)
         {
-            if (!DpsState.Alive(w.Kisser) || !DpsState.Alive(w.Target) || !sync.IsWatched(w.Kisser) || !sync.IsWatched(w.Target)) watched.TryRemove(who, out _);
+            if (!DpsState.Alive(w.Kisser) || !DpsState.Alive(w.Target) || !sync.IsSeen(w.Kisser) || !sync.IsSeen(w.Target)) watched.TryRemove(who, out _);
             else
             {
                 pipeline.Want(w.Kisser);

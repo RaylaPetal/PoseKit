@@ -175,6 +175,38 @@ public class ConfigWindow : Window, IDisposable
                   "SimpleHeels tag: no tells, no chat. Anyone synced with you can read what's in it. Everyone else gets hidden tells."
                 : "Needs SimpleHeels. Without it, pairing messages go as hidden tells.");
 
+            var keep = configuration.KeepPairings;
+            if (ImGui.Checkbox("Stay paired until one of you unpairs", ref keep))
+            {
+                configuration.KeepPairings = keep;
+                configuration.Save();
+                plugin.PairingKeeper.SettingChanged();
+            }
+            PoseKitUi.TextWrappedDisabled("A pairing is kept when you log out, change zones or go quiet, and picks up again when you're near each other. " +
+                                           "Someone who isn't around is shown as away and isn't waited for. Off: a pairing ends with the session, or after two quiet hours.");
+
+            var byTarget = configuration.PickByTarget;
+            if (ImGui.Checkbox("In a group, targeting a member picks them", ref byTarget))
+            {
+                configuration.PickByTarget = byTarget;
+                configuration.Save();
+            }
+            PoseKitUi.TextWrappedDisabled("What you do with one partner (a DPS, a hug, a kiss, a slap) is then with whoever of your group you target.");
+
+            if (configuration.BlockedPlayers.Count > 0)
+            {
+                ImGui.TextUnformatted("Blocked");
+                string? unblock = null;
+                foreach (var blocked in configuration.BlockedPlayers)
+                {
+                    if (ImGui.SmallButton($"Unblock##PoseKitUnblock{blocked}")) unblock = blocked;
+                    ImGui.SameLine();
+                    ImGui.TextUnformatted(blocked);
+                }
+                if (unblock != null) plugin.PairingKeeper.Unblock(unblock);
+            }
+            else PoseKitUi.TextWrappedDisabled("Nobody is blocked. Right-click someone you're paired with, or who invited you, and choose Block in PoseKit; or /posekit block Name@World.");
+
             var syncLoops = configuration.SyncLoopsAfterPlay;
             if (ImGui.Checkbox("Keep animations in step after playing together", ref syncLoops))
             {
@@ -495,7 +527,7 @@ public class ConfigWindow : Window, IDisposable
 
         if (ImGui.CollapsingHeader("Sharing with others##PoseKitBodySharing"))
         {
-            PoseKitUi.TextWrappedDisabled("Normally only you and your partner see the body features. Here you can let other PoseKit players see yours, and see theirs. " +
+            PoseKitUi.TextWrappedDisabled("Other PoseKit players see what your body does, and you see theirs; turn either off here. " +
                                           "It travels through SimpleHeels and your sync service (Lightless, Mare), so only players you're synced with are reached. " +
                                           "A pair is shown only when both of them share.");
             var share = configuration.ShareBody;

@@ -42,14 +42,17 @@ public sealed class ToyRemote
     private sealed class Session
     {
         public bool OnPartner, Connected;
+        /// The member whose toys it is on (0: this player's own): it stays theirs whoever is picked later.
+        public nint With;
         public double AskedAt, GoneSince = -1;
     }
 
     private Session? session;
-    private WornSet? partnerSet;
     // The partner's remote: on their own toys, and on this player's.
     private RemoteSource? theirOwn, theirsOnMe;
     private bool asking, allowed;
+    // The member who asked for this player's toys, and the one who has them.
+    private nint asker, allowedBy;
     private double askedAt, deniedUntil, partnerGoneSince = -1;
     private string sentLine = "";
     private long sentAt;
@@ -77,7 +80,7 @@ public sealed class ToyRemote
         this.partnerOf = partnerOf;
         this.paired = paired;
         // Always sent, so a partner can tell "no toys" from a build without them.
-        watchedSet = sync.AddProfileKey("rg", () => config.RemoteToysOn ? WornToys.Mine(config).Write() : null, value => partnerSet = WornSet.Parse(value), WornSet.Parse);
+        watchedSet = sync.AddProfileKey("rg", () => config.RemoteToysOn ? WornToys.Mine(config).Write() : null, WornSet.Parse);
         // For those watching (seen-by-others): this player's remote while it runs, on their own toys or the partner's
         // (only once the partner said yes: it isn't connected before). The asking and its answer stay the pair's own.
         sync.AddSharedState("rl", () => sharedRemote, (who, with, value) =>
@@ -91,6 +94,8 @@ public sealed class ToyRemote
         sync.OnEvent("ra", args => PartnerAnswers(args.Length > 0 && args[0] == "1"));
         sync.OnEvent("rl", PartnerSet);
         sync.OnEvent("rx", args => PartnerEnds(args.Length > 0 && args[0] == "1"));
+        // The picked member is with someone else now: their own remote comes as a watched body's from here on.
+        sync.PartnerAway += () => theirOwn = null;
     }
 
     // Watched bodies' toys and remotes (seen-by-others): whose toys a remote is on, and what it does.
@@ -107,8 +112,10 @@ public sealed class ToyRemote
     public bool OnPartner => session is { OnPartner: true };
     public bool Waiting => session is { OnPartner: true, Connected: false };
     public bool PartnerAsking => asking;
-    public bool TheirsOnMe => allowed && theirsOnMe != null;
-    public WornSet? PartnerToys => partnerSet;
+    public bool TheirsOnMe => allowed && (theirsOnMe != null || watchedRemotes.TryGetValue(allowedBy, out var theirs) && theirs.On == (Plugin.ObjectTable.LocalPlayer?.Address ?? 0));
+    public WornSet? PartnerToys => partnerOf().Actor is var partner && partner != 0 ? watchedSet[partner] : null;
+
+    private string NameOf(nint actor) => sync.MemberOf(actor)?.Name is { Length: > 0 } member ? member : partnerOf().Name is { Length: > 0 } n ? n : "your partner";
 
     /// The button held this frame; let go by itself when the window stops saying so.
     public void HoldBurst()
@@ -121,10 +128,12 @@ public sealed class ToyRemote
     public List<(string Label, Action Stop)> Rows()
     {
         var rows = new List<(string, Action)>();
-        var name = partnerOf().Name is { Length: > 0 } n ? n : "your partner";
         if (session is { } s)
+        {
+            var name = NameOf(s.With);
             rows.Add((!s.OnPartner ? "Your remote on your own toys" : s.Connected ? $"Your remote on {name}'s toys" : $"Your remote on {name}'s toys (asking)", () => Stop("stopped.")));
-        if (TheirsOnMe) rows.Add(($"{name}'s remote on your toys", EndTheirs));
+        }
+        if (TheirsOnMe) rows.Add(($"{NameOf(allowedBy)}'s remote on your toys", EndTheirs));
         return rows;
     }
 
@@ -145,7 +154,7 @@ public sealed class ToyRemote
                 return;
             }
             if (BodyRegistry.DrawnLalafell(partner)) return;
-            if (partnerSet is not { Any: true })
+            if (watchedSet[partner] is not { Any: true })
             {
                 Plugin.ChatGui.PrintError($"[PoseKit] {name} has no toys set up for a remote (or an older PoseKit).");
                 return;
@@ -157,12 +166,12 @@ public sealed class ToyRemote
             return;
         }
         Stop(null);
-        session = new Session { OnPartner = onPartner, Connected = !onPartner, AskedAt = Now };
+        session = new Session { OnPartner = onPartner, Connected = !onPartner, AskedAt = Now, With = onPartner ? partner : 0 };
         Burst = false;
         sentLine = "";
         if (onPartner)
         {
-            sync.SendEvent("rq");
+            sync.SendEventTo(partner, "rq");
             Plugin.ChatGui.Print($"[PoseKit] Asking {name} for their toys' remote...");
         }
         else Plugin.ChatGui.Print("[PoseKit] Remote on your own toys. /posekit remote stop ends it.");
@@ -175,8 +184,8 @@ public sealed class ToyRemote
     {
         if (session is not { } s) return;
         if (why != null)
-            Plugin.ChatGui.Print(s.OnPartner ? $"[PoseKit] Remote on {(partnerOf().Name is { Length: > 0 } n ? n : "your partner")}'s toys {why}" : $"[PoseKit] Remote {why}");
-        if (tell) sync.SendEvent("rx", "0");
+            Plugin.ChatGui.Print(s.OnPartner ? $"[PoseKit] Remote on {NameOf(s.With)}'s toys {why}" : $"[PoseKit] Remote {why}");
+        if (tell) sync.SendEventTo(s.With, "rx", "0");
         session = null;
         Burst = false;
         sentLine = "";
@@ -192,13 +201,14 @@ public sealed class ToyRemote
         if (yes)
         {
             allowed = true;
-            sync.SendEvent("ra", "1");
-            Plugin.ChatGui.Print($"[PoseKit] {partnerOf().Name} has the remote for your toys. /posekit remote stop, or Stop in its window, ends it.");
+            allowedBy = asker;
+            sync.SendEventTo(asker, "ra", "1");
+            Plugin.ChatGui.Print($"[PoseKit] {NameOf(asker)} has the remote for your toys. /posekit remote stop, or Stop in its window, ends it.");
         }
         else
         {
             deniedUntil = Now + RemotePatterns.DenySeconds;
-            sync.SendEvent("ra", "0");
+            sync.SendEventTo(asker, "ra", "0");
         }
     }
 
@@ -206,10 +216,11 @@ public sealed class ToyRemote
     public void EndTheirs()
     {
         var was = allowed || asking;
+        var whose = allowed ? allowedBy : asker;
         allowed = asking = false;
         theirsOnMe = null;
         deniedUntil = Now + RemotePatterns.EndHoldSeconds;
-        if (was) sync.SendEvent("rx", "1");
+        if (was) sync.SendEventTo(whose, "rx", "1");
     }
 
     /// Everything off, both ways (`/posekit remote stop`, the stop key).
@@ -221,34 +232,37 @@ public sealed class ToyRemote
 
     private void PartnerAsks()
     {
-        if (!config.RemoteToysOn || Now < deniedUntil)
+        var from = sync.FromActor;
+        // One member has the remote at a time: a second is told no while the first holds it or is being answered.
+        if (!config.RemoteToysOn || Now < deniedUntil || (allowed && allowedBy != from) || (asking && asker != from))
         {
-            sync.SendEvent("ra", "0");
+            sync.SendEventTo(from, "ra", "0");
             return;
         }
         if (allowed)
         {
-            sync.SendEvent("ra", "1");
+            sync.SendEventTo(from, "ra", "1");
             return;
         }
         if (asking) return;
         asking = true;
+        asker = from;
         askedAt = Now;
         var none = !WornToys.Mine(config).Any;
-        Plugin.ChatGui.Print($"[PoseKit] {partnerOf().Name} wants the remote for your toys{(none ? " (you have none on: /posekit remote, My toys)" : "")}. Answer in the remote's window.");
+        Plugin.ChatGui.Print($"[PoseKit] {NameOf(from)} wants the remote for your toys{(none ? " (you have none on: /posekit remote, My toys)" : "")}. Answer in the remote's window.");
         Asked?.Invoke();
     }
 
     private void PartnerAnswers(bool yes)
     {
-        if (session is not { OnPartner: true, Connected: false } s) return;
+        if (session is not { OnPartner: true, Connected: false } s || (sync.FromActor != 0 && sync.FromActor != s.With)) return;
         if (!yes)
         {
             Stop("ended: they said no.", tell: false);
             return;
         }
         s.Connected = true;
-        Plugin.ChatGui.Print($"[PoseKit] {partnerOf().Name} gave you their toys' remote. /posekit remote stop ends it.");
+        Plugin.ChatGui.Print($"[PoseKit] {NameOf(s.With)} gave you their toys' remote. /posekit remote stop ends it.");
     }
 
     private void PartnerSet(string[] args)
@@ -256,18 +270,20 @@ public sealed class ToyRemote
         if (args.Length < 1 || RemoteSource.Read(args, 1) is not { } source) return;
         if (args[0] == "0") (theirOwn, theirsOnMe) = (source, null);
         // Theirs on this player: only once allowed; anything else is dropped.
-        else if (allowed) (theirsOnMe, theirOwn) = (source, null);
+        else if (allowed && allowedBy == sync.FromActor) (theirsOnMe, theirOwn) = (source, null);
     }
 
     private void PartnerEnds(bool mine)
     {
         if (mine)
         {
-            if (session is { OnPartner: true }) Stop("stopped: they ended it.", tell: false);
+            if (session is { OnPartner: true } s && (sync.FromActor == 0 || sync.FromActor == s.With)) Stop("stopped: they ended it.", tell: false);
             return;
         }
-        theirOwn = theirsOnMe = null;
-        asking = false;
+        var from = sync.FromActor;
+        if (from == partnerOf().Actor) theirOwn = null;
+        if (from == allowedBy || allowedBy == 0) theirsOnMe = null;
+        if (from == asker) asking = false;
     }
 
     // ---------------------------------------------------------------- every framework tick
@@ -290,13 +306,21 @@ public sealed class ToyRemote
             if (session is { OnPartner: true }) Stop("stopped: you're no longer paired.", tell: false);
             allowed = asking = false;
             theirOwn = theirsOnMe = null;
-            partnerSet = null;
+            asker = allowedBy = 0;
             deniedUntil = 0;
             // A remote on one's own toys is told to whoever is paired next.
             sentLine = "";
         }
+        // Whoever has this player's toys left the group: over.
+        if (allowed && allowedBy != 0 && !sync.IsMember(allowedBy) && !DpsState.Alive(allowedBy))
+        {
+            allowed = false;
+            theirsOnMe = null;
+            allowedBy = 0;
+        }
         // Gone a while (walked off, another zone): theirs on this player waits for them; this player's on them is over.
-        if (partner == 0)
+        var theirsIs = session is { OnPartner: true } on ? on.With : partner;
+        if (theirsIs == 0 || !DpsState.Alive(theirsIs))
         {
             if (partnerGoneSince < 0) partnerGoneSince = now;
         }
@@ -324,7 +348,7 @@ public sealed class ToyRemote
                 sentAt = Environment.TickCount64;
                 var args = new List<string> { going.OnPartner ? "1" : "0" };
                 args.AddRange(mine.Write());
-                sync.SendEvent("rl", [.. args]);
+                sync.SendEventTo(going.With, "rl", [.. args]);
             }
         }
 
@@ -335,21 +359,20 @@ public sealed class ToyRemote
         var onMe = new List<RemoteSource>(2);
         if (mine != null && session is { OnPartner: false }) onMe.Add(mine);
         if (allowed && theirsOnMe != null && !gone) onMe.Add(theirsOnMe);
+        // A member who isn't the picked one: theirs comes with their state.
+        else if (allowed && watchedRemotes.TryGetValue(allowedBy, out var held) && held.On == me) onMe.Add(held.Source);
         if (own.Any && (onMe.Count > 0 || Preview))
             list.Add(Run(me, true, own, config.RemoteToyShake ? Math.Clamp(config.RemoteToyShakeStrength, 0f, 3f) : 0f, onMe, now));
-        if (partner != 0 && partnerSet is { Any: true } theirs && !BodyRegistry.DrawnLalafell(partner))
+        // Every member and watched body with toys on: this player's remote on the member it was started with, the
+        // picked member's own as their events say, and whatever the others' states say is on them.
+        foreach (var who in sync.SeenBodies)
         {
-            var onThem = new List<RemoteSource>(2);
-            if (mine != null && session is { OnPartner: true }) onThem.Add(mine);
-            if (theirOwn != null) onThem.Add(theirOwn);
-            if (onThem.Count > 0) list.Add(Run(partner, false, theirs, theirs.Shake, onThem, now));
-        }
-        foreach (var who in sync.WatchedBodies)
-        {
-            if (who == me || who == partner || !DpsState.Alive(who) || BodyRegistry.DrawnLalafell(who) || watchedSet[who] is not { Any: true } worn) continue;
+            if (who == me || !DpsState.Alive(who) || BodyRegistry.DrawnLalafell(who) || watchedSet[who] is not { Any: true } worn) continue;
             List<RemoteSource>? onThem = null;
+            if (mine != null && session is { OnPartner: true } mineOn && mineOn.With == who) (onThem ??= []).Add(mine);
+            if (theirOwn != null && who == partner) (onThem ??= []).Add(theirOwn);
             foreach (var (by, remote) in watchedRemotes)
-                if (remote.On == who && sync.IsWatched(by)) (onThem ??= []).Add(remote.Source);
+                if (remote.On == who && sync.IsSeen(by)) (onThem ??= []).Add(remote.Source);
             if (onThem != null) list.Add(Run(who, false, worn, worn.Shake, onThem, now));
         }
         runs = [.. list];

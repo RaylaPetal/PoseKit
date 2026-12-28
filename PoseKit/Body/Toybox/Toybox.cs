@@ -96,7 +96,9 @@ public sealed unsafe class Toybox : IStageGuest
     private readonly Dictionary<nint, float> wandFelt = [];
     private volatile ToyHeld[] current = [];
     private nint self;
-    private bool partnerAllows = true, wasPaired, broken;
+    private bool wasPaired, broken;
+    // The member the toys in 	heirs are of: another one picked, they start from nothing.
+    private nint theirsOf;
 
     public Toybox(Configuration config, BodyRegistry registry, StandIns pool, CumStage stage, DpsSessions dps, DpsState state, BodySync sync, DpsHands hands,
         WornToyStage worn, Func<(nint Actor, string Name)> partnerOf, Func<bool> paired)
@@ -114,7 +116,9 @@ public sealed unsafe class Toybox : IStageGuest
         this.paired = paired;
         stage.Third = this;
         hands.ToyHolds = () => current;
-        watchedAllows = sync.AddProfileKey("tb", () => config.ToyboxOnMe ? null : "0", value => partnerAllows = value != "0", value => value != "0");
+        watchedAllows = sync.AddProfileKey("tb", () => config.ToyboxOnMe ? null : "0", value => value != "0");
+        // The picked member is with someone else now: their toys come as a watched body's from here on.
+        sync.PartnerAway += () => theirs[0] = theirs[1] = null;
         sync.OnEvent("ty", PartnerToy);
         // For those watching (seen-by-others): the toys in this player's hands as the partner is told of them, and a
         // watched body's kept per body. This is the in-game Toybox only: nothing of a real toy is ever in it.
@@ -145,7 +149,7 @@ public sealed unsafe class Toybox : IStageGuest
     private long loggedAt;
 
     /// The partner's own setting: a toy of this player's may go for their spots.
-    public bool PartnerAllows => partnerAllows;
+    public bool PartnerAllows => partnerOf().Actor is var partner && (partner == 0 || watchedAllows[partner]);
 
     public ToySlot Slot(int side)
     {
@@ -253,11 +257,18 @@ public sealed unsafe class Toybox : IStageGuest
             wasPaired = isPaired;
             sent[0] = sent[1] = "0";
             theirs[0] = theirs[1] = null;
-            if (!isPaired) partnerAllows = true;
         }
         if (!config.ToyboxOn || me == 0 || BodyRegistry.DrawnLalafell(me)) PutAway();
         var partner = isPaired ? partnerOf().Actor : 0;
         if (partner != 0 && BodyRegistry.DrawnLalafell(partner)) partner = 0;
+        if (partner != theirsOf)
+        {
+            // Another member picked: told of the toy in hand, and theirs start from nothing.
+            theirsOf = partner;
+            sent[0] = sent[1] = "0";
+            theirs[0] = theirs[1] = null;
+        }
+        var partnerAllows = partner == 0 || watchedAllows[partner];
         var list = new List<ToyHeld>();
         if (Held[0] || Held[1])
         {
@@ -286,9 +297,12 @@ public sealed unsafe class Toybox : IStageGuest
         if (config.ToyboxOn && watchedToys.Count > 0)
             foreach (var (who, w) in watchedToys)
             {
-                if (who == me || who == partner || !sync.IsWatched(who) || !DpsState.Alive(who) || BodyRegistry.DrawnLalafell(who)) continue;
+                // The picked member's come by their events while they are with this player, by their state otherwise.
+                if (who == me || (who == partner && (theirs[0] != null || theirs[1] != null)) || !sync.IsSeen(who) || !DpsState.Alive(who) || BodyRegistry.DrawnLalafell(who)) continue;
                 // Their own spot, or one of the one they are with, if that one takes toys.
-                var other = w.With != 0 && w.With != me && sync.IsWatched(w.With) && DpsState.Alive(w.With) && !BodyRegistry.DrawnLalafell(w.With) && watchedAllows[w.With] ? w.With : 0;
+                var other = w.With == 0 || !DpsState.Alive(w.With) || BodyRegistry.DrawnLalafell(w.With) ? 0
+                    : w.With == me ? config.ToyboxOnMe ? me : 0
+                    : sync.IsSeen(w.With) && watchedAllows[w.With] ? w.With : 0;
                 for (var side = 0; side < 2; side++)
                 {
                     if (w.Toys[side] is not { } t) continue;

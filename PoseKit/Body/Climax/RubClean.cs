@@ -46,7 +46,7 @@ public sealed unsafe class RubClean
         // A watched pair's (seen-by-others): the one who says it wipes the one they are with, this screen only.
         sync.OnWatched("rb", (who, with, args) =>
         {
-            if (with == 0 || !sync.IsWatched(with) || watched.Count >= DpsHands.CleanSlots - 1 || !Spot(args, out var local, out var normal)) return;
+            if (with == 0 || !sync.IsSeen(with) || watched.Count >= DpsHands.CleanSlots - 1 || !Spot(args, out var local, out var normal)) return;
             if (watched.Exists(w => w.Wiper == who) || BodyRegistry.DrawnLalafell(who) || BodyRegistry.DrawnLalafell(with)) return;
             watched.Add(new Run { Wiper = who, On = with, Local = local, Normal = normal, Still = PoseTaken(who) });
         });
@@ -126,7 +126,7 @@ public sealed unsafe class RubClean
         last = ticks;
         if (run is { } mine && !Step(mine, dt, pipeline)) run = null;
         if (watched.Count == 0) return;
-        watched.RemoveAll(w => !sync.IsWatched(w.Wiper) || !sync.IsWatched(w.On) || !Step(w, dt, pipeline));
+        watched.RemoveAll(w => !sync.IsSeen(w.Wiper) || !sync.IsSeen(w.On) || !Step(w, dt, pipeline));
         watchedNow = watched.ToArray();
     }
 

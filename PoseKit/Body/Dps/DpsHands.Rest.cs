@@ -84,8 +84,14 @@ public sealed unsafe partial class DpsHands
         else return false;
         way = Bones.SafeNormal(body.DirToModel(giver.DirToWorld(left * d.X + up * d.Y + forward * d.Z)), reachOn);
         way = Bones.SafeNormal(way - outMine * Vector3.Dot(way, outMine), way);
-        // On oneself as posed; on someone else, unless it'd twist the wrist right round.
-        if (other && Vector3.Dot(way, reachOn) <= -0.3f) share = 0;
+        // On oneself as posed; on someone else, unless it'd twist the wrist right round. Given up and taken back at
+        // different angles: a rubbing hand or a nodding body crossed one line every beat, and the hand turned over each time.
+        if (other)
+        {
+            var against = Vector3.Dot(way, reachOn);
+            hold.ShapedOff = hold.ShapedOff ? against < -0.1f : against <= -0.45f;
+            if (hold.ShapedOff) share = 0;
+        }
         return share > 0;
     }
 
@@ -127,7 +133,25 @@ public sealed unsafe partial class DpsHands
                 reachOn = Bones.SafeNormal(Vector3.Lerp(alongLeg, Bones.SafeNormal(flatReach, alongLeg), byReach * 0.35f), alongLeg);
             }
         }
-        var plainWay = Bones.SafeNormal(reachOn - outMine * Vector3.Dot(reachOn, outMine), fallback);
+        // The arm's way along the skin. A reach straight at the skin (a chest in front, a waist held from the side) has next
+        // to none: what is left of it points anywhere and turns right round as the shoulder or the spot moves a little. So
+        // by how much there is of it, from the way a hand is laid flat on a wall (the fingers up as its owner stands); and
+        // kept on what it lies on, turning only slowly to a new way.
+        var flat = reachOn - outMine * Vector3.Dot(reachOn, outMine);
+        var sure = Math.Clamp((flat.Length() - 0.2f) / 0.35f, 0f, 1f);
+        var laid = Bones.SafeNormal(Vector3.UnitY - outMine * outMine.Y, Bones.SafeNormal(Vector3.UnitZ - outMine * outMine.Z, fallback));
+        var wanted = sure <= 0f ? laid : TouchShapes.TurnToward(laid, Bones.SafeNormal(flat, laid), sure, outMine);
+        Vector3 plainWay;
+        if (hold.RestWayKept == Vector3.Zero) plainWay = wanted;
+        else
+        {
+            var kept = body.DirToModel(giver.DirToWorld(hold.RestWayKept));
+            kept = Bones.SafeNormal(kept - outMine * Vector3.Dot(kept, outMine), wanted);
+            // A way that is sure turns the hand in about a second; one that isn't hardly moves it.
+            plainWay = TouchShapes.TurnToward(kept, wanted, (1f - MathF.Exp(-dt * (0.4f + 2.6f * sure))), outMine);
+            plainWay = Bones.SafeNormal(plainWay - outMine * Vector3.Dot(plainWay, outMine), kept);
+        }
+        hold.RestWayKept = giver.DirToModel(body.DirToWorld(plainWay));
         if (!has) return plainWay;
         if (share >= 0.999f) return shaped;
         // Part of the skin round the spot has no hand shape (the edge of one): turned from the arm's way by its share.

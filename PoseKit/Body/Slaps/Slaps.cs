@@ -66,7 +66,8 @@ public sealed unsafe partial class Slaps : IBodyWriter
     private readonly List<Ring> rings = [];
     private readonly List<(Vector2 At, float Pixels, double Time)> flashes = [];
     private volatile nint[] busy = [];
-    private bool partnerOff;
+    /// A member's ring or skin was pressed who isn't the picked one: they are picked, so what follows is with them.
+    public Action<nint>? Pick { get; set; }
     private readonly PerBody<bool> watchedOff;
     private double soundsFrom;
     private int soundsIn;
@@ -99,7 +100,7 @@ public sealed unsafe partial class Slaps : IBodyWriter
                 if (s.Ask.By == by && Uses(s.Ask, side)) s.Held[side] = held;
         };
         ListenGrabs();
-        watchedOff = sync.AddProfileKey("sa", () => config.SlapMe ? null : "0", value => partnerOff = value == "0", value => value == "0");
+        watchedOff = sync.AddProfileKey("sa", () => config.SlapMe ? null : "0", value => value == "0");
         // A watched body's slap (seen-by-others): on themselves or on the one they are with, never on anyone else.
         sync.OnWatched("sl", (from, to, args) =>
         {
@@ -107,7 +108,9 @@ public sealed unsafe partial class Slaps : IBodyWriter
             if (!int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var zone) || zone < 0 || zone >= SlapZones.All.Length) return;
             if (!int.TryParse(args[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var hand)) return;
             var on = args[0] == "0" ? from : to;
-            if (on == 0 || !sync.IsWatched(on) || !DpsState.Alive(on) || (on != from && watchedOff[on])) return;
+            if (on == 0 || !sync.IsSeen(on) || !DpsState.Alive(on) || (on != from && watchedOff[on])) return;
+            // On this player, by a member they haven't picked: their own setting holds against every member.
+            if (on != from && on == (Plugin.ObjectTable.LocalPlayer?.Address ?? 0) && !config.SlapMe) return;
             var at = ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)from)->Position;
             Enqueue(new Ask(from, on, zone, args[2] == "1", Math.Clamp(hand, -1, 1), new Vector3(at.X, at.Y + 1.2f, at.Z), true));
         });
@@ -615,8 +618,11 @@ public sealed unsafe partial class Slaps : IBodyWriter
         rings.Clear();
         var partner = partnerOf();
         AddRings(me, camera);
-        if (partner != 0 && partner != me && DpsState.Alive(partner) && !partnerOff) AddRings(partner, camera);
-        DrawGrab(draw, me, partner != me && !partnerOff ? partner : 0, camera, now);
+        // Every member who lets themselves be slapped, and whoever of this screen's own is picked.
+        foreach (var member in sync.MemberActors)
+            if (member != me && DpsState.Alive(member) && !watchedOff[member]) AddRings(member, camera);
+        if (partner != 0 && partner != me && !sync.IsMember(partner) && DpsState.Alive(partner)) AddRings(partner, camera);
+        DrawGrab(draw, me, partner != me && !watchedOff[partner] ? partner : 0, camera, now);
     }
 
     /// A short click on a ring: the slap, on both screens.
@@ -624,7 +630,7 @@ public sealed unsafe partial class Slaps : IBodyWriter
     {
         Enqueue(new Ask(me, ring.Actor, ring.Zone, both, button, camera, false));
         flashes.Add((ring.Screen, ring.Pixels, now + (config.SlapHands ? WindTime + SwingTime : 0)));
-        if (partner != 0)
+        if (partner != 0 || ring.Actor != me)
             sync.SendEvent("sl", ring.Actor == me ? "0" : "1", ring.Zone.ToString(CultureInfo.InvariantCulture), both ? "1" : "0",
                 button.ToString(CultureInfo.InvariantCulture));
     }

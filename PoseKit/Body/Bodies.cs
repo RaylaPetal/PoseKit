@@ -18,7 +18,8 @@ public enum BodyKind
 }
 
 /// <summary>
-/// Who the body features may touch, in one place: this player, the paired partner, the player's companions and, in
+/// Who the body features may touch, in one place: this player, the members of the pairing or group (the picked one is
+/// "the partner"), the player's companions and, in
 /// GPose, the actors there. It answers the two questions everything asks: who is "the other body" now (the partner, or
 /// whoever the player picked instead), and is what happens with them the partner's business (synced) or this screen's
 /// only. In GPose it also knows each character's copy, which is what is drawn there.
@@ -55,10 +56,17 @@ public sealed unsafe class Bodies
 
     // As of the last tick: the writers ask from the render thread, where the object table isn't to be walked.
     private nint selfNow, partnerNow;
+    private nint[] membersNow = [];
+
+    /// Every member's character that is here, the picked one included (set by the plugin: the body channel knows them).
+    public Func<nint[]>? MemberActors { get; set; }
+
+    /// The members here now, as of the last tick.
+    public nint[] Members => membersNow;
 
     public nint Self => selfNow;
 
-    /// The paired partner's character, 0 when not paired or not near.
+    /// The picked member's character, 0 when not paired or not near.
     public nint Partner => partnerNow;
 
     /// Who the player picked to be with instead of the partner: a companion, or an actor in GPose. 0: the partner.
@@ -79,7 +87,7 @@ public sealed unsafe class Bodies
     {
         if (actor == 0) return BodyKind.Unknown;
         if (actor == Self) return BodyKind.Self;
-        if (actor == Partner) return BodyKind.Partner;
+        if (actor == Partner || Array.IndexOf(membersNow, actor) >= 0) return BodyKind.Partner;
         if (companions.Is(actor)) return BodyKind.Companion;
         foreach (var (other, _) in actors)
             if (other == actor) return BodyKind.Actor;
@@ -103,6 +111,8 @@ public sealed unsafe class Bodies
     {
         var list = new List<(nint, string, BodyKind)>();
         if (Partner is var p && p != 0) list.Add((p, NameOf(p), BodyKind.Partner));
+        foreach (var member in membersNow)
+            if (member != 0 && member != Partner) list.Add((member, NameOf(member), BodyKind.Partner));
         foreach (var c in companions.All)
             if (c.Shown) list.Add((c.Address, c.Name, BodyKind.Companion));
         foreach (var (actor, name) in actors) list.Add((actor, name, BodyKind.Actor));
@@ -140,6 +150,7 @@ public sealed unsafe class Bodies
     {
         selfNow = self();
         partnerNow = partner();
+        membersNow = MemberActors?.Invoke() ?? [];
         if (!Plugin.ClientState.IsGPosing)
         {
             if (drawn.Count > 0) drawn = [];
@@ -167,7 +178,7 @@ public sealed unsafe class Bodies
                         break;
                     }
             // The player's and the partner's copies stand in for them; anyone else in the scene is an actor of its own.
-            if (original != null && (original.Address == Self || original.Address == Partner) && !map.ContainsKey(original.Address)) map[original.Address] = copy.Address;
+            if (original != null && (original.Address == Self || original.Address == Partner || Array.IndexOf(membersNow, original.Address) >= 0) && !map.ContainsKey(original.Address)) map[original.Address] = copy.Address;
             else actors.Add((copy.Address, name.Length > 0 ? name : $"Actor {++nameless}"));
         }
         var now = drawn;

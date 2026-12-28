@@ -11,6 +11,8 @@ public static class TogetherPanel
 {
     public static void Draw(Plugin plugin)
     {
+        // In a group: who the rest of this panel is with.
+        PairingPanel.DrawMembers(plugin);
         DrawLoopSync(plugin);
         DrawLineUp(plugin);
         DrawNudges(plugin);

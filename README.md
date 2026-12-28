@@ -26,6 +26,8 @@ Presets can remember *where* they happened: a spot in the world, a piece of furn
 
 ### 💞 Pairing
 Pair up with someone to play together: target them and press Pair, or invite them by name. Both of you need PoseKit 3.2 or newer (3.0 works too; 3.1 doesn't).
+A pairing lasts until one of you unpairs: it is still there after a logout, and picks up again when you're near each other. Right-click someone and choose Block in PoseKit (or `/posekit block Name@World`) to stop them pairing with you.
+Up to four can be paired at once: any of you invites the next one in the same way, and everyone in it needs a build with groups.
 
 ### 🦴 Body (DPS)
 Play an animation together whose name says what it is, and PoseKit lines you up and bends the penis into its spot, as
@@ -95,6 +97,9 @@ PoseKit has no server. Pairing messages travel in one of two ways:
   nearby, or anyone without SimpleHeels. PoseKit hides them on both sides, but other tell windows may still show them.
 
 Who a message is from always comes from the game, never from its text.
+
+In a group of three or four, each of you messages the others directly; nobody is the host. What you do with one member
+is sent to the others too so they can see it, except what only concerns the two of you (an ask and its answer, a mod share).
 
 Real toys are driven only on your own PC, through the toy server you run there. Nothing about them is ever sent to
 your partner or anyone else. The toy remote and the Toybox are in game only and never drive a real toy.

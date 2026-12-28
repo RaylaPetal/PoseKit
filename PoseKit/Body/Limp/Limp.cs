@@ -49,13 +49,11 @@ public sealed unsafe class Limp : IBodyWriter
     private readonly List<(nint Actor, float Far)> npcs = [];
     private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     private volatile Ask[] asks = [];
-    private int partnerParts, partnerSides, partnerStyle;
-    private float[] partnerStrengths = LimpParts.UsualStrengths;
 
     /// The penis's writer: first in the SoftPenis slot's own (before <c>PenisSoft</c> and the tapping hand).
     public IBodyWriter Shaft { get; }
 
-    // Each watched body's (seen-by-others), beside the partner's.
+    // Each member's and each watched body's, as sent.
     private readonly BodySync sync;
     private readonly PerBody<int> watchedParts, watchedSides, watchedStyle;
     private readonly PerBody<float[]> watchedStrengths;
@@ -90,10 +88,10 @@ public sealed unsafe class Limp : IBodyWriter
         this.liningUp = liningUp;
         Shaft = new ShaftWriter(this);
         watchedParts = sync.AddProfileKey("lp", () => OwnMask is var mask && mask != 0 ? mask.ToString(CultureInfo.InvariantCulture) : null,
-            value => partnerParts = PartsSent(value), PartsSent);
+            PartsSent);
         watchedSides = sync.AddProfileKey("ls", () => ((config.LimpNoLeft | config.LimpNoRight) & LimpParts.Sided) != 0
                 ? $"{config.LimpNoLeft & LimpParts.Sided},{config.LimpNoRight & LimpParts.Sided}" : null,
-            value => partnerSides = SidesSent(value), SidesSent);
+            SidesSent);
         watchedStrengths = sync.AddProfileKey("lt", () =>
             {
                 var own = Strengths(config);
@@ -102,9 +100,9 @@ public sealed unsafe class Limp : IBodyWriter
                 for (var i = 0; i < own.Length; i++) same &= MathF.Abs(own[i] - usual[i]) < 0.005f;
                 return same ? null : string.Join(",", Array.ConvertAll(own, v => v.ToString("0.##", CultureInfo.InvariantCulture)));
             },
-            value => partnerStrengths = StrengthsSent(value), StrengthsSent);
+            StrengthsSent);
         watchedStyle = sync.AddProfileKey("ly", () => config.LimpStyle > 0 ? Math.Clamp(config.LimpStyle, 0, LimpParts.Styles.Length - 1).ToString(CultureInfo.InvariantCulture) : null,
-            value => partnerStyle = StyleSent(value), StyleSent);
+            StyleSent);
     }
 
     private int OwnMask => config.LimpOn ? config.LimpParts & LimpParts.All : 0;
@@ -135,10 +133,8 @@ public sealed unsafe class Limp : IBodyWriter
         var list = new List<Ask>(2);
         if (me != 0 && OwnMask != 0 && !BodyRegistry.DrawnLalafell(me))
             list.Add(new Ask(me, OwnMask | LimpParts.SideBits(config.LimpNoLeft, config.LimpNoRight), Strengths(config), config.LimpStyle));
-        if (partner != 0 && partner != me && partnerParts != 0 && DpsState.Alive(partner) && !BodyRegistry.DrawnLalafell(partner))
-            list.Add(new Ask(partner, partnerParts | partnerSides, partnerStrengths, partnerStyle));
-        foreach (var who in sync.WatchedBodies)
-            if (who != me && who != partner && watchedParts[who] is not 0 and var parts && DpsState.Alive(who) && !BodyRegistry.DrawnLalafell(who))
+        foreach (var who in sync.SeenBodies)
+            if (who != me && watchedParts[who] is not 0 and var parts && DpsState.Alive(who) && !BodyRegistry.DrawnLalafell(who))
                 list.Add(new Ask(who, parts | watchedSides[who], watchedStrengths[who], watchedStyle[who]));
         if (config.LimpNpcs && OwnMask != 0 && !Plugin.ClientState.IsPvP) Npcs(me, partner, list);
         foreach (var ask in list) pipeline.Want(ask.Actor);

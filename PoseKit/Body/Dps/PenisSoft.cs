@@ -99,10 +99,6 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
     private double lastWrite = -1;
     private float tookReal;
 
-    // A partner's settings as sent (what they left out is the default) and how soft theirs is now.
-    private SoftSettings theirs = SoftSettings.Defaults;
-    private float theirsNow;
-
     public PenisSoft(DpsState dps, BodyRegistry registry, Configuration config, ShaftTouches shaftTouches, ShaftCollide collide, BodySync sync,
                      Func<nint, BodyWhose> whoseOf)
     {
@@ -112,15 +108,15 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
         this.shaftTouches = shaftTouches;
         this.collide = collide;
         this.whoseOf = whoseOf;
-        watchedShape = sync.AddProfileKey("pd", OwnShape, value => theirs = Shape(theirs, value), value => value);
-        watchedBalls = sync.AddProfileKey("pb", OwnBalls, value => theirs = Balls(theirs, value), value => value);
-        watchedPhysics = sync.AddProfileKey("pp", () => config.PenisPhysics ? "1" : null, value => theirs = theirs with { PenisPhysicsOn = value == "1" }, value => value == "1");
-        watchedNow = sync.AddProfileKey("ps", OwnNow, value => theirsNow = SoftNow(value), SoftNow);
+        watchedShape = sync.AddProfileKey("pd", OwnShape, value => value);
+        watchedBalls = sync.AddProfileKey("pb", OwnBalls, value => value);
+        watchedPhysics = sync.AddProfileKey("pp", () => config.PenisPhysics ? "1" : null, value => value == "1");
+        watchedNow = sync.AddProfileKey("ps", OwnNow, SoftNow);
     }
 
     private static float SoftNow(string? value) => value != null && BodySync.TryNumber(value, out var soft) ? Math.Clamp(soft, 0f, 1f) : 0f;
 
-    // Each watched body's (seen-by-others), as sent: put together once per change, not every frame.
+    // Each member's and each watched body's, as sent (what they left out is the default): put together once per change,`n    // not every frame.
     private readonly PerBody<string?> watchedShape, watchedBalls;
     private readonly PerBody<bool> watchedPhysics;
     private readonly PerBody<float> watchedNow;
@@ -212,8 +208,7 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
     /// drawing in, no physics and no ball physics; anyone else, this player's.
     private SoftSettings SettingsOf(nint actor) => IsMine(actor) ? Own : whoseOf(actor) switch
     {
-        BodyWhose.Partner => theirs,
-        BodyWhose.Watched => WatchedSettings(actor),
+        BodyWhose.Partner or BodyWhose.Watched => WatchedSettings(actor),
         BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => Own with { Softens = false, BallsShrink = false, PenisPhysicsOn = false, BallPhysics = false },
         _ => Own,
     };
@@ -435,7 +430,7 @@ public sealed unsafe partial class PenisSoft : IBodyWriter
             if (!isMine)
             {
                 // A partner's as they have it; anyone else's (and a partner's who doesn't send it) as their model has it.
-                want = whoseOf(actor) switch { BodyWhose.Partner => theirsNow, BodyWhose.Watched => watchedNow[actor], _ => 0f };
+                want = whoseOf(actor) switch { BodyWhose.Partner or BodyWhose.Watched => watchedNow[actor], _ => 0f };
                 if (!s.Seen && want > 0f) s.Soft = want;
             }
             s.Seen = true;

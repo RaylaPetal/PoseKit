@@ -38,10 +38,10 @@ public sealed class BodyCrouch : IBodyWriter
     private DpsState? dps;
     private Func<nint> partnerActor = () => 0;
     private Func<bool> on = () => true;
-    private float partnerLevel;
     private float handLevel, partnerHand, sentHand;
     private long handChangedAt;
     private bool held, partnerKnown;
+    private nint toldTo;
     private BodySync? bodySync;
     private double loggedAt;
 
@@ -75,6 +75,7 @@ public sealed class BodyCrouch : IBodyWriter
         on = dpsOn;
         bodySync = sync;
         sync.OnEvent("cw", args => partnerHand = args.Length > 0 ? HandSent(args[0]) : 0f);
+        sync.PartnerAway += () => partnerHand = 0f;
         // For those watching (seen-by-others): the level by hand as it is, and theirs kept per body.
         sync.AddSharedState("cw", () => handLevel > 0.001f ? BodySync.Number(handLevel) : null, (who, _, value) =>
         {
@@ -83,23 +84,23 @@ public sealed class BodyCrouch : IBodyWriter
         });
         watchedLevel = sync.AddProfileKey("cr",
             () => LevelOf(Plugin.ObjectTable.LocalPlayer?.Address ?? 0) is > 0.001f and var level ? BodySync.Number(level) : null,
-            value => partnerLevel = LevelSent(value), LevelSent);
+            LevelSent);
     }
 
     private static float HandSent(string? value) => value != null && BodySync.TryNumber(value, out var down) && float.IsFinite(down) ? Math.Clamp(down, 0f, KissSolve.HandTop) : 0f;
     private static float LevelSent(string? value) => value != null && BodySync.TryNumber(value, out var sent) ? Math.Clamp(sent, 0f, Most) : 0f;
 
-    // Watched bodies' levels (seen-by-others): the automatic one from their profile, the one by hand from their state.
+    // Members' and watched bodies' levels: the automatic one from their profile, the one by hand from their state (the`n    // picked member's by hand comes as their event).
     private PerBody<float>? watchedLevel;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, float> watchedHand = new();
 
-    private float WatchedLevel(nint actor) => bodySync?.IsWatched(actor) == true && on() ? watchedLevel?[actor] ?? 0f : 0f;
-    private float WatchedHand(nint actor) => bodySync?.IsWatched(actor) == true && watchedHand.TryGetValue(actor, out var level) ? level : 0f;
+    private float WatchedLevel(nint actor) => bodySync?.IsSeen(actor) == true && on() ? watchedLevel?[actor] ?? 0f : 0f;
+    private float WatchedHand(nint actor) => bodySync?.IsSeen(actor) == true && watchedHand.TryGetValue(actor, out var level) ? level : 0f;
 
     /// How far down a character is crouched (S&amp;G's CrouchLevelOf); 0 when standing. The partner's as they sent it, unless
     /// it was set on this screen.
     public float LevelOf(nint actor) =>
-        actor == 0 ? 0f : levels.TryGetValue(actor, out var level) ? level : partnerLevel > 0f && actor == partnerActor() && on() ? partnerLevel : WatchedLevel(actor);
+        actor == 0 ? 0f : levels.TryGetValue(actor, out var level) ? level : WatchedLevel(actor);
 
     // Taken each framework tick: the writers ask from the bone stage.
     private nint Local;
@@ -117,7 +118,7 @@ public sealed class BodyCrouch : IBodyWriter
 
     /// How far down a character is by hand, on the wheel's scale; 0 when not. The partner's as they sent it.
     public float HandLevelOf(nint actor) =>
-        actor == 0 || !on() ? 0f : actor == Local ? handLevel : setLevels.TryGetValue(actor, out var set) ? set : actor == partnerActor() ? partnerHand : WatchedHand(actor);
+        actor == 0 || !on() ? 0f : actor == Local ? handLevel : setLevels.TryGetValue(actor, out var set) ? set : actor == partnerActor() && partnerHand > 0f ? partnerHand : WatchedHand(actor);
 
     /// This player's own level by hand.
     public float HandLevel => handLevel;
@@ -158,7 +159,15 @@ public sealed class BodyCrouch : IBodyWriter
         // when they've just paired.
         if (bodySync is { } sync)
         {
-            var known = sync.PartnerSent;
+            var partner = partnerActor();
+            var known = sync.HasProfile(partner);
+            // Another member picked: theirs by hand starts from nothing, and they're told this player's.
+            if (partner != toldTo)
+            {
+                toldTo = partner;
+                partnerHand = 0f;
+                partnerKnown = false;
+            }
             if (known && !partnerKnown && handLevel > 0.001f) sentHand = -1f;
             if (!known) partnerHand = 0f;
             partnerKnown = known;
@@ -188,9 +197,9 @@ public sealed class BodyCrouch : IBodyWriter
         {
             if (DpsState.Alive(actor)) pipeline.Want(actor);
         }
-        if (partnerLevel > 0f || partnerHand > 0f) WantAlive(partnerActor());
+        if (partnerHand > 0f) WantAlive(partnerActor());
         if (bodySync != null)
-            foreach (var actor in bodySync.WatchedBodies)
+            foreach (var actor in bodySync.SeenBodies)
                 if (WatchedLevel(actor) > 0f || WatchedHand(actor) > 0f) WantAlive(actor);
         foreach (var actor in seen.Keys) WantAlive(actor);
         foreach (var actor in Legs.Stances.Keys) WantAlive(actor);
@@ -226,9 +235,9 @@ public sealed class BodyCrouch : IBodyWriter
         Legs.Begin(frame);
         var who = new HashSet<nint>(levels.Keys);
         who.UnionWith(seen.Keys);
-        if (partnerLevel > 0f || partnerHand > 0f) who.Add(partnerActor());
+        if (partnerHand > 0f) who.Add(partnerActor());
         if (bodySync != null)
-            foreach (var actor in bodySync.WatchedBodies)
+            foreach (var actor in bodySync.SeenBodies)
                 if (WatchedLevel(actor) > 0f || WatchedHand(actor) > 0f) who.Add(actor);
         if (handLevel > 0f) who.Add(Local);
         who.Remove(0);

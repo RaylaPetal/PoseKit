@@ -44,7 +44,7 @@ public sealed class DpsSpeed
             else if (watched.Remove(who)) watchedLeft.Add(who);
         });
         // Says this build knows the speed, so the partner's control can tell whether it will be seen.
-        sync.AddProfileKey("sv", () => "1", value => PartnerKnows = value != null);
+        knows = sync.AddProfileKey("sv", () => "1", value => value != null);
     }
 
     // Watched bodies' speeds, and those whose animations are to get their own speed back.
@@ -68,7 +68,9 @@ public sealed class DpsSpeed
     public float Value { get; private set; } = 1f;
 
     /// Whether the partner's build takes the speed.
-    public bool PartnerKnows { get; private set; }
+    public bool PartnerKnows => dps.PartnerActor is var partner && partner != 0 && knows[partner];
+
+    private readonly PerBody<bool> knows;
 
     /// The climax sequence is running: the speed is its to write.
     public Func<bool> SequenceOn { get; set; } = () => false;
@@ -129,7 +131,8 @@ public sealed class DpsSpeed
 
         void Watched(nint who, float speed)
         {
-            if (who == me || who == partner || !sync.IsWatched(who) || !DpsState.Alive(who) || BodyRegistry.DrawnLalafell(who)) return;
+            // The picked member's is this player's own while the two are in a DPS; with someone else, theirs as they say.
+            if (who == me || (who == partner && active) || !sync.IsSeen(who) || !DpsState.Alive(who) || BodyRegistry.DrawnLalafell(who)) return;
             others.Clear();
             LoopReader.BaseControls(who, others, out _, out _);
             foreach (var control in others)

@@ -141,6 +141,8 @@ public class Configuration : IPluginConfiguration
     public bool ArmAvoidBody { get; set; }
     /// PoseKit's own: with no animation playing, the hands of whoever's mouth it is go to the shaft and a thigh.
     public bool OralHands { get; set; } = true;
+    /// The one a DPS is done to joins in with their hands when no animation plays (DpsHands.Receive.cs).
+    public bool ReceiverHands { get; set; } = true;
     // The titjob, S&G's: how far the breasts go (0-2), how much the torso bobs (0-3), how much deeper the shaft sits (m),
     // the right breast the other way, and going down to the shaft as it starts.
     public float TitsMove { get; set; } = 0.5f;
@@ -240,11 +242,13 @@ public class Configuration : IPluginConfiguration
     // showing cum at all, the eyes and the heart are this screen's.
     public bool CumOn { get; set; } = true;
 
-    /// Sharing (seen-by-others), both off until the player turns them on: ShareBody publishes what this player's body
+    /// Sharing (seen-by-others), both on unless the player turns them off: ShareBody publishes what this player's body
     /// does in a SimpleHeels tag everyone synced with them can read; WatchOthers draws what sharing players nearby do,
-    /// up to WatchBodiesMost bodies (2 to 12).
-    public bool ShareBody { get; set; } = false;
-    public bool WatchOthers { get; set; } = false;
+    /// up to WatchBodiesMost bodies (2 to 12). They were off by default up to 3.5.0.23: SharingOnByDefault says a
+    /// config saved back then has been switched over once, after which the player's own choice stands.
+    public bool ShareBody { get; set; } = true;
+    public bool WatchOthers { get; set; } = true;
+    public bool SharingOnByDefault { get; set; } = false;
     public int WatchBodiesMost { get; set; } = 6;
 
     /// Washing off (after Cummy's): cum rinses off a body that swims, dives or is in a placed bath or shower, and, when
@@ -486,6 +490,17 @@ public class Configuration : IPluginConfiguration
     /// no tell spacing). 3.1.x's relay key and remembered partners aren't properties any more, so they're dropped from the
     /// file on the next save.
     public bool SyncTransport { get; set; } = true;
+
+    /// A pairing lasts until someone unpairs: kept per character ("Name@World") between sessions, and a member who
+    /// goes silent is away instead of out (Pairing/PairingKeeper).
+    public bool KeepPairings { get; set; } = true;
+    public System.Collections.Generic.Dictionary<string, Pairing.SavedPairing> SavedPairings { get; set; } = new(System.StringComparer.OrdinalIgnoreCase);
+
+    /// Players ("Name@World") whose invites and lines are ignored.
+    public System.Collections.Generic.List<string> BlockedPlayers { get; set; } = [];
+
+    /// In a group, targeting a member makes them the one the things done with one partner are with.
+    public bool PickByTarget { get; set; } = true;
 
     /// Matches the partner's loop to this player's on this screen after each paired play, and keeps it matched.
     public bool SyncLoopsAfterPlay { get; set; } = true;

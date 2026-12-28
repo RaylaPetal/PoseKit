@@ -61,7 +61,7 @@ public sealed unsafe class LickClean : IBodyWriter
         // A watched pair's (seen-by-others): the one who says it licks the one they are with, this screen only.
         sync.OnWatched("lk", (who, with, args) =>
         {
-            if (with == 0 || !sync.IsWatched(with) || watched.Count >= 6 || !Spot(args, out var local, out var normal)) return;
+            if (with == 0 || !sync.IsSeen(with) || watched.Count >= 6 || !Spot(args, out var local, out var normal)) return;
             if (BodyRegistry.DrawnLalafell(who) || BodyRegistry.DrawnLalafell(with)) return;
             watched[who] = new Run { Licker = who, On = with, Local = local, Normal = normal, Still = PoseTaken(who) };
         });
@@ -148,7 +148,7 @@ public sealed unsafe class LickClean : IBodyWriter
         }
         foreach (var (who, w) in watched)
         {
-            if (!DpsState.Alive(w.Licker) || !DpsState.Alive(w.On) || !sync.IsWatched(w.Licker) || !sync.IsWatched(w.On)) watched.TryRemove(who, out _);
+            if (!DpsState.Alive(w.Licker) || !DpsState.Alive(w.On) || !sync.IsSeen(w.Licker) || !sync.IsSeen(w.On)) watched.TryRemove(who, out _);
             else
             {
                 pipeline.Want(w.Licker);

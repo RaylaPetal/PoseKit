@@ -76,6 +76,10 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         public bool ShapeSet, OnBreast;
         public double ShapeSince;
         public int LegWay;
+        /// A resting hand's fingers' way as last settled (the giver's model space), and whether the area's own way was
+        /// given up for twisting the wrist: both kept, so a hand reaching straight at the skin never swings round.
+        public Vector3 RestWayKept;
+        public bool ShapedOff;
         /// 0 to 1: blends in when taking hold, out when letting go.
         public float Weight;
         public bool Releasing, Away;
@@ -154,7 +158,6 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     private readonly HashSet<int> touched = [];
     private readonly Dictionary<int, hkQsTransformf> blendFrom = [];
     private readonly Stopwatch clock = Stopwatch.StartNew();
-    private readonly HandSet[] partnerSet = [HandSet.Defaults, HandSet.Defaults];
     private ArmSet arm = ArmSet.Defaults;
     private long number;
     private double now;
@@ -179,16 +182,16 @@ public sealed unsafe partial class DpsHands : IBodyWriter
         Knock = new KnockWriter(this);
         Lift = new StepWriter(LiftHeldShafts, "shaft lift");
         Grips = new StepWriter(FollowStrokeGrips, "stroke follow");
-        watchedTap[0] = sync.AddProfileKey("tl", () => OwnTap(0).Write(), value => partnerTap[0] = TapSet.Parse(value), TapSet.Parse);
-        watchedTap[1] = sync.AddProfileKey("tr", () => OwnTap(1).Write(), value => partnerTap[1] = TapSet.Parse(value), TapSet.Parse);
+        watchedTap[0] = sync.AddProfileKey("tl", () => OwnTap(0).Write(), TapSet.Parse);
+        watchedTap[1] = sync.AddProfileKey("tr", () => OwnTap(1).Write(), TapSet.Parse);
         dps.DepthChanged += NoteMouth;
         // Each hand's settings are its owner's (S&G's HandStrokeOf(side, SettingsFor(on))).
-        watchedSet[0] = sync.AddProfileKey("hl", () => Own(0).Write(), value => partnerSet[0] = HandSet.Parse(value), HandSet.Parse);
-        watchedSet[1] = sync.AddProfileKey("hr", () => Own(1).Write(), value => partnerSet[1] = HandSet.Parse(value), HandSet.Parse);
-        watchedThumbAuto = sync.AddProfileKey("ta", () => config.HandThumbAuto ? null : "0", value => partnerThumbAuto = value != "0", value => value != "0");
+        watchedSet[0] = sync.AddProfileKey("hl", () => Own(0).Write(), HandSet.Parse);
+        watchedSet[1] = sync.AddProfileKey("hr", () => Own(1).Write(), HandSet.Parse);
+        watchedThumbAuto = sync.AddProfileKey("ta", () => config.HandThumbAuto ? null : "0", value => value != "0");
     }
 
-    // Each watched body's hands (seen-by-others), beside the partner's.
+    // Each member's and each watched body's hands, as sent.
     private readonly PerBody<TapSet>[] watchedTap = new PerBody<TapSet>[2];
     private readonly PerBody<HandSet>[] watchedSet = new PerBody<HandSet>[2];
     private readonly PerBody<bool> watchedThumbAuto;
@@ -199,13 +202,10 @@ public sealed unsafe partial class DpsHands : IBodyWriter
 
     // ---------------------------------------------------------------- the settings
 
-    private bool partnerThumbAuto = true;
-
     /// Whether a stroking hand's thumb end is picked by where its arm comes from (its owner's setting, key <c>ta</c>).
     private bool ThumbAutoOf(nint owner) => whoseOf(owner) switch
     {
-        BodyWhose.Partner => partnerThumbAuto,
-        BodyWhose.Watched => watchedThumbAuto[owner],
+        BodyWhose.Partner or BodyWhose.Watched => watchedThumbAuto[owner],
         _ => config.HandThumbAuto,
     };
 
@@ -226,8 +226,7 @@ public sealed unsafe partial class DpsHands : IBodyWriter
     /// sent none.
     public HandSet SetOf(nint owner, int side) => whoseOf(owner) switch
     {
-        BodyWhose.Partner => partnerSet[side],
-        BodyWhose.Watched => watchedSet[side][owner],
+        BodyWhose.Partner or BodyWhose.Watched => watchedSet[side][owner],
         BodyWhose.PartnerSentNone or BodyWhose.WatchedSentNone => HandSet.Defaults,
         _ => Own(side),
     };
@@ -1179,6 +1178,9 @@ public sealed unsafe partial class DpsHands : IBodyWriter
                 (hold.Rub, hold.RubWide, hold.Cup, hold.OnBreast, hold.Quick) = (0f, 0f, toy.Cup, toy.Cup > 0f, false);
             }
         }
+
+        // The one it is done to joins in: after every other rule, so a hand already asked for is left to it.
+        ReceiverHands(frame, Take);
 
         // A hug: both hands on the skin of the other's far side, where the reach writer found them this frame.
         HugHands(frame, Take);

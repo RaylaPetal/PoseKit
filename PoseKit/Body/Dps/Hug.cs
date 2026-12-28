@@ -38,7 +38,7 @@ public sealed unsafe class Hug
         sync.AddSharedState("hg", () => on[0] != 0 && !back[0] && !sync.IsWatched(on[0]) ? "1" : null, (who, with, value) =>
         {
             watchedOwners.RemoveAll(o => o.Who == who);
-            if (value == "1" && with != 0 && sync.IsWatched(with) && watchedOwners.Count < Watched.Length / 2 && DpsState.Alive(who) && DpsState.Alive(with)
+            if (value == "1" && with != 0 && sync.IsSeen(with) && watchedOwners.Count < Watched.Length / 2 && DpsState.Alive(who) && DpsState.Alive(with)
                 && !BodyRegistry.DrawnLalafell(who) && !BodyRegistry.DrawnLalafell(with) && Near(who, with))
                 watchedOwners.Add((who, with));
             SetWatched();
@@ -185,7 +185,7 @@ public sealed unsafe class Hug
     {
         if (watchedOwners.Count > 0)
         {
-            if (watchedOwners.RemoveAll(o => !sync.IsWatched(o.Who) || !sync.IsWatched(o.With) || !DpsState.Alive(o.Who) || !DpsState.Alive(o.With) || !Near(o.Who, o.With)) > 0)
+            if (watchedOwners.RemoveAll(o => !sync.IsSeen(o.Who) || !sync.IsSeen(o.With) || !DpsState.Alive(o.Who) || !DpsState.Alive(o.With) || !Near(o.Who, o.With)) > 0)
                 SetWatched();
             foreach (var (who, with) in watchedOwners)
             {

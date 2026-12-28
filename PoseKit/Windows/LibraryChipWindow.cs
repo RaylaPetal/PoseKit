@@ -86,11 +86,15 @@ public sealed class LibraryChipWindow : Window, IDisposable
                 ? $"Choose a folder for {share.Offer.ModName}"
                 : $"{share.Sender.Name} offers {share.Offer.ModName}", true);
         var queue = plugin.CoupleQueueService;
-        if (queue.PartnerSelectionName is { } theirs && queue.QueuedSelectionName == null)
-            return ($"{peer.Name} picked {theirs}", true);
-        if (queue.QueuedSelectionName != null)
-            return ($"Waiting for {peer.Name}", false);
-        return null;
+        if (queue.QueuedSelectionName == null)
+        {
+            // Whoever picked first is who waits longest.
+            foreach (var (member, theirs) in queue.Picks)
+                return ($"{member.Name} picked {theirs}", true);
+            return null;
+        }
+        var waiting = queue.WaitingFor;
+        return ($"Waiting for {(waiting.Count > 0 ? Pairing.PairingListener.Names(waiting) : peer.Name)}", false);
     }
 
     /// Clickable like the button, since it's where the eye lands.
@@ -120,7 +124,7 @@ public sealed class LibraryChipWindow : Window, IDisposable
         var state = plugin.PairingState;
         (Vector4 Color, string Tooltip)? dot =
             state.PendingInvite is { } pending ? (PoseKitUi.Info, $"{pending.Sender} wants to pair — open the library to answer.")
-            : state.Active && state.Peer is { } peer ? (PoseKitUi.Good, $"Paired with {peer}")
+            : state.Active && state.Peer is { } peer ? (PoseKitUi.Good, state.IsGroup ? $"In a group with {string.Join(", ", state.Members)}" : $"Paired with {peer}")
             : state.OutgoingInvite is { } outgoing ? (PoseKitUi.Muted, $"Waiting for {outgoing.Target} to accept...")
             : null;
         if (dot is not { } d) return;

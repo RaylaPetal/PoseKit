@@ -12,10 +12,29 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.5.0.18";
+    public const string ChangelogId = "3.5.0.24";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
+        ("New: up to four together", [
+            "A pairing can now hold up to four. Any of you invites the next one the usual way (target and Pair, or /posekit pair Name@World), and they are paired with everyone at once. Everyone in it needs this build or newer.",
+            "The Together panel lists who is in it. Leave takes only you out; the others stay paired.",
+            "Queue plays wait for everyone who isn't playing solo, and a play together puts you all on the first member's spot. Scenes with three or four roles are offered to each of you.",
+            "Most things are with one member at a time: pick them in the DPS row's With, with /posekit with Name, or With in the round menu. A hug, a kiss, a slap or a toy goes to them, and the others see it.",
+            "You can have a DPS with more than one member, as long as each uses a different part of you: a hand on one, your mouth on another. The DPS window lists each with its own End, and shows what the others are doing between themselves.",
+            "This is new and has had little testing with three or four. Tell us what goes wrong.",
+        ]),
+        ("New: pairings that last", [
+            "A pairing now lasts until one of you unpairs. Log out, change zones or go quiet: it is still there, and picks up again when you're near each other. Someone who isn't around shows as away.",
+            "In a group, target a member to pick them: what you do with one partner is then with them. Both are under Settings > Pairing.",
+            "Block: right-click someone you're paired with or who invited you and choose Block in PoseKit, or /posekit block Name@World. They can't pair with you again. Settings > Pairing lists who you blocked.",
+            "Others now see what your body does, and you see theirs, without turning anything on (Settings > Body > Sharing with others to turn either off). It only reaches players you're synced with.",
+        ]),
+        ("New: hands that join in", [
+            "With no animation playing, the one it's done to uses their hands too: one on the back of the head of whoever sucks or licks, on the shoulder of whoever strokes, on the waist with a shaft inside. Settings > Body > Hands and mouth.",
+            "Hands that rest on someone (wiping off, licking clean) no longer turn over or twist as the bodies move.",
+            "Undress and Get dressed now show a point on each piece, on you and on whoever you're paired with: click one to take it off or put it back. No hand needs placing first.",
+        ]),
         ("Testing builds", [
             "These notes cover the 3.5 testing builds. The body features are new and still being tested, so expect rough edges, and tell us what looks wrong.",
             "Both of you need the same testing build to see each other's side of it.",

@@ -199,7 +199,7 @@ public sealed unsafe class Milking : IBodyWriter
         for (var k = 4; k < runs.Length; k++)
             if (runs[k] is { Ending: false } had && had.Owner == who && had.OwnBreasts == ownBreasts) slot = k;
         var parts = value?.Split(',');
-        if (parts == null || on == 0 || !sync.IsWatched(on) || !DpsState.Alive(who) || !DpsState.Alive(on))
+        if (parts == null || on == 0 || !sync.IsSeen(on) || !DpsState.Alive(who) || !DpsState.Alive(on))
         {
             if (slot >= 0) Stop(slot);
             return;
@@ -286,7 +286,7 @@ public sealed unsafe class Milking : IBodyWriter
         {
             if (runs[k] is not { } r) continue;
             var gone = !DpsState.Alive(r.On) || !DpsState.Alive(r.By) || !fluids().MilkOffered || (k is > 0 and < 4 && (partner == 0 || (r.On != partner && r.By != partner)))
-                       || (k >= 4 && (!sync.IsWatched(r.On) || !sync.IsWatched(r.By)));
+                       || (k >= 4 && (!sync.IsSeen(r.On) || !sync.IsSeen(r.By)));
             if (!gone && r.On != r.By && Body.ForReading(r.On) is { } a && Body.ForReading(r.By) is { } b && Vector3.Distance(a.RootAt, b.RootAt) > TooFar * a.Size) gone = true;
             if (gone && !r.Ending)
             {

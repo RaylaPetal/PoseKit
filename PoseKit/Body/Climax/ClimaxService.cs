@@ -97,7 +97,22 @@ public sealed class ClimaxService : IDisposable
     /// Nothing of the climax for Lalafells, nor while Slappy &amp; Grabby does it itself.
     public bool Available => Me is var me && me != 0 && !BodyRegistry.DrawnLalafell(me) && !boneStage.SteppingAside && !boneStage.Failed;
 
-    public bool InDps => dps.Active && state.Links.Count > 0;
+    public bool InDps => dps.Active && (Grouped ? PickedLinks().Count > 0 : state.Links.Count > 0);
+
+    /// In a group the sequence is the picked member's DPS alone: this player's other sessions and the members' own go on
+    /// as they are.
+    private bool Grouped => sync.MemberActors.Length > 1;
+    private readonly List<DpsLink> pickedLinks = [];
+
+    private List<DpsLink> PickedLinks()
+    {
+        pickedLinks.Clear();
+        var (me, partner) = (Me, dps.PartnerActor);
+        if (partner == 0) return pickedLinks;
+        foreach (var link in state.OwnLinks)
+            if ((link.Giver == me && link.Receiver == partner) || (link.Giver == partner && link.Receiver == me)) pickedLinks.Add(link);
+        return pickedLinks;
+    }
     public bool SequenceOn => seqAt >= 0;
     /// How much faster than the DPS's own speed the sequence plays the animations now (1: not building); a bob takes half
     /// of it (S&amp;G's seqOralPace).
@@ -383,7 +398,7 @@ public sealed class ClimaxService : IDisposable
         {
             var s = watchedSeqs[i];
             var part = SequenceMath.PartAt(now - s.At, out var into);
-            if (part < 0 || !sync.IsWatched(s.A) || !sync.IsWatched(s.B) || !DpsState.Alive(s.A) || !DpsState.Alive(s.B) || LinkBetween(s.A, s.B) == null)
+            if (part < 0 || !sync.IsSeen(s.A) || !sync.IsSeen(s.B) || !DpsState.Alive(s.A) || !DpsState.Alive(s.B) || LinkBetween(s.A, s.B) == null)
             {
                 EndWatched(s);
                 watchedSeqs.RemoveAt(i);
@@ -488,6 +503,10 @@ public sealed class ClimaxService : IDisposable
     private DpsLink? LinkOf(nint actor)
     {
         if (!dps.Active) return null;
+        // The picked member's first: with a hand on one and a hand on another, it is theirs that counts.
+        if (Grouped)
+            foreach (var link in PickedLinks())
+                if (link.Giver == actor || link.Receiver == actor) return link;
         foreach (var link in state.Links)
             if (link.Giver == actor || link.Receiver == actor) return link;
         return null;
@@ -514,7 +533,7 @@ public sealed class ClimaxService : IDisposable
     {
         seqGiver = seqTaker = 0;
         if (!dps.Active) return;
-        foreach (var link in state.Links)
+        foreach (var link in Grouped ? PickedLinks() : state.Links)
         {
             if (seqGiver == 0) (seqGiver, seqTaker) = link.Licks || link.Fingers ? (link.Receiver, link.Giver) : (link.Giver, link.Receiver);
             var who = ClimaxMath.Together(link, registry.HasPenis(link.Giver), registry.HasPenis(link.Receiver));
