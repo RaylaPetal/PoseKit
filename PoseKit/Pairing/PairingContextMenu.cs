@@ -7,16 +7,19 @@ using Dalamud.Plugin.Services;
 
 /// <summary>
 /// Adds "Pair with PoseKit" to the game's player context menu, in the world and on player names in
-/// chat, the party list and the friend list. Sends the same invite as the pairing panel.
+/// chat, the party list and the friend list. Sends the same invite as the pairing panel; while paired it invites the
+/// player into the pairing ("Invite to PoseKit group").
 /// </summary>
 public sealed class PairingContextMenu : IDisposable
 {
     private readonly IContextMenu contextMenu;
     private readonly PairingState state;
     private readonly PairingListener listener;
+    private readonly PairingKeeper keeper;
 
-    public PairingContextMenu(IContextMenu contextMenu, PairingState state, PairingListener listener)
+    public PairingContextMenu(IContextMenu contextMenu, PairingState state, PairingListener listener, PairingKeeper keeper)
     {
+        this.keeper = keeper;
         this.contextMenu = contextMenu;
         this.state = state;
         this.listener = listener;
@@ -31,12 +34,20 @@ public sealed class PairingContextMenu : IDisposable
         try
         {
             if (args.MenuType != ContextMenuType.Default || args.Target is not MenuTargetDefault target) return;
-            if (!PairingTargets.CanInvite(state)) return;
             if (TryGetInvitee(target) is not { } invitee) return;
+            // Someone paired with, or who invited: the way to be rid of them for good.
+            if (!keeper.IsBlocked(invitee) && (state.IsMember(invitee) || state.PendingInvite is { } pending && pending.Sender.Matches(invitee.Name, invitee.World)))
+                args.AddMenuItem(new MenuItem
+                {
+                    Name = "Block in PoseKit",
+                    PrefixChar = 'P',
+                    OnClicked = _ => keeper.Block(invitee),
+                });
+            if (keeper.IsBlocked(invitee) || !PairingTargets.CanInvite(state, invitee)) return;
 
             args.AddMenuItem(new MenuItem
             {
-                Name = "Pair with PoseKit",
+                Name = state.Active ? "Invite to PoseKit group" : "Pair with PoseKit",
                 PrefixChar = 'P',
                 OnClicked = _ => Invite(invitee),
             });
@@ -65,7 +76,7 @@ public sealed class PairingContextMenu : IDisposable
     private void Invite(PartnerIdentity invitee)
     {
         // The menu may have stayed open while the pairing state changed.
-        if (!PairingTargets.CanInvite(state)) return;
+        if (!PairingTargets.CanInvite(state, invitee)) return;
         listener.InitiatePairing(invitee);
     }
 }

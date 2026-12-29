@@ -161,7 +161,9 @@ public class MainWindow : Window, IDisposable
     {
         var state = plugin.PairingState;
         if (state.Active && state.Peer is { } peer)
-            PoseKitUi.StatusDot(PoseKitUi.Good, $"PAIRED WITH {peer.Name.ToUpperInvariant()}");
+            PoseKitUi.StatusDot(PoseKitUi.Good, state.IsGroup
+                ? $"IN A GROUP WITH {Pairing.PairingListener.Names(state.Members).ToUpperInvariant()}"
+                : $"PAIRED WITH {peer.Name.ToUpperInvariant()}");
         else if (state.PendingInvite != null)
             PoseKitUi.StatusDot(PoseKitUi.Info, "PAIRING INVITE WAITING");
         else if (state.OutgoingInvite != null)

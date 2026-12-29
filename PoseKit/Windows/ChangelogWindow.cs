@@ -12,27 +12,33 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.4.0.0";
+    public const string ChangelogId = "3.5.0.28";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
-        ("Stay in step", [
-            "Sync with partner matches your partner's animation to yours without restarting either of you. It's in the main window under Together, or /posekit sync partner.",
-            "Animations you play together are now matched and kept in step on their own, even when your partner is redrawn. You can turn this off in Settings > Pairing.",
-            "It works when both animations are the same length, or one is exactly two, three or more times as long as the other.",
-            "Resync still restarts everyone's emotes nearby.",
+        ("Body features now come from Slappy & Grabby", [
+            "PoseKit no longer has body features of its own (DPS, hands, climax, cum, toys, undress). They kept breaking with Slappy & Grabby's updates, so PoseKit now asks Slappy & Grabby to do them.",
+            "With Slappy & Grabby installed, the main window's Together section has a DPS row: pick whose goes into whose spot, pick the spot, and press Start DPS on your partner or your target.",
+            "While one runs you can end it, change the speed, stop them all, and use Climax, Cum, Clean up and Push out when Slappy & Grabby offers them.",
+            "Your partner has to be your pair in Slappy & Grabby too, and it asks them as it always does. If it says no, its reason is shown in chat.",
+            "\"Start it with a play\" (off by default) starts the matching DPS when you play an animation whose name says what it is, and ends it with the pose.",
+            "The main window shows whether Slappy & Grabby was found, next to Penumbra and SimpleHeels.",
         ]),
-        ("Line up anytime", [
-            "Line up puts you on your partner's spot, facing their way, in the pose you're already in. Use the button under Together, or /posekit lineup.",
-            "The arrows below it move you by 1 cm or turn you by 1 degree. Hold one to keep going.",
+        ("Up to four together", [
+            "A pairing can hold up to four. Any of you invites the next one the usual way; everyone needs this version.",
+            "In a group, click a member under Together (or target them, or /posekit with Name) to choose who Line up, Bone Align and a DPS are with.",
+            "Picks wait for everyone who isn't playing solo, and playing together puts everyone on the first member's spot.",
         ]),
-        ("Your own keys", [
-            "Settings > Keys: pick keys for the library, Line up, Bone Align, Resync and more. None are set until you choose them.",
-            "Clear screen (/posekit clear) hides everything PoseKit draws, for pictures. Press it again to bring it back. A new invite or offer brings it back too.",
-            "Settings > Server info bar: show whether you're paired. Click it for PoseKit, right-click it for the quick library.",
+        ("Pairings that last", [
+            "A pairing now lasts until one of you unpairs. It is still there after a logout or a zone change, and picks up when you're near each other again.",
+            "Someone who isn't around is shown as away and isn't waited for. You can turn this off in Settings > Pairing.",
+            "/posekit unpair leaves a pairing.",
         ]),
-        ("With a partner on an older version", [
-            "Sync with partner only changes your own screen, and after Line up one of you may have to press Reset. Both work fully once you've both updated.",
+        ("Block", [
+            "Right-click someone and choose Block in PoseKit, or /posekit block Name@World, to stop them pairing with you. Unblock them in Settings > Pairing.",
+        ]),
+        ("Bone Align is back", [
+            "Bone Align, aligning from memory and the pairing tags it feeds work as they did in 3.4.",
         ]),
     ];
 

@@ -129,6 +129,77 @@ public static class PlayDispatch
         });
     }
 
+    /// Offers a scene for three or four: this side plays <paramref name="ownIndex"/>, the other roles go to the other
+    /// members in the group's order, one each. Everyone plays once all of them accepted.
+    public static void OfferGroupScene(Plugin plugin, PoseModInfo mod, PoseModGroup group, PoseModOption option, IReadOnlyList<SceneRole> roles, int ownIndex)
+    {
+        var pairing = plugin.PairingState;
+        if (Plugin.ObjectTable.LocalPlayer is not { } localPlayer || pairing.Members.Count < roles.Count - 1) return;
+        var me = PartnerIdentity.FromCharacter(localPlayer);
+        var whole = GroupRoster.Whole(me, pairing.Members);
+        var map = new int[whole.Count];
+        Array.Fill(map, -1);
+        var free = new Queue<int>(Enumerable.Range(0, roles.Count).Where(index => index != ownIndex));
+        for (var i = 0; i < whole.Count; i++)
+        {
+            if (whole[i].Matches(me.Name, me.World)) map[i] = ownIndex;
+            else if (free.Count > 0) map[i] = free.Dequeue();
+        }
+        OfferGroupScene(plugin, mod, group, option, roles, me, whole, map);
+    }
+
+    /// The same with who has which already decided: <paramref name="map"/> is each member's role (-1: none), in
+    /// roster order.
+    private static void OfferGroupScene(Plugin plugin, PoseModInfo mod, PoseModGroup group, PoseModOption option, IReadOnlyList<SceneRole> roles,
+        PartnerIdentity me, IReadOnlyList<PartnerIdentity> whole, int[] map)
+    {
+        var title = SceneRoles.OfferTitle(option.Name is "" or "Default" ? mod.ModName : option.Name);
+        var wire = string.Concat(map.Select(index => index < 0 ? "-" : index.ToString()));
+        var offers = new List<(PartnerIdentity, int, string, RoleHashes)>();
+        var own = -1;
+        for (var i = 0; i < whole.Count; i++)
+        {
+            if (map[i] < 0) continue;
+            if (whole[i].Matches(me.Name, me.World))
+            {
+                own = map[i];
+                continue;
+            }
+            var role = roles[map[i]];
+            offers.Add((whole[i], map[i], $"{title} (you: {role.Label}, {TriggerButtonText(role.Trigger)})", HashesFor(mod, group, option, role.Trigger)));
+        }
+        if (own < 0 || offers.Count != roles.Count - 1) return;
+
+        var ownTrigger = roles[own].Trigger;
+        plugin.CoupleRelayOutbox.StartScene(title, wire, offers, () =>
+        {
+            var collectionId = plugin.PenumbraIpc.TryGetLocalPlayerCollectionId();
+            PlayOptionTrigger(plugin, mod, group, option, ownTrigger, collectionId,
+                SelectOptionBeforePlay(plugin, mod, group, option, collectionId));
+        });
+    }
+
+    /// A received role of a scene for three or four, when this side can offer the scene back with its role and the
+    /// sender's exchanged: the action that does so. Null when the scene can't be read here, or the two rosters differ.
+    public static Action? FindGroupSwap(Plugin plugin, CoupleRelayRequest request)
+    {
+        if (request is not { Role: { } hashes, Scene: { } offer } || FindRole(plugin, hashes) is not { } found) return null;
+        if (Plugin.ObjectTable.LocalPlayer is not { } localPlayer) return null;
+        var (mod, group, option, _) = found;
+        if (SceneRoles.TryParseGroup(option.Name, group.Name, mod.ModName, option.Triggers) is not { } roles) return null;
+
+        var me = PartnerIdentity.FromCharacter(localPlayer);
+        var whole = GroupRoster.Whole(me, plugin.PairingState.Members);
+        if (whole.Count != offer.Map.Length) return null;
+        var map = offer.Map.Select(c => c == '-' ? -1 : c - '0').ToArray();
+        var mine = whole.FindIndex(member => member.Matches(me.Name, me.World));
+        var theirs = whole.FindIndex(member => member.Matches(request.Sender.Name, request.Sender.World));
+        if (mine < 0 || theirs < 0 || map[mine] != offer.RoleIndex || map[theirs] < 0 || map.Any(index => index >= roles.Count)) return null;
+
+        (map[mine], map[theirs]) = (map[theirs], map[mine]);
+        return () => OfferGroupScene(plugin, mod, group, option, roles, me, whole, map);
+    }
+
     /// The scene a received role belongs to and which side it is, when this side can offer it back
     /// reversed. Null for a role this side doesn't have or can't read as a scene.
     public static (PoseModInfo Mod, PoseModGroup Group, PoseModOption Option, SceneRole Offered, SceneRole Opposite)? FindSwappable(Plugin plugin, RoleHashes role)
@@ -174,7 +245,8 @@ public static class PlayDispatch
 
         var pairing = plugin.PairingState;
         plugin.PlayVerifier.Queue(mod, option, () => ReapplyOption(plugin, mod, group, option));
-        plugin.RecentPlays.Record(pairing.Active && !pairing.SoloPlayEnabled ? pairing.Peer : null, $"{mod.ModDirectory}|{group.Name}|{option.Name}");
+        plugin.RecentPlays.Record(RecentPlays.KeyFor(pairing), $"{mod.ModDirectory}|{group.Name}|{option.Name}");
+        plugin.SlappyBridge.OnPlay(mod.ModName, group.Name, option.Name, TriggerText(trigger));
     }
 
     /// The slash command (without "/") or the pose's display name.
@@ -326,10 +398,20 @@ public static class PlayDispatch
     /// stands on the partner's spot facing their way: couple animations are made with both on one
     /// origin. The offset is only drawn on this player's screen, so each side moves itself; when
     /// SimpleHeels shares offsets with others, only one side may move or they'd swap places.
+    /// In a group of three or four everyone stands on one member's spot: the first of the roster, who doesn't move.
     private static PresetAnchor? JointPlayAnchor(Plugin plugin)
     {
         var pairing = plugin.PairingState;
         if (!pairing.Active || pairing.SoloPlayEnabled || pairing.Peer is not { } peer) return null;
+
+        if (pairing.IsGroup)
+        {
+            if (Plugin.ObjectTable.LocalPlayer is not { } self) return null;
+            var me = PartnerIdentity.FromCharacter(self);
+            // Someone away can't be stood on.
+            var first = GroupRoster.Anchor(me, pairing.Here);
+            return first.Matches(me.Name, me.World) ? null : PresetAnchor.FromPartner(new PartnerAnchor { Partner = first });
+        }
 
         var offsetsShared = plugin.Configuration.BridgeOffsetToSimpleHeels && plugin.SimpleHeelsBridge.IsLoaded;
         if (offsetsShared && Plugin.ObjectTable.LocalPlayer is { } localPlayer &&

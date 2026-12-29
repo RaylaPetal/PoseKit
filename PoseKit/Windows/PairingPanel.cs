@@ -70,7 +70,11 @@ public static class PairingPanel
     {
         ImGui.TextColored(PoseKitUi.Good, "●");
         ImGui.SameLine(0, 6);
-        ImGui.TextWrapped($"Paired with {peer}");
+        ImGui.TextWrapped(state.IsGroup ? $"In a group of {state.Members.Count + 1}" : state.IsAway(peer) ? $"Paired with {peer} (away)" : $"Paired with {peer}");
+        if (!state.IsGroup && state.IsAway(peer) && ImGui.IsItemHovered())
+            ImGui.SetTooltip($"{peer.Name} isn't around. Nothing is sent to them until you're near each other again.");
+        DrawMembers(plugin);
+        DrawInviteMore(plugin, compact: false);
 
         DrawIncomingRelay(plugin, compact: false);
         DrawOutgoingRelay(plugin, compact: false);
@@ -78,7 +82,11 @@ public static class PairingPanel
         PoseKitUi.SectionHeader("Picks");
         var queue = plugin.CoupleQueueService;
         DrawPickRow(PoseKitUi.Accent, "You", queue.QueuedSelectionName);
-        DrawPickRow(PoseKitUi.Info, "Partner", queue.PartnerSelectionName);
+        foreach (var member in state.Members)
+            DrawPickRow(PoseKitUi.Info, state.IsGroup ? member.Name : "Partner", queue.PickOf(member),
+                state.SoloOf(member) ? "playing solo" : "nothing yet");
+        if (state.IsGroup && queue.QueuedSelectionName != null && queue.WaitingFor is { Count: > 0 } waiting)
+            PoseKitUi.TextWrappedDisabled($"Waiting for {PairingListener.Names(waiting)}.");
 
         if (queue.PartnerSelectionName is { } theirs && queue.QueuedSelectionName == null)
         {
@@ -96,7 +104,9 @@ public static class PairingPanel
             ImGui.PopStyleColor();
         }
         else if (state.LocalOverrideEnabled)
-            PoseKitUi.TextWrappedDisabled("Waiting on your partner to enable override too — until then, a second click just replaces your own pick.");
+            PoseKitUi.TextWrappedDisabled(state.IsGroup
+                ? "Waiting on someone else to enable override too — until then, a second click just replaces your own pick."
+                : "Waiting on your partner to enable override too — until then, a second click just replaces your own pick.");
 
         // One-sided; nothing is sent to the partner.
         var soloPlayEnabled = state.SoloPlayEnabled;
@@ -104,14 +114,68 @@ public static class PairingPanel
             state.SetSoloPlayEnabled(soloPlayEnabled);
 
         if (state.SoloPlayEnabled)
-            PoseKitUi.TextWrappedDisabled("Clicks play immediately for you only — nothing is queued, forced, or sent to your partner.");
+            PoseKitUi.TextWrappedDisabled(state.IsGroup
+                ? "Clicks play immediately for you only — nothing is queued or forced, and the group doesn't wait for your pick."
+                : "Clicks play immediately for you only — nothing is queued, forced, or sent to your partner.");
 
         ImGui.Spacing();
-        PoseKitUi.TextWrappedDisabled("Click any preset or animation to queue it — once you've both picked something, both play together.");
+        PoseKitUi.TextWrappedDisabled(state.IsGroup
+            ? "Click any preset or animation to queue it — once everyone has picked something, all play together."
+            : "Click any preset or animation to queue it — once you've both picked something, both play together.");
 
         ImGui.Spacing();
-        if (PoseKitUi.WideButton("Unpair##PoseKitUnpair"))
+        if (PoseKitUi.WideButton(state.IsGroup ? "Leave the group##PoseKitUnpair" : "Unpair##PoseKitUnpair"))
             plugin.PairingListener.Unpair();
+        if (state.IsGroup && ImGui.IsItemHovered())
+            ImGui.SetTooltip("Takes you out. The others stay paired with each other.");
+    }
+
+    /// The members of a group, one a line: click one to make them who the things done with one partner are with (a
+    /// two-role scene, a couple preset, a mod share, Line up, Bone Align, a Slappy & Grabby DPS). Nothing for a pairing of two.
+    public static void DrawMembers(Plugin plugin)
+    {
+        var state = plugin.PairingState;
+        if (!state.IsGroup) return;
+        foreach (var member in state.Members)
+        {
+            var picked = member.Equals(state.Peer);
+            if (ImGui.RadioButton($"{member.Name}##PoseKitMember{member.TellAddress}", picked) && !picked)
+                state.Focus(member);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(picked
+                    ? $"{member}\nWhat you do with one partner is with {member.Name}."
+                    : $"{member}\nClick to do what you do with one partner with {member.Name}.");
+            if (state.IsAway(member))
+            {
+                ImGui.SameLine();
+                ImGui.TextColored(PoseKitUi.Muted, "away");
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip($"{member.Name} isn't around. Nothing is sent to them or waits for them until you're near each other again.");
+            }
+            // Tells are a second apart, so a line to someone not synced takes a moment: worth knowing who.
+            else if (!PairingTransport.ReachedBySync(member))
+            {
+                ImGui.SameLine();
+                ImGui.TextColored(PoseKitUi.Muted, "tells");
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip($"{member.Name} isn't reached through your sync service, so lines go to them as hidden tells,\nabout a second each. A group works best when everyone is synced.");
+            }
+        }
+        if (PairingTransport.Waiting > 1)
+            ImGui.TextColored(PoseKitUi.Muted, $"Sending… ({PairingTransport.Waiting} to go)");
+    }
+
+    /// While paired: the invite into the pairing that is waiting, or a button to invite the targeted player.
+    public static void DrawInviteMore(Plugin plugin, bool compact)
+    {
+        var state = plugin.PairingState;
+        if (DrawOutgoingInvite(plugin, compact)) return;
+        if (state.Members.Count >= PairingState.MostOthers) return;
+        if (PairingTargets.TryGetTargetedIdentity(Plugin.ObjectTable.LocalPlayer) is not { } target || state.IsMember(target)) return;
+        if (Single($"Invite {target.Name}##PoseKitInviteMore", compact))
+            plugin.PairingListener.InitiatePairing(target);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip($"Invite {target} into your pairing: a group of up to four. Everyone needs a PoseKit with groups.");
     }
 
     // The invite and relay prompts below are shared by this panel (full) and the quick library's
@@ -143,7 +207,11 @@ public static class PairingPanel
         if (state.PendingInvite is not { } pending) return false;
 
         if (!compact) ImGui.TextColored(PoseKitUi.Info, "PAIRING INVITE");
-        Prompt(PoseKitUi.Info, compact ? $"{pending.Sender} wants to pair." : $"{pending.Sender} wants to pair with you.", compact);
+        var into = state.PendingGroup is { } group
+            ? PairingListener.Names(group.Members.Where(member => !member.Equals(pending.Sender)).ToList())
+            : null;
+        Prompt(PoseKitUi.Info, into != null ? $"{pending.Sender} invites you into a group with {into}."
+            : compact ? $"{pending.Sender} wants to pair." : $"{pending.Sender} wants to pair with you.", compact);
         switch (Choice("Accept##PoseKitAcceptPairing", "Dismiss##PoseKitDismissPairing", compact))
         {
             case 1: plugin.PairingListener.AcceptPending(); break;
@@ -169,10 +237,17 @@ public static class PairingPanel
     public static void DrawIncomingRelay(Plugin plugin, bool compact)
     {
         var inbox = plugin.CoupleRelayInbox;
+        if (inbox.Armed is { } armed && inbox.Pending == null)
+        {
+            if (!compact) PoseKitUi.SectionHeader("Incoming");
+            Prompt(PoseKitUi.Muted, $"You accepted \"{armed.Name}\". It plays once everyone has.", compact);
+        }
         if (inbox.Pending is not { } incoming) return;
 
         if (!compact) PoseKitUi.SectionHeader("Incoming");
-        Prompt(PoseKitUi.Info, $"{incoming.Sender.Name} wants to play \"{incoming.Name}\" with you.", compact);
+        Prompt(PoseKitUi.Info, incoming.Scene != null
+            ? $"{incoming.Sender.Name} wants to play \"{incoming.Name}\" with the group."
+            : $"{incoming.Sender.Name} wants to play \"{incoming.Name}\" with you.", compact);
         switch (Choice("Accept##PoseKitAcceptCoupleRelay", "Decline##PoseKitDenyCoupleRelay", compact))
         {
             case 1:
@@ -186,7 +261,15 @@ public static class PairingPanel
                 if (!ReferenceEquals(swapChecked, incoming))
                 {
                     swapChecked = incoming;
-                    swappable = PlayDispatch.FindSwappable(plugin, role);
+                    swappable = incoming.Scene == null ? PlayDispatch.FindSwappable(plugin, role) : null;
+                    groupSwap = incoming.Scene != null ? PlayDispatch.FindGroupSwap(plugin, incoming) : null;
+                }
+                if (groupSwap is { } reoffer && Single($"Swap roles with {incoming.Sender.Name}##PoseKitSwapGroupRelay", compact))
+                {
+                    // The decline calls the scene off for everyone; this side then offers it with the two roles exchanged.
+                    inbox.Deny();
+                    reoffer();
+                    break;
                 }
                 if (swappable is { } scene && Single("Swap roles##PoseKitSwapCoupleRelay", compact))
                 {
@@ -200,6 +283,7 @@ public static class PairingPanel
     }
 
     private static CoupleRelayRequest? swapChecked;
+    private static System.Action? groupSwap;
     private static (Penumbra.PoseModInfo Mod, Penumbra.PoseModGroup Group, Penumbra.PoseModOption Option, SceneRole Offered, SceneRole Opposite)? swappable;
 
     /// This side's couple preset or library role waiting on the partner.
@@ -209,7 +293,7 @@ public static class PairingPanel
         if (outbox.PendingPresetName is not { } outgoing) return;
 
         if (!compact) PoseKitUi.SectionHeader("Outgoing");
-        Prompt(compact ? PoseKitUi.Muted : PoseKitUi.Info, $"Waiting for your partner to accept \"{outgoing}\"...", compact);
+        Prompt(compact ? PoseKitUi.Muted : PoseKitUi.Info, $"Waiting for {outbox.PendingWith} to accept \"{outgoing}\"...", compact);
         if (Single("Cancel##PoseKitCancelCoupleRelay", compact))
             outbox.Cancel();
     }
@@ -239,7 +323,7 @@ public static class PairingPanel
     private static bool Single(string label, bool compact) =>
         compact ? ImGui.SmallButton(label) : PoseKitUi.WideButton(label);
 
-    private static void DrawPickRow(Vector4 color, string who, string? pick)
+    private static void DrawPickRow(Vector4 color, string who, string? pick, string none = "nothing yet")
     {
         ImGui.TextColored(color, "●");
         ImGui.SameLine(0, 6);
@@ -248,7 +332,7 @@ public static class PairingPanel
         if (pick != null)
             ImGui.TextWrapped(pick);
         else
-            ImGui.TextColored(PoseKitUi.Muted, "nothing yet");
+            ImGui.TextColored(PoseKitUi.Muted, none);
     }
 
     /// One of a pair of buttons splitting the current row evenly.

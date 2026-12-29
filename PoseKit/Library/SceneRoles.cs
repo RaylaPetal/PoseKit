@@ -85,6 +85,42 @@ public static class SceneRoles
         return null;
     }
 
+    // A scene for three or four may label its roles anything ("A", "Mid", "Dom2"): that every part is "label-pose" and
+    // every pose is another trigger of the option is what makes it one.
+    private static readonly Regex GroupRolePart = new(@"^\s*([a-z]+\d*)(?:\s*-\s*|\s+)([a-z0-9]+)\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// The roles of a scene for three or four, in the order the name gives them: "[A-x, B-y, C-z]" or
+    /// "(Dom1-a/Dom2-b/Sub-c)", each pose one of the option's triggers and no two the same. Null for anything else.
+    public static IReadOnlyList<SceneRole>? TryParseGroup(string optionName, string groupName, string modName, IReadOnlyList<PoseTriggerHint> triggers)
+    {
+        if (triggers.Count < 3) return null;
+        foreach (var name in new[] { optionName, groupName, modName })
+        {
+            foreach (Match enclosed in Enclosed.Matches(name))
+            {
+                var parts = enclosed.Groups[1].Value.Split(['/', ',']);
+                if (parts.Length is < 3 or > Pairing.GroupRoster.MostMembers) continue;
+
+                var roles = new List<SceneRole>();
+                foreach (var part in parts)
+                {
+                    var match = GroupRolePart.Match(part);
+                    if (!match.Success || Resolve(match.Groups[2].Value, triggers) is not { } trigger || roles.Any(role => role.Trigger == trigger)) break;
+                    var raw = match.Groups[1].Value;
+                    roles.Add(new SceneRole(char.ToUpperInvariant(raw[0]) + raw[1..].ToLowerInvariant(), trigger));
+                }
+                if (roles.Count != parts.Length) continue;
+                // Two roles with one label ("Sub, Sub") are told apart by their place.
+                var repeated = roles.GroupBy(role => role.Label).Where(same => same.Count() > 1).Select(same => same.Key).ToHashSet();
+                for (var i = 0; i < roles.Count; i++)
+                    if (repeated.Contains(roles[i].Label)) roles[i] = roles[i] with { Label = $"{roles[i].Label} {i + 1}" };
+                return roles;
+            }
+        }
+        return null;
+    }
+
     private static bool IsDominant(string label) =>
         label.StartsWith("dom", StringComparison.OrdinalIgnoreCase) ||
         label.StartsWith("fdom", StringComparison.OrdinalIgnoreCase) ||

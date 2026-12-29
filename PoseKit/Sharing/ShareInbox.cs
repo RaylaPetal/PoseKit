@@ -378,7 +378,7 @@ public sealed class ShareInbox : IDisposable
     /// Only while still paired with the sender: after the pairing ends, nobody is listening for it.
     private void Reply(Session current, ShareAnswer answer)
     {
-        if (plugin.PairingState.Active && current.Sender.Equals(plugin.PairingState.Peer))
+        if (plugin.PairingState.IsMember(current.Sender))
             PairingTransport.Send(current.Sender, PairingComposer.ComposeShareAnswer(current.Offer.Id, answer));
     }
 

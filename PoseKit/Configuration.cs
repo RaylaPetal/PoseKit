@@ -71,6 +71,17 @@ public class Configuration : IPluginConfiguration
     /// file on the next save.
     public bool SyncTransport { get; set; } = true;
 
+    /// A pairing lasts until someone unpairs: kept per character ("Name@World") between sessions, and a member who
+    /// goes silent is away instead of out (Pairing/PairingKeeper).
+    public bool KeepPairings { get; set; } = true;
+    public System.Collections.Generic.Dictionary<string, Pairing.SavedPairing> SavedPairings { get; set; } = new(System.StringComparer.OrdinalIgnoreCase);
+
+    /// Players ("Name@World") whose invites and lines are ignored.
+    public System.Collections.Generic.List<string> BlockedPlayers { get; set; } = [];
+
+    /// In a group, targeting a member makes them the one the things done with one partner are with.
+    public bool PickByTarget { get; set; } = true;
+
     /// Matches the partner's loop to this player's on this screen after each paired play, and keeps it matched.
     public bool SyncLoopsAfterPlay { get; set; } = true;
 
@@ -114,6 +125,15 @@ public class Configuration : IPluginConfiguration
 
     /// The Penumbra sort folder a received mod was last installed into ("" = top level), offered first next time.
     public string ShareInstallFolder { get; set; } = "";
+
+    /// A library play whose name states an act starts the matching Slappy & Grabby DPS with the partner.
+    public bool SlappyStartWithPlay { get; set; }
+
+    /// The player's side of a Slappy & Grabby DPS: theirs into the player's spot (true) or the player's into theirs.
+    public bool SlappyReceive { get; set; }
+
+    /// The spot last picked in the Together panel (Slappy & Grabby's numbering).
+    public int SlappySpot { get; set; }
 
     public CharacterPoseConfig GetOrCreateCharacterConfig(uint homeWorldId, string characterName)
     {

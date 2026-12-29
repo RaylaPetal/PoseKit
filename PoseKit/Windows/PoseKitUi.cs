@@ -118,6 +118,10 @@ internal static class PoseKitUi
         DrawStatus("Penumbra", plugin.PenumbraIpc.IsAvailable);
         ImGui.SameLine(0, 16);
         DrawStatus("SimpleHeels", plugin.SimpleHeelsBridge.IsLoaded);
+        ImGui.SameLine(0, 16);
+        // Watched here too, so the dot notices it being unloaded while the Together panel is closed.
+        plugin.SlappyBridge.Watch();
+        DrawStatus(Slappy.SlappyBridge.Name, plugin.SlappyBridge.Installed);
     }
 
     private static void DrawStatus(string name, bool detected)
@@ -395,7 +399,7 @@ internal static class PoseKitUi
     {
         var queue = plugin.CoupleQueueService;
         var isOwn = queue.QueuedSelectionName == label;
-        var isPartner = queue.PartnerSelectionName == label;
+        var isPartner = queue.PickedByMember(label);
         return isOwn && isPartner ? PickState.Both : isOwn ? PickState.Own : isPartner ? PickState.Partner : PickState.None;
     }
 

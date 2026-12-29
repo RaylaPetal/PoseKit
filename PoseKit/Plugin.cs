@@ -60,6 +60,7 @@ public sealed class Plugin : IDalamudPlugin
     public PartnerLoopSync LoopSync { get; init; }
     /// Puts the player on the partner's spot without playing anything, and nudges the result.
     public LineUpService LineUp { get; init; }
+    public Slappy.SlappyBridge SlappyBridge { get; init; }
     /// The optional keys, and the actions they can have.
     public Input.QuickActions QuickActions { get; init; }
     /// Hides everything PoseKit draws, for pictures ("/posekit clear").
@@ -111,6 +112,7 @@ public sealed class Plugin : IDalamudPlugin
     public PairingState PairingState { get; init; }
     public PairingListener PairingListener { get; init; }
     private PairingContextMenu PairingContextMenu { get; init; }
+    public PairingKeeper PairingKeeper { get; init; }
     private PairingInviteNotifier PairingInviteNotifier { get; init; }
     public CoupleQueueService CoupleQueueService { get; init; }
     public CouplePresetCaptureService CouplePresetCaptureService { get; init; }
@@ -177,12 +179,13 @@ public sealed class Plugin : IDalamudPlugin
         PenumbraPoseScanner = new PenumbraPoseScanner(PenumbraIpc, Configuration);
 
         PairingListener = new PairingListener(PairingState);
-        SyncOutbox = new SyncOutbox(Configuration, SimpleHeelsTags, PairingListener.Handle);
-        PairingTransport.Configure(SyncOutbox);
+        PairingKeeper = new PairingKeeper(Configuration, PairingState, PairingListener);
+        SyncOutbox = new SyncOutbox(Configuration, SimpleHeelsTags, PairingState, PairingListener.Handle);
+        PairingTransport.Configure(SyncOutbox, PairingState);
 #if DEBUG
         P2pTest = new Sharing.P2pTest(PairingState, PairingListener, PluginInterface.GetPluginConfigDirectory());
 #endif
-        PairingContextMenu = new PairingContextMenu(ContextMenu, PairingState, PairingListener);
+        PairingContextMenu = new PairingContextMenu(ContextMenu, PairingState, PairingListener, PairingKeeper);
         PairingInviteNotifier = new PairingInviteNotifier(NotificationManager, PairingState, PairingListener);
         CoupleQueueService = new CoupleQueueService(PairingState, PairingListener);
         CouplePresetCaptureService = new CouplePresetCaptureService(PairingState, PairingListener, PresetManager);
@@ -202,6 +205,7 @@ public sealed class Plugin : IDalamudPlugin
         AutoAlign = new Bones.AutoAlignCoordinator(this);
         LoopSync = new PartnerLoopSync(this);
         LineUp = new LineUpService(this);
+        SlappyBridge = new Slappy.SlappyBridge(this);
         SeatPlacement = new SeatPlacement(this);
         SeatSnapMemory = new SeatSnapMemory(PluginInterface.GetPluginConfigDirectory());
         PairingTags = new PairingTagService(PluginInterface.GetPluginConfigDirectory(), AlignmentMemory, PenumbraIpc.TryGetModDirectory, () => PenumbraIpc.TryGetModList()?.Keys);
@@ -220,23 +224,21 @@ public sealed class Plugin : IDalamudPlugin
         };
 
         // Resolve a forced pick: preset by name, then mod pose by hash, then by label.
-        PairingListener.ForceSelectionReceived += (_, name, hashes) =>
+        PairingListener.ForceSelectionReceived += (sender, name, hashes) =>
         {
+            // In a group only members with override on take it; the rest keep their own pick.
+            if (!PairingState.TakesForcedPick) return;
             var preset = PresetManager.Presets.FirstOrDefault(p => p.Name == name);
             if (preset != null) { PlayPreset(preset); return; }
             if (PenumbraPosePanel.TryPlayByHash(this, hashes)) return;
             if (PenumbraPosePanel.TryPlayByLabel(this, name)) return;
-            ChatGui.Print($"[PoseKit] Partner picked \"{name}\", but it wasn't found in your list.");
+            ChatGui.Print($"[PoseKit] {sender.Name} picked \"{name}\", but it wasn't found in your list.");
         };
 
-        // Tell a new partner about an override that was already on before pairing.
-        var wasPairingActive = false;
-        PairingState.Changed += () =>
-        {
-            if (PairingState.Active && !wasPairingActive && PairingState.LocalOverrideEnabled)
-                PairingListener.SendOverrideToggle(PairingState.LocalOverrideEnabled);
-            wasPairingActive = PairingState.Active;
-        };
+        // Tell a new partner or member about an override (and in a group, solo play) that was already on.
+        PairingState.MemberJoined += PairingListener.SendStandingTo;
+        PairingState.MemberBack += PairingListener.SendStandingTo;
+        PairingState.SoloPlayChanged += () => PairingListener.SendSolo(PairingState.SoloPlayEnabled);
 
         ConfigWindow = new ConfigWindow(this);
         MainWindow = new MainWindow(this);
@@ -282,6 +284,9 @@ public sealed class Plugin : IDalamudPlugin
         {
             HelpMessage = "Toggle the PoseKit window.\n" +
                           "/posekit lib → Toggle the quick library.\n" +
+                          "/posekit pair [Name Surname@World] → Invite your target (or the named player) to pair; while paired, into your group (up to four).\n" +
+                          "/posekit with [name] → In a group: who the things you do with one partner are with. No name picks the next member.\n" +
+                          "/posekit unpair → Leave the pairing; the others stay together.\n" +
                           "/posekit clear → Hide everything PoseKit draws, or bring it back.\n" +
                           "/posekit changelog → Show what's new.\n" +
                           "/posekit tfc → Toggle freecam.\n" +
@@ -346,6 +351,7 @@ public sealed class Plugin : IDalamudPlugin
         AutoAlign.Dispose();
         BoneAlign.Dispose();
         PairingContextMenu.Dispose();
+        PairingKeeper.Dispose();
         PairingInviteNotifier.Dispose();
         PairingListener.Dispose();
 
@@ -391,7 +397,9 @@ public sealed class Plugin : IDalamudPlugin
         PoseTrigger.Tick();
         PoseLock.Tick(currentPose);
         PairingTransport.Tick();
+        PairingKeeper.Tick();
         PairingListener.Tick();
+        PickTargetedMember();
         ShareOutbox.Tick();
         ShareInbox.Tick();
         CoupleQueueService.Tick();
@@ -402,6 +410,7 @@ public sealed class Plugin : IDalamudPlugin
         BoneAlign.Tick();
         AutoAlign.Tick();
         LoopSync.Tick();
+        SlappyBridge.Tick();
         ContactObserver.Tick();
         PlayVerifier.Tick();
 #if DEBUG
@@ -548,11 +557,11 @@ public sealed class Plugin : IDalamudPlugin
         LoadedPreset = pose;
     }
 
-    /// Paired with the partner it was captured from: relays their half and waits for the answer.
+    /// Paired with the partner it was captured from (in a group, as one of its members): relays their half and waits for the answer.
     /// Otherwise only this side's half plays.
     public void PlayCouplePreset(NamedPose pose)
     {
-        if (pose.PartnerHalf is { } half && PairingState.Active && PairingState.Peer is { } peer && peer.Equals(half.Partner))
+        if (pose.PartnerHalf is { } half && PairingState.IsMember(half.Partner))
         {
             CoupleRelayOutbox.Start(pose);
             return;
@@ -715,6 +724,88 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    /// "/posekit pair [Name Surname@World]": the target without a name. While paired it invites into the pairing.
+    private void PairByCommand(string address)
+    {
+        PartnerIdentity target;
+        if (address.Length > 0)
+        {
+            if (!PartnerIdentity.TryParse(address, out target, out var error))
+            {
+                ChatGui.PrintError($"[PoseKit] {error}");
+                return;
+            }
+        }
+        else if (PairingTargets.TryGetTargetedIdentity(ObjectTable.LocalPlayer) is { } targeted) target = targeted;
+        else
+        {
+            ChatGui.PrintError("[PoseKit] Target a player first, or name one: /posekit pair Name Surname@World");
+            return;
+        }
+
+        if (PairingState.IsMember(target)) ChatGui.Print($"[PoseKit] You're already paired with {target.Name}.");
+        else if (PairingState.OutgoingInvite is { } waiting) ChatGui.PrintError($"[PoseKit] Still waiting for {waiting.Target.Name} to answer your invite.");
+        else PairingListener.InitiatePairing(target);
+    }
+
+    /// "/posekit block [Name@World]" and "/posekit unblock Name@World"; block with no name takes the target.
+    private void BlockByCommand(bool block, string address)
+    {
+        if (address.Length == 0 && block && PairingTargets.TryGetTargetedIdentity(ObjectTable.LocalPlayer) is { } targeted)
+        {
+            PairingKeeper.Block(targeted);
+            return;
+        }
+        if (!PartnerIdentity.TryParse(address, out var who, out _))
+        {
+            ChatGui.PrintError(block
+                ? "[PoseKit] Target a player first, or name one: /posekit block Name Surname@World"
+                : "[PoseKit] Name who to unblock: /posekit unblock Name Surname@World. Settings > Pairing lists who you blocked.");
+            return;
+        }
+        if (block) PairingKeeper.Block(who);
+        else if (PairingKeeper.IsBlocked(who)) PairingKeeper.Unblock(who.TellAddress);
+        else ChatGui.Print($"[PoseKit] {who} isn't blocked.");
+    }
+
+    private nint targetSeen;
+
+    /// In a group, targeting a member picks them. Only as the target changes, so a pick made another way stands.
+    private void PickTargetedMember()
+    {
+        if (!Configuration.PickByTarget || !PairingState.IsGroup) return;
+        var target = TargetManager.Target;
+        var address = target?.Address ?? 0;
+        if (address == targetSeen) return;
+        targetSeen = address;
+        if (target is not IPlayerCharacter player) return;
+        if (PairingState.Find(PartnerIdentity.FromCharacter(player)) is { } member && !member.Equals(PairingState.Peer))
+            PairingState.Focus(member);
+    }
+
+    /// "/posekit with <name>": which member of a group the things done with one partner are with. No name goes to the next.
+    private void FocusByCommand(string name)
+    {
+        var members = PairingState.Members;
+        if (members.Count == 0)
+        {
+            ChatGui.Print("[PoseKit] You aren't paired.");
+            return;
+        }
+        var current = PairingState.Peer is { } peer ? members.ToList().IndexOf(peer) : -1;
+        var picked = name.Length == 0
+            ? members[(current + 1) % members.Count]
+            : members.FirstOrDefault(member => member.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase) ||
+                                               member.TellAddress.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (name.Length > 0 && !members.Any(member => member.Equals(picked)))
+        {
+            ChatGui.PrintError($"[PoseKit] Nobody in your group is called \"{name}\".");
+            return;
+        }
+        PairingState.Focus(picked);
+        ChatGui.Print($"[PoseKit] Now with {picked.Name}.");
+    }
+
     private void OnCommand(string command, string args)
     {
         var splitArgs = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -737,6 +828,31 @@ public sealed class Plugin : IDalamudPlugin
         if (string.Equals(splitArgs[0], "unlock", StringComparison.OrdinalIgnoreCase))
         {
             UnlockMovement();
+            return;
+        }
+
+        if (string.Equals(splitArgs[0], "pair", StringComparison.OrdinalIgnoreCase))
+        {
+            PairByCommand(args[(args.IndexOf("pair", StringComparison.OrdinalIgnoreCase) + 4)..].Trim());
+            return;
+        }
+
+        if (string.Equals(splitArgs[0], "unpair", StringComparison.OrdinalIgnoreCase) || string.Equals(splitArgs[0], "leave", StringComparison.OrdinalIgnoreCase))
+        {
+            if (PairingState.Active) PairingListener.Unpair();
+            else ChatGui.Print("[PoseKit] You aren't paired.");
+            return;
+        }
+
+        if (string.Equals(splitArgs[0], "block", StringComparison.OrdinalIgnoreCase) || string.Equals(splitArgs[0], "unblock", StringComparison.OrdinalIgnoreCase))
+        {
+            BlockByCommand(string.Equals(splitArgs[0], "block", StringComparison.OrdinalIgnoreCase), args[(args.IndexOf(splitArgs[0], StringComparison.OrdinalIgnoreCase) + splitArgs[0].Length)..].Trim());
+            return;
+        }
+
+        if (string.Equals(splitArgs[0], "with", StringComparison.OrdinalIgnoreCase))
+        {
+            FocusByCommand(args[(args.IndexOf("with", StringComparison.OrdinalIgnoreCase) + 4)..].Trim());
             return;
         }
 

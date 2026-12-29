@@ -67,6 +67,15 @@ button, the partner's `posekitloopsync`, or a paired play (`SyncLoopsAfterPlay`)
 (`EmoteSyncCommand`) is the other one: it restarts everyone nearby. `LoopReader` is adapted from Entwine (MIT,
 `THIRD-PARTY-NOTICES.md`, shipped in the plugin zip).
 
+**Slappy & Grabby** (`Slappy/SlappyBridge.cs`, `Windows/SlappyPanel.cs`): everything done to bodies is asked of Slappy & Grabby through its
+IPC (`GrabbySlappy.*`, API version 2): DPS start/end/stop, pairs, speed and the heart buttons. PoseKit bends, links and syncs
+nothing itself; its own body code (the 3.5 testing builds, branch `body-rework`) was dropped because it broke with each of
+their updates, so don't rebuild it here. Most gates answer only on the framework thread: windows queue calls and read the
+last poll (`Tick`). The section shows only when the plugin is installed. "Start it with a play" (off by default) reads the
+spot from the play's names (`SlappyActs`), starts on the player's saved side and ends with the pose; the taking side waits
+a second longer and skips a link already running, so two PoseKits don't both start it. They have no gate for resting hands,
+hug, kiss, slaps, undress or toys.
+
 **Lalafells** are left out of loop sync and Line up (`Lalafells.Is`: own or drawn race).
 
 **Quick controls** (`Input/`): `QuickActions.All` lists what a key can do, each calling its button's method; a new action is
@@ -105,6 +114,29 @@ partner) that recomputes the offset on replay. Couple presets carry the partner'
 - 3.1.x used a Cloudflare relay (`posekit-relay`); it was deleted with 3.2.0.0 and its code removed. Don't bring back
   a server, for messages or for files: Cloudflare usage is billed against an account shared with Oathbound, and the free
   alternatives were too small or unreliable. Mod sharing is direct between the two PCs for this reason.
+- Groups (the plan is in `openspec/changes/group-pairing/design.md`; its body parts were dropped with the body code): a
+  pairing holds up to three others (`PairingState.Members`, `GroupId`), a full mesh with no host. `Peer` is the member
+  in focus, "the picked one" (`Focus`, `/posekit with`, targeting with `PickByTarget`), so everything written for one
+  partner (Line up, Bone Align, the Slappy & Grabby bridge) acts with them. `GroupRoster` (pure) holds the roster rules:
+  `posekitginvite`, `posekitgjoin`, `posekitgroster` go to each member by itself, a roster is taken only from a member
+  or the inviter, adds only and never removes (leaving is `posekitunpair`). `posekitcaps g1` says a build knows groups;
+  one that doesn't is never put in a group of three. `PairingTransport.SendGroup` is one outbox event addressed to the
+  group id's hash plus a tell to each member the outbox can't reach; the tell queue is capped at 16 and a `repeatKey`
+  keeps only the latest of a repeating line. A pairing of two sends exactly the old lines. `CoupleQueueService` holds a
+  pick per member and plays when every non-solo member has one (60 s); the joint play's anchor is the roster's first
+  member; `SceneRoles` takes three or four roles (`posekitrole @<sceneId> …`, `posekitrolego`, `posekitrolecancel`).
+  Loop sync runs with every member; couple presets and mod sharing stay with the picked member.
+- Kept pairings (`PairingKeeper`, setting `KeepPairings`, on by default): a pairing lasts until someone unpairs. It is
+  saved per character (`Configuration.SavedPairings`) and comes back at login with every member *away*
+  (`PairingState.IsAway`/`Here`): nothing is sent to someone away, and the queue and the joint anchor don't count them.
+  Only `PairingListener.Presence` reaches them: a `posekitcaps` hello once they stand near (four at most, since someone
+  without PoseKit sees each as a tell), and any line heard from them brings them back (`MemberBack`). A member not near
+  and silent 30 min goes away instead of being dropped. A hello from someone who isn't a member is answered with one
+  unpair (`AnswerStale`), which is how an Unpair reaches a member who was away. With the setting off, the old two-hour
+  timeout applies.
+- Block (`PairingKeeper.Block`, `Configuration.BlockedPlayers`, `/posekit block|unblock`, the context menu, Settings >
+  Pairing): every line of a blocked character is dropped at the top of `Handle`, invites included; blocking a member
+  leaves the pairing first.
 - Relays (couple presets, library roles) are answered exactly once; `CoupleRelayOutbox` plays this side only after
   `Accepted`. Picks normally go through `CoupleQueueService` (both pick, then both play); "override" and "solo"
   change that.

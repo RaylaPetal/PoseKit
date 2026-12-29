@@ -4,13 +4,13 @@ using Dalamud.Game.Gui.Dtr;
 namespace PoseKit.Windows;
 
 /// <summary>
-/// The optional entry in the server info bar, which says whether the player is paired. The partner's name is only in the
+/// The optional entry in the server info bar, which says whether the player is paired. The names are only in the
 /// tooltip, since the bar is in every screenshot and stream. There's no entry at all while the setting is off.
 /// </summary>
 public sealed class InfoBar(Plugin plugin) : IDisposable
 {
     private IDtrBarEntry? entry;
-    private (bool Shown, Pairing.PartnerIdentity? Peer)? current;
+    private (bool Shown, string? With)? current;
 
     public void Dispose() => Remove();
 
@@ -23,7 +23,7 @@ public sealed class InfoBar(Plugin plugin) : IDisposable
         }
 
         var state = plugin.PairingState;
-        var wanted = (Shown: !plugin.Screen.Cleared, Peer: state.Active ? state.Peer : null);
+        var wanted = (Shown: !plugin.Screen.Cleared, With: state.Active ? string.Join(", ", state.Members) : null);
         if (entry != null && current == wanted) return;
         current = wanted;
 
@@ -37,8 +37,8 @@ public sealed class InfoBar(Plugin plugin) : IDisposable
             };
         }
         entry.Shown = wanted.Shown;
-        entry.Text = wanted.Peer != null ? "PoseKit: paired" : "PoseKit: not paired";
-        entry.Tooltip = (wanted.Peer is { } peer ? $"Paired with {peer}" : "Not paired") +
+        entry.Text = wanted.With != null ? "PoseKit: paired" : "PoseKit: not paired";
+        entry.Tooltip = (wanted.With is { } with ? $"Paired with {with}" : "Not paired") +
                         "\nClick to open or close PoseKit. Right-click for the quick library.";
     }
 

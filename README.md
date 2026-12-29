@@ -26,6 +26,8 @@ Presets can remember *where* they happened: a spot in the world, a piece of furn
 
 ### 💞 Pairing
 Pair up with someone to play together: target them and press Pair, or invite them by name. Both of you need PoseKit 3.2 or newer (3.0 works too; 3.1 doesn't).
+A pairing lasts until one of you unpairs: it is still there after a logout, and picks up again when you're near each other. Right-click someone and choose Block in PoseKit (or `/posekit block Name@World`) to stop them pairing with you.
+Up to four can be paired at once: any of you invites the next one in the same way, and everyone in it needs a build with groups.
 
 ### 🦴 Bone Align
 Pick a body part on you and one on your partner, press **Align**, and PoseKit aligns the body parts for you.
@@ -84,6 +86,9 @@ PoseKit has no server. Pairing messages travel in one of two ways:
   nearby, or anyone without SimpleHeels. PoseKit hides them on both sides, but other tell windows may still show them.
 
 Who a message is from always comes from the game, never from its text.
+
+In a group of three or four, each of you messages the others directly; nobody is the host. What concerns only two of
+you (an ask and its answer, a mod share) goes to that one member.
 
 ---
 

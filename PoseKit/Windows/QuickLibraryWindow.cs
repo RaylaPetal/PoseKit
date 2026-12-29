@@ -98,13 +98,15 @@ public sealed class QuickLibraryWindow : Window, IDisposable
 
         if (state.Active && state.Peer is { } peer)
         {
-            PoseKitUi.StatusDot(PoseKitUi.Good, $"PAIRED WITH {peer}");
-            const string unpairLabel = "Unpair##PoseKitLibraryUnpair";
+            PoseKitUi.StatusDot(PoseKitUi.Good, state.IsGroup ? $"IN A GROUP OF {state.Members.Count + 1}" : $"PAIRED WITH {peer}");
+            var unpairLabel = state.IsGroup ? "Leave##PoseKitLibraryUnpair" : "Unpair##PoseKitLibraryUnpair";
             ImGui.SameLine();
             var unpairX = ImGui.GetWindowContentRegionMax().X - PoseKitUi.ButtonWidth(unpairLabel);
             if (ImGui.GetCursorPosX() < unpairX) ImGui.SetCursorPosX(unpairX);
             if (ImGui.SmallButton(unpairLabel))
                 plugin.PairingListener.Unpair();
+            PairingPanel.DrawMembers(plugin);
+            PairingPanel.DrawInviteMore(plugin, compact: true);
 
             PairingPanel.DrawIncomingRelay(plugin, compact: true);
             PairingPanel.DrawOutgoingRelay(plugin, compact: true);
@@ -117,15 +119,21 @@ public sealed class QuickLibraryWindow : Window, IDisposable
                 // wrap one character per line.
                 ImGui.PushTextWrapPos(ImGui.GetContentRegionMax().X - 4);
                 ImGui.TextColored(PoseKitUi.Accent, $"You queued: {mine}");
-                ImGui.TextColored(PoseKitUi.Muted, $"Waiting for {peer.Name} to pick.");
+                var waiting = queue.WaitingFor;
+                ImGui.TextColored(PoseKitUi.Muted, $"Waiting for {(waiting.Count > 0 ? PairingListener.Names(waiting) : peer.Name)} to pick.");
                 ImGui.PopTextWrapPos();
             }
 
-            // The partner picked and this side hasn't: their animation's options, to play along.
-            if (queue.PartnerSelectionName is { } theirs && queue.QueuedSelectionName == null &&
-                PoseKitUi.TintedHeader($"{peer.Name} picked: {theirs}##PoseKitLibraryPartnerPick", PoseKitUi.HeaderPartnerPick))
+            // A member picked and this side hasn't: their animation's options, to play along.
+            if (queue.QueuedSelectionName == null)
             {
-                PairingPanel.DrawQuickPick(plugin, theirs);
+                foreach (var (member, theirs) in queue.Picks)
+                {
+                    ImGui.PushID(member.TellAddress);
+                    if (PoseKitUi.TintedHeader($"{member.Name} picked: {theirs}###PoseKitLibraryPartnerPick", PoseKitUi.HeaderPartnerPick))
+                        PairingPanel.DrawQuickPick(plugin, theirs);
+                    ImGui.PopID();
+                }
             }
         }
         else if (PairingPanel.DrawPendingInvite(plugin, compact: true) || PairingPanel.DrawOutgoingInvite(plugin, compact: true))
@@ -353,16 +361,16 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         ImGui.TreePop();
     }
 
-    /// What was last played with this partner, or alone when unpaired or playing solo.
+    /// What was last played with this partner or this group, or alone when unpaired or playing solo.
     private bool DrawRecent(ILibraryContext context, Guid? collectionId, string? expandReason)
     {
         var pairing = plugin.PairingState;
-        var partner = pairing.Active && !pairing.SoloPlayEnabled ? pairing.Peer : null;
-        var rows = view.GetRecent(plugin.LibraryIndex, plugin.LibraryIndexVersion, plugin.RecentPlays.Get(partner), plugin.Configuration, context, search);
+        var listKey = RecentPlays.KeyFor(pairing);
+        var rows = view.GetRecent(plugin.LibraryIndex, plugin.LibraryIndexVersion, plugin.RecentPlays.Get(listKey), plugin.Configuration, context, search);
         if (rows.Count == 0) return false;
 
         PoseKitUi.OpenOnce("library|recent", expandReason);
-        var title = partner is { } peer ? $"Recent with {peer.Name}" : "Recent";
+        var title = listKey == null ? "Recent" : pairing.IsGroup ? "Recent with this group" : $"Recent with {pairing.Members[0].Name}";
         if (PoseKitUi.TintedHeader($"{title}  ({rows.Count})###PoseKitLibraryRecent", PoseKitUi.HeaderRecent))
         {
             ImGui.PushID("PoseKitRecent");
@@ -445,6 +453,7 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         DrawTagMenu(entry);
 
         if (entry.Scene is { } scene) DrawScene(row, scene, rowRight);
+        else if (entry.GroupScene is { } roles) DrawGroupScene(row, roles, rowRight);
 
         for (var t = 0; t < row.Triggers.Count; t++)
         {
@@ -575,6 +584,43 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             if (!swappedScenes.Add(entry.Id))
                 swappedScenes.Remove(entry.Id);
         }
+    }
+
+    /// Which role of a scene for three or four the player took, when not the first.
+    private readonly Dictionary<string, int> groupSceneRole = [];
+
+    /// A scene for three or four: this side's role (click to take the next), who gets the others, and one click to
+    /// offer it to them all. Shown only with enough members for its roles.
+    private void DrawGroupScene(LibraryView.Row row, IReadOnlyList<SceneRole> roles, float rowRight)
+    {
+        var pairing = plugin.PairingState;
+        if (!pairing.Active || pairing.SoloPlayEnabled || pairing.Members.Count < roles.Count - 1) return;
+
+        var entry = row.Entry;
+        var own = groupSceneRole.GetValueOrDefault(entry.Id) % roles.Count;
+        ImGui.TextColored(PoseKitUi.Muted, $"You: {roles[own].Label} ({PlayDispatch.TriggerButtonText(roles[own].Trigger)})");
+        var next = 0;
+        foreach (var member in pairing.Members.Take(roles.Count - 1))
+        {
+            if (next == own) next++;
+            var text = $"{member.Name}: {roles[next].Label} ({PlayDispatch.TriggerButtonText(roles[next].Trigger)})";
+            SameLineIfFits(ImGui.CalcTextSize(text).X, rowRight, 8);
+            ImGui.TextColored(PoseKitUi.Muted, text);
+            next++;
+        }
+
+        var canPlay = row.Triggers.Contains(roles[own].Trigger);
+        using (ImRaii.Disabled(!canPlay || plugin.CoupleRelayOutbox.PendingPresetName != null))
+        {
+            if (ImGui.SmallButton("Play together##PoseKitLibraryPlayGroupScene"))
+                PlayDispatch.OfferGroupScene(plugin, entry.Mod, entry.Group, entry.Option, roles, own);
+        }
+        if (!canPlay && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Your role of this animation can't play from where you are. Try another role.");
+
+        ImGui.SameLine(0, RowItemSpacing);
+        if (ImGui.SmallButton("Other role##PoseKitLibraryGroupSceneRole"))
+            groupSceneRole[entry.Id] = (own + 1) % roles.Count;
     }
 
     private const float RowItemSpacing = 6;

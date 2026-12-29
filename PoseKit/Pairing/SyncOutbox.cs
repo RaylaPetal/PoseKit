@@ -11,7 +11,8 @@ using Dalamud.Plugin.Services;
 using PoseKit.Sync;
 
 /// <summary>One outbox event: a protocol line (without its leading "posekit") for the character whose
-/// <see cref="SyncOutbox.Hash"/> is <paramref name="Target"/>, numbered within the sender's session.</summary>
+/// <see cref="SyncOutbox.Hash(PartnerIdentity)"/> is <paramref name="Target"/>, or for every member of the group whose id hashes to it, numbered within the
+/// sender's session.</summary>
 public sealed record OutboxEvent(string Target, int Seq, string Line);
 
 /// <summary>A parsed <c>PoseKitMx</c> tag: the sender's session token and its most recent events, oldest first.</summary>
@@ -42,6 +43,7 @@ public sealed class SyncOutbox : IDisposable
     private readonly Configuration configuration;
     private readonly SimpleHeelsTags tags;
     private readonly Action<PartnerIdentity, string> received;
+    private readonly PairingState pairing;
 
     private string token = NewToken();
     private int seq;
@@ -53,8 +55,9 @@ public sealed class SyncOutbox : IDisposable
     private DateTime nextPoll = DateTime.MinValue;
 
     /// <param name="received">Called with (sender, full protocol line) for each new event addressed to this player.</param>
-    public SyncOutbox(Configuration configuration, SimpleHeelsTags tags, Action<PartnerIdentity, string> received)
+    public SyncOutbox(Configuration configuration, SimpleHeelsTags tags, PairingState pairing, Action<PartnerIdentity, string> received)
     {
+        this.pairing = pairing;
         this.configuration = configuration;
         this.tags = tags;
         this.received = received;
@@ -83,6 +86,13 @@ public sealed class SyncOutbox : IDisposable
     public static string Hash(PartnerIdentity identity)
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(identity.TellAddress.ToLowerInvariant()));
+        return Convert.ToHexString(bytes, 0, HashLength / 2).ToLowerInvariant();
+    }
+
+    /// A group's address: the same 8 hex digits, of its id. Only its members know the id.
+    public static string Hash(string groupId)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(groupId.ToLowerInvariant()));
         return Convert.ToHexString(bytes, 0, HashLength / 2).ToLowerInvariant();
     }
 
@@ -185,8 +195,27 @@ public sealed class SyncOutbox : IDisposable
         if (!protocolLine.StartsWith(LinePrefix, StringComparison.OrdinalIgnoreCase)) return false;
         var line = protocolLine[LinePrefix.Length..];
         if (line.Length == 0 || !CanReach(target)) return false;
-        var added = new OutboxEvent(Hash(target), seq + 1, line);
-        // Alone it must fit, or Format would drop it and the partner would never see it.
+        if (!Add(Hash(target), line)) return false;
+        Plugin.Log.Debug($"[PoseKit] Outbox to {target}: #{seq} {protocolLine}");
+        return true;
+    }
+
+    /// Puts a protocol line in the outbox for every member of the group, as one event. False when this outbox isn't
+    /// published or the line can't fit; the caller sends tells instead. Which members it reaches is <see cref="CanReach"/>.
+    public bool TrySendGroup(string groupId, string protocolLine)
+    {
+        if (!protocolLine.StartsWith(LinePrefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var line = protocolLine[LinePrefix.Length..];
+        if (line.Length == 0 || !configuration.SyncTransport || !IsPublished) return false;
+        if (!Add(Hash(groupId), line)) return false;
+        Plugin.Log.Debug($"[PoseKit] Outbox to the group: #{seq} {protocolLine}");
+        return true;
+    }
+
+    private bool Add(string target, string line)
+    {
+        var added = new OutboxEvent(target, seq + 1, line);
+        // Alone it must fit, or Format would drop it and nobody would ever see it.
         if (Format(token, [added]).Length > MaxLength) return false;
         events.Add(added);
         if (!Write())
@@ -197,7 +226,6 @@ public sealed class SyncOutbox : IDisposable
         }
         seq++;
         if (events.Count > MaxEvents) events.RemoveAt(0);
-        Plugin.Log.Debug($"[PoseKit] Outbox to {target}: #{seq} {protocolLine}");
         return true;
     }
 
@@ -258,7 +286,7 @@ public sealed class SyncOutbox : IDisposable
     // ---- receiving --------------------------------------------------------------------------------------------------
 
     /// Reads every loaded player's outbox (not only the partner's, so the baseline is taken before anyone can act) and
-    /// hands on the new events addressed to the local player.
+    /// hands on the new events addressed to the local player or to their group.
     private void OnUpdate(IFramework framework)
     {
         if (DateTime.UtcNow < nextPoll) return;
@@ -270,6 +298,7 @@ public sealed class SyncOutbox : IDisposable
         }
         if (!IsPublished) Publish();
         var myHash = Hash(PartnerIdentity.FromCharacter(me));
+        var groupHash = pairing.GroupId is { } groupId ? Hash(groupId) : null;
         var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var obj in Plugin.ObjectTable)
         {
@@ -279,16 +308,18 @@ public sealed class SyncOutbox : IDisposable
             if (Parse(tags.Read(pc.ObjectIndex, Key)) is not { } tag) continue;
             var key = sender.TellAddress;
             present.Add(key);
-            Take(key, sender, tag, myHash);
+            // A group's events only from its members: the id's hash alone proves nothing.
+            Take(key, sender, tag, myHash, groupHash != null && pairing.IsMember(sender) ? groupHash : null);
         }
         foreach (var gone in seen.Keys.Where(k => !present.Contains(k)).ToList())
             seen.Remove(gone);
     }
 
     /// The replay rule for one sender's outbox: on first sight or a new token only the baseline is recorded; afterwards
-    /// each event above the last seen number that is addressed to <paramref name="myHash"/> is handed on once, in order.
-    /// Returns how many were.
-    internal int Take(string key, PartnerIdentity sender, OutboxTag tag, string myHash)
+    /// each event above the last seen number that is addressed to <paramref name="myHash"/>, or to
+    /// <paramref name="groupHash"/> (the group this player is in, given only for a sender who is a member), is handed on
+    /// once, in order. Returns how many were.
+    internal int Take(string key, PartnerIdentity sender, OutboxTag tag, string myHash, string? groupHash = null)
     {
         var top = tag.Events.Count == 0 ? 0 : tag.Events.Max(e => e.Seq);
         if (!seen.TryGetValue(key, out var last) || last.Token != tag.Token)
@@ -299,7 +330,7 @@ public sealed class SyncOutbox : IDisposable
         if (top <= last.Seq) return 0;
         seen[key] = (tag.Token, top);
         var handled = 0;
-        foreach (var e in tag.Events.Where(e => e.Seq > last.Seq && e.Target == myHash).OrderBy(e => e.Seq))
+        foreach (var e in tag.Events.Where(e => e.Seq > last.Seq && (e.Target == myHash || (groupHash != null && e.Target == groupHash))).OrderBy(e => e.Seq))
         {
             handled++;
             try

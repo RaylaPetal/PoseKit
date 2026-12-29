@@ -34,6 +34,9 @@ public sealed class LibraryEntry
     /// The two roles its name states, when it states them clearly.
     public required Scene? Scene { get; init; }
 
+    /// The roles of a scene for three or four, when the names carry that many (see SceneRoles.TryParseGroup).
+    public IReadOnlyList<SceneRole>? GroupScene { get; init; }
+
     /// Its animation's identity, once hashed. See AnimationHasher.
     public string? AnimationKey { get; set; }
 
@@ -113,6 +116,7 @@ public static class LibraryIndex
                     LiteralState = DeclaredTags.FromName(group.IsImplicit ? mod.ModName : option.Name),
                     OwnWords = words[i],
                     Scene = SceneRoles.TryParse(option.Name, group.Name, mod.ModName, option.Triggers),
+                    GroupScene = SceneRoles.TryParseGroup(option.Name, group.Name, mod.ModName, option.Triggers),
                 };
                 entry.ApplySources(null, null, null);
                 entries.Add(entry);
