@@ -12,7 +12,7 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.5.0.28";
+    public const string ChangelogId = "3.5.0.30";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
