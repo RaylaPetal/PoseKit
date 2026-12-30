@@ -12,10 +12,14 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.5.0.27";
+    public const string ChangelogId = "3.5.0.29";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
+        ("PoseKit's own body features are back", [
+            "3.5.0.28 tried handing the body features to Slappy & Grabby. This build goes back to PoseKit's own, as in 3.5.0.27: DPS, hands, climax, cum, fluids, toys, undress and the rest.",
+            "The Slappy & Grabby DPS row from 3.5.0.28 is not in this build. Your pairings and blocks are kept. If you ran 3.5.0.28, your body settings are back at their defaults: set them again in Settings.",
+        ]),
         ("New: up to four together", [
             "A pairing can now hold up to four. Any of you invites the next one the usual way (target and Pair, or /posekit pair Name@World), and they are paired with everyone at once. Everyone in it needs this build or newer.",
             "The Together panel lists who is in it. Leave takes only you out; the others stay paired.",
