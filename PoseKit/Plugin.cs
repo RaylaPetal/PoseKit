@@ -265,6 +265,7 @@ public sealed class Plugin : IDalamudPlugin
         WindowSystem.AddWindow(LibraryChipWindow);
         ShareWindow = new ShareWindow(this);
         WindowSystem.AddWindow(ShareWindow);
+        WindowSystem.AddWindow(new SlappyWindow(this));
         QuickActions = new Input.QuickActions(this);
         InfoBar = new InfoBar(this);
 
@@ -462,6 +463,7 @@ public sealed class Plugin : IDalamudPlugin
         var trigger = option.Triggers[triggerIndex];
         SetPlayContext(mod.ModDirectory, mod.ModName, group.IsImplicit ? "" : group.Name, option.Name,
             PlayDispatch.TriggerText(trigger), pose);
+        SlappyBridge.OnPlay(CurrentPlayContext!, byHand: true);
     }
 
     /// Fallback for a pose dropped during freecam without the player moving: re-enters it, with a
@@ -638,6 +640,7 @@ public sealed class Plugin : IDalamudPlugin
         var (g, o, t) = matches[0];
         SetPlayContext(mod.ModDirectory, mod.ModName, g.IsImplicit ? "" : g.Name, o.Name,
             PlayDispatch.TriggerText(t), pose, fromPartnerAnchoredPreset: anchor?.Partner != null);
+        SlappyBridge.OnPlay(CurrentPlayContext!);
     }
 
     /// Enables the linked mod and option. False on any failure.

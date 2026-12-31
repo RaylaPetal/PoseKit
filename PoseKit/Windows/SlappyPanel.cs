@@ -118,18 +118,36 @@ public static class SlappyPanel
         }
     }
 
+    private static readonly string[] WithPlay = ["Plays start nothing", "Plays ask where", "Plays start it by themselves"];
+
     private static void DrawStartWithPlay(Plugin plugin)
     {
         var config = plugin.Configuration;
-        var startWithPlay = config.SlappyStartWithPlay;
-        if (ImGui.Checkbox("Start it with a play##PoseKitSlappyAuto", ref startWithPlay))
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);
+        var mode = (int)config.SlappyWithPlay;
+        if (Combo("##PoseKitSlappyWithPlay", WithPlay, ref mode))
         {
-            config.SlappyStartWithPlay = startWithPlay;
+            config.SlappyWithPlay = (SlappyWithPlay)mode;
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("A library play whose name says what it is (blowjob, anal, cowgirl...) starts the matching DPS with your\n" +
-                             "partner, on the side picked above, and ends it when the pose ends. Other names start nothing.");
+            ImGui.SetTooltip("When an animation starts with your partner:\n" +
+                             "Ask: a small window asks where, and remembers it for that animation.\n" +
+                             "By themselves: starts when the animation's name says what it is, and asks when it doesn't.\n" +
+                             "An animation you picked for before starts by itself either way. It ends with the pose.");
+
+        if (config.SlappyWithPlay == SlappyWithPlay.Off || plugin.CurrentPlayContext is not { } play) return;
+        var bridge = plugin.SlappyBridge;
+        if (ImGui.Button("Pick for this animation##PoseKitSlappyPick"))
+            bridge.AskAboutCurrent();
+        if (!bridge.HasSaved(play)) return;
+        ImGui.SameLine();
+        if (ImGui.Button("Forget##PoseKitSlappyForget"))
+            bridge.Forget(play);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(bridge.SavedFor(play) is { } saved
+                ? $"Remembered: {Sides[saved.Receive ? 1 : 0].ToLowerInvariant()}, {SlappyBridge.Spots[saved.Spot].ToLowerInvariant()}."
+                : "Remembered: nothing for this animation.");
     }
 
     private static bool Combo(string id, string[] items, ref int selected)

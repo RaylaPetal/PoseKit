@@ -1,9 +1,26 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Ipc.Exceptions;
+using PoseKit.Library;
 
 namespace PoseKit.Slappy;
+
+/// <summary>What happens when a play with the partner starts. An animation picked for before starts by itself unless Off.</summary>
+public enum SlappyWithPlay
+{
+    Off,
+    /// The window asks where, with what the name suggests marked.
+    Ask,
+    /// Starts when the name and the bodies say enough, and asks when they don't.
+    Automatic,
+}
+
+/// <summary>A play waiting for the player to say where. <paramref name="Spot"/> is a suggestion; <paramref name="Reason"/> why
+/// an automatic start was refused.</summary>
+public sealed record SlappyQuestion(Bones.PlayContext Play, string Partner, int? Spot, bool Receive, string Reason, long AskedAt);
 
 /// <summary>One DPS Slappy &amp; Grabby is running with the local player in it, by object table index.</summary>
 public readonly record struct SlappyPair(int Giver, int Receiver, int Spot, bool Mine);
@@ -31,17 +48,37 @@ public sealed class SlappyBridge
     private const long StartAfterPlayMs = 1500, TakerWaitsMs = 1000;
     // How long the link from a play outlives its pose, and how long it has to show up in the pairs.
     private const long PoseGoneMs = 3000, LinkSettlesMs = 6000;
+    // The partner is asked in Slappy & Grabby, which takes as long as they do.
+    private const long ConsentMs = 90000;
+    // An unanswered question goes away by itself.
+    private const long QuestionMs = 60000;
 
     private readonly Plugin plugin;
     private readonly Queue<Action> wanted = new();
     private long nextPoll, watchedUntil;
 
-    private (string Partner, int Spot, bool Receive, long At)? pendingPlay;
-    // The link a play started, which ends with the pose: (partner index, spot, receive, started at).
-    private (int Partner, int Spot, bool Receive, long At)? playLink;
-    private long poseGoneSince;
+    private sealed record PendingStart(string Partner, int Spot, bool Receive, string PlayKey, long At);
 
-    public SlappyBridge(Plugin plugin) => this.plugin = plugin;
+    private PendingStart? pendingPlay;
+    // The link a play started, which ends with its pose or the next play.
+    private sealed record PlayLink(int Partner, int Spot, bool Receive, string PlayKey, long At, long SeenAt);
+
+    private PlayLink? playLink;
+    private long poseGoneSince;
+    private bool toldNotReady;
+
+    public SlappyBridge(Plugin plugin)
+    {
+        this.plugin = plugin;
+        var config = plugin.Configuration;
+        if (!config.SlappyStartWithPlay) return;
+        config.SlappyStartWithPlay = false;
+        config.SlappyWithPlay = SlappyWithPlay.Automatic;
+        config.Save();
+    }
+
+    /// The play the window is asking about; null when it has nothing to ask.
+    public SlappyQuestion? Question { get; private set; }
 
     public bool Installed { get; private set; }
     public int Version { get; private set; }
@@ -67,7 +104,7 @@ public sealed class SlappyBridge
     public void Start(IPlayerCharacter partner, int spot, bool receive)
     {
         var index = (int)partner.ObjectIndex;
-        wanted.Enqueue(() => StartNow(index, spot, receive));
+        wanted.Enqueue(() => { if (StartNow(index, spot, receive) is { } reason) Tell(reason); });
     }
 
     public void End(SlappyPair pair)
@@ -83,31 +120,117 @@ public sealed class SlappyBridge
         });
     }
 
-    /// A library play: when its names state an act and the player asked for it, the matching DPS starts with the partner
-    /// once the animation is under way. The play before it loses its link either way.
-    public void OnPlay(params string[] names)
+    /// A play has set its context: starts what was picked for this animation, what its name says (Automatic), or asks.
+    /// The link of the play before it ends either way.
+    /// <param name="byHand">The player typed the pose. Only counts while paired: a target isn't meant by it.</param>
+    public void OnPlay(Bones.PlayContext play, bool byHand = false)
     {
+        // The same animation again keeps what is running or being asked.
+        if (playLink?.PlayKey == play.Key || pendingPlay?.PlayKey == play.Key || Question?.Play.Key == play.Key) return;
         pendingPlay = null;
-        if (playLink is { } old)
-        {
-            playLink = null;
-            wanted.Enqueue(() => Plugin.PluginInterface.GetIpcSubscriber<int, int, bool, bool>(Gate("Dps.Live.End"))
-                .InvokeFunc(old.Partner, old.Spot, old.Receive));
-        }
+        Question = null;
+        EndPlayLink();
 
         var config = plugin.Configuration;
-        if (!config.SlappyStartWithPlay || !Installed) return;
-        if (SlappyActs.Read(names) is not { } spot) return;
-        if (Plugin.ObjectTable.LocalPlayer is not { } localPlayer) return;
-        if (plugin.BoneAlign.FindPartner(localPlayer) is not { } partner) return;
-        var wait = StartAfterPlayMs + (config.SlappyReceive ? TakerWaitsMs : 0);
-        pendingPlay = (partner.Name.TextValue, spot, config.SlappyReceive, Environment.TickCount64 + wait);
+        if (config.SlappyWithPlay == SlappyWithPlay.Off || !Installed) return;
+        var pairing = plugin.PairingState;
+        if (pairing.Active ? pairing.SoloPlayEnabled : byHand) return;
+        if (Partner() is not { } partner) return;
+
+        if (config.SlappyPlays.TryGetValue(play.Key, out var saved))
+        {
+            if (Parse(saved) is { } picked) Queue(partner, picked.Spot, picked.Receive, play);
+            return;
+        }
+
+        var entry = plugin.LibraryIndex.FirstOrDefault(candidate => candidate.Mod.ModDirectory == play.ModDirectory &&
+            candidate.Option.Name == play.Option && (candidate.Group.IsImplicit ? "" : candidate.Group.Name) == play.Group);
+        if (entry?.Pairing == CouplePairing.Solo) return;
+        if (SlappyActs.Read(play.Option, play.Group, play.ModName) is not { } act) return;
+
+        var side = SideOf(partner, act, entry, play);
+        if (config.SlappyWithPlay == SlappyWithPlay.Automatic && act.Spot is { } spot && side is { } receive)
+            Queue(partner, spot, receive, play);
+        else
+            Ask(partner, play, act.Spot, side ?? config.SlappyReceive);
     }
+
+    /// Whether the partner's goes into this player's spot, as the role in the name or else the two bodies say; null when
+    /// neither does. Two of the same sex are never guessed: either could be the one.
+    private static bool? SideOf(IPlayerCharacter partner, SlappyAct act, LibraryEntry? entry, Bones.PlayContext play)
+    {
+        if (act.SideUnclear) return null;
+        var label = entry?.Scene is { } scene
+            ? PlayDispatch.TriggerText(scene.Dominant.Trigger) == play.Trigger ? scene.Dominant.Label : scene.Other.Label
+            : play.Option;
+        if (SlappyActs.RoleReceives(label, act) is { } said) return said;
+
+        if (Plugin.ObjectTable.LocalPlayer is not { } localPlayer) return null;
+        var female = localPlayer.Customize[(int)CustomizeIndex.Gender] == 1;
+        if (female == (partner.Customize[(int)CustomizeIndex.Gender] == 1)) return null;
+        return act.NoShaft ? !female : female;
+    }
+
+    private void Queue(IPlayerCharacter partner, int spot, bool receive, Bones.PlayContext play) =>
+        pendingPlay = new PendingStart(partner.Name.TextValue, spot, receive, play.Key,
+            Environment.TickCount64 + StartAfterPlayMs + (receive ? TakerWaitsMs : 0));
+
+    private void Ask(IPlayerCharacter partner, Bones.PlayContext play, int? spot, bool receive, string reason = "") =>
+        Question = new SlappyQuestion(play, partner.Name.TextValue, spot, receive, reason, Environment.TickCount64);
+
+    /// The Together panel's button: asks about the animation that's playing, whatever was picked for it.
+    public void AskAboutCurrent()
+    {
+        if (plugin.CurrentPlayContext is not { } play || Partner() is not { } partner) return;
+        var saved = SavedFor(play);
+        Ask(partner, play, saved?.Spot ?? SlappyActs.Read(play.Option, play.Group, play.ModName)?.Spot,
+            saved?.Receive ?? plugin.Configuration.SlappyReceive);
+    }
+
+    /// The window's answer.
+    public void Answer(int spot, bool receive, bool remember)
+    {
+        if (Question is not { } question) return;
+        Question = null;
+        plugin.Configuration.SlappyReceive = receive;
+        if (remember) plugin.Configuration.SlappyPlays[question.Play.Key] = $"{spot}:{(receive ? 'r' : 'g')}";
+        plugin.Configuration.Save();
+        EndPlayLink();
+        pendingPlay = new PendingStart(question.Partner, spot, receive, question.Play.Key, 0);
+    }
+
+    /// <param name="never">Don't ask about this animation again.</param>
+    public void Dismiss(bool never)
+    {
+        if (never && Question is { } question)
+        {
+            plugin.Configuration.SlappyPlays[question.Play.Key] = "-";
+            plugin.Configuration.Save();
+        }
+        Question = null;
+    }
+
+    public void Forget(Bones.PlayContext play)
+    {
+        if (plugin.Configuration.SlappyPlays.Remove(play.Key)) plugin.Configuration.Save();
+    }
+
+    public bool HasSaved(Bones.PlayContext play) => plugin.Configuration.SlappyPlays.ContainsKey(play.Key);
+
+    /// What was picked for this animation; null for nothing, "never" included.
+    public (int Spot, bool Receive)? SavedFor(Bones.PlayContext play) =>
+        plugin.Configuration.SlappyPlays.TryGetValue(play.Key, out var saved) ? Parse(saved) : null;
+
+    private static (int Spot, bool Receive)? Parse(string saved) =>
+        saved.Length == 3 && saved[1] == ':' && saved[0] - '0' is var spot && spot >= 0 && spot < Spots.Length ? (spot, saved[2] == 'r') : null;
+
+    private IPlayerCharacter? Partner() =>
+        Plugin.ObjectTable.LocalPlayer is { } localPlayer ? plugin.BoneAlign.FindPartner(localPlayer) : null;
 
     public void Tick()
     {
         var now = Environment.TickCount64;
-        var busy = wanted.Count > 0 || pendingPlay != null || playLink != null;
+        var busy = wanted.Count > 0 || pendingPlay != null || playLink != null || Question != null;
         if (now >= nextPoll && (busy || now < watchedUntil || !Installed))
         {
             Poll();
@@ -124,35 +247,88 @@ public sealed class SlappyBridge
         if (pendingPlay is { } pending && now >= pending.At)
         {
             pendingPlay = null;
-            StartFromPlay(pending.Partner, pending.Spot, pending.Receive, now);
+            try { StartFromPlay(pending, now); }
+            catch (Exception ex) { Failed(ex); }
         }
         EndWithThePose(now);
+        EndQuestion(now);
     }
 
-    private void StartFromPlay(string partnerName, int spot, bool receive, long now)
+    private void StartFromPlay(PendingStart start, long now)
     {
-        if (!Installed || Plugin.ObjectTable.LocalPlayer is not { } localPlayer) return;
-        if (plugin.BoneAlign.FindPartner(localPlayer) is not { } partner || partner.Name.TextValue != partnerName) return;
+        if (!Installed || Partner() is not { } partner || partner.Name.TextValue != start.Partner) return;
+        if (!Ready)
+        {
+            TellNotReady();
+            return;
+        }
         var index = (int)partner.ObjectIndex;
         // The partner's PoseKit (or the player by hand) got there first.
-        if (Running(index, spot, receive)) return;
-        if (StartNow(index, spot, receive)) playLink = (index, spot, receive, now);
+        if (Running(index, start.Spot, start.Receive)) return;
+        if (StartNow(index, start.Spot, start.Receive) is not { } reason)
+        {
+            playLink = new PlayLink(index, start.Spot, start.Receive, start.PlayKey, now, 0);
+            return;
+        }
+        // Often the wrong side (no shaft there): asked, with the reason, while the animation still plays.
+        if (plugin.CurrentPlayContext is { } play && play.Key == start.PlayKey) Ask(partner, play, start.Spot, start.Receive, reason);
+        else Tell(reason);
     }
+
+    /// Once: a player who keeps it off doesn't need it said with every play.
+    private void TellNotReady()
+    {
+        if (!toldNotReady) Tell("its DPS is switched off, so plays don't start one.");
+        toldNotReady = true;
+    }
+
+    /// The animation a link or a question belongs to is over: another plays, or no pose is left.
+    private bool PlayOver(string playKey) =>
+        plugin.CurrentPlayContext?.Key != playKey ||
+        (PoseIdentifier.FromCharacter(Plugin.ObjectTable.LocalPlayer) == null && !plugin.PoseTrigger.HoldsIdle);
+
+    private void EndQuestion(long now)
+    {
+        if (Question is not { } question) return;
+        var age = now - question.AskedAt;
+        if (!Ready) TellNotReady();
+        if (age > QuestionMs || !Ready || (age > LinkSettlesMs && PlayOver(question.Play.Key)) || (question.Reason.Length == 0 && RunningWith(question.Partner)))
+            Question = null;
+    }
+
+    /// Something already runs with them that the partner started, so there is nothing left to ask.
+    private bool RunningWith(string partnerName) =>
+        playLink == null && Partner() is { } partner && partner.Name.TextValue == partnerName &&
+        Pairs.Any(pair => !pair.Mine && (pair.Giver == partner.ObjectIndex || pair.Receiver == partner.ObjectIndex));
 
     private void EndWithThePose(long now)
     {
         if (playLink is not { } link) return;
-        var settled = now - link.At > LinkSettlesMs;
-        // Refused on their side, or ended in Slappy & Grabby's own window: nothing of ours is left to end.
-        if (settled && !Running(link.Partner, link.Spot, link.Receive)) { playLink = null; return; }
+        var age = now - link.At;
+        if (Running(link.Partner, link.Spot, link.Receive))
+        {
+            playLink = link with { SeenAt = now };
+        }
+        // Ended in Slappy & Grabby's own window, or never accepted: nothing of ours is left to end. Not at once, since a
+        // redraw takes the pair off the list for a moment.
+        else if (link.SeenAt != 0 ? now - link.SeenAt > PoseGoneMs : age > ConsentMs)
+        {
+            playLink = null;
+            return;
+        }
 
-        if (!settled || PoseIdentifier.FromCharacter(Plugin.ObjectTable.LocalPlayer) != null) { poseGoneSince = 0; return; }
+        if (age < LinkSettlesMs || !PlayOver(link.PlayKey)) { poseGoneSince = 0; return; }
         if (poseGoneSince == 0) poseGoneSince = now;
-        if (now - poseGoneSince < PoseGoneMs) return;
-        playLink = null;
+        if (now - poseGoneSince >= PoseGoneMs) EndPlayLink();
+    }
+
+    private void EndPlayLink()
+    {
         poseGoneSince = 0;
-        try { Plugin.PluginInterface.GetIpcSubscriber<int, int, bool, bool>(Gate("Dps.Live.End")).InvokeFunc(link.Partner, link.Spot, link.Receive); }
-        catch (Exception ex) { Failed(ex); }
+        if (playLink is not { } link) return;
+        playLink = null;
+        wanted.Enqueue(() => Plugin.PluginInterface.GetIpcSubscriber<int, int, bool, bool>(Gate("Dps.Live.End"))
+            .InvokeFunc(link.Partner, link.Spot, link.Receive));
     }
 
     private bool Running(int partner, int spot, bool receive)
@@ -164,15 +340,15 @@ public sealed class SlappyBridge
         return false;
     }
 
-    /// Their answer is the reason when it isn't started (off, in a duty, not a pair of theirs...), told as they word it.
-    private bool StartNow(int partner, int spot, bool receive)
+    /// Null when it started (or the partner is being asked), otherwise why not, as Slappy &amp; Grabby words it.
+    private static string? StartNow(int partner, int spot, bool receive)
     {
         var reason = Plugin.PluginInterface.GetIpcSubscriber<int, int, bool, bool, string>(Gate("Dps.Live.Start"))
             .InvokeFunc(partner, spot, receive, false);
-        if (string.IsNullOrEmpty(reason)) return true;
-        Plugin.ChatGui.PrintError($"[PoseKit] {Name}: {reason}");
-        return false;
+        return string.IsNullOrEmpty(reason) ? null : reason;
     }
+
+    private static void Tell(string reason) => Plugin.ChatGui.PrintError($"[PoseKit] {Name}: {reason}");
 
     private void Poll()
     {

@@ -12,16 +12,21 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.5.0.30";
+    public const string ChangelogId = "3.5.0.31";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
+        ("New: animations start the DPS", [
+            "When an animation starts with your partner, a small window asks where the DPS goes. One click starts it, and it ends with the pose.",
+            "It remembers your pick, so that animation starts it by itself next time. You can also tell it never to ask for an animation.",
+            "Under Together, choose \"Plays start it by themselves\" to skip the window when the animation's name says enough, or \"Plays start nothing\" to turn it off.",
+            "It works for the library, presets, and poses you type yourself while paired. If Slappy & Grabby refuses, the window shows why.",
+        ]),
         ("Body features now come from Slappy & Grabby", [
             "PoseKit no longer has body features of its own (DPS, hands, climax, cum, toys, undress). They kept breaking with Slappy & Grabby's updates, so PoseKit now asks Slappy & Grabby to do them.",
             "With Slappy & Grabby installed, the main window's Together section has a DPS row: pick whose goes into whose spot, pick the spot, and press Start DPS on your partner or your target.",
             "While one runs you can end it, change the speed, stop them all, and use Climax, Cum, Clean up and Push out when Slappy & Grabby offers them.",
             "Your partner has to be your pair in Slappy & Grabby too, and it asks them as it always does. If it says no, its reason is shown in chat.",
-            "\"Start it with a play\" (off by default) starts the matching DPS when you play an animation whose name says what it is, and ends it with the pose.",
             "The main window shows whether Slappy & Grabby was found, next to Penumbra and SimpleHeels.",
         ]),
         ("Up to four together", [

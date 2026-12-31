@@ -126,7 +126,14 @@ public class Configuration : IPluginConfiguration
     /// The Penumbra sort folder a received mod was last installed into ("" = top level), offered first next time.
     public string ShareInstallFolder { get; set; } = "";
 
-    /// A library play whose name states an act starts the matching Slappy & Grabby DPS with the partner.
+    /// What a play with the partner does about a Slappy & Grabby DPS.
+    public Slappy.SlappyWithPlay SlappyWithPlay { get; set; } = Slappy.SlappyWithPlay.Ask;
+
+    /// What was picked for an animation (its PlayContext.Key): "spot:r" theirs into the player's, "spot:g" the player's
+    /// into theirs, "-" nothing.
+    public Dictionary<string, string> SlappyPlays { get; set; } = new();
+
+    /// The checkbox of 3.5.0.28 to 3.5.0.30, carried over once as SlappyWithPlay.Automatic.
     public bool SlappyStartWithPlay { get; set; }
 
     /// The player's side of a Slappy & Grabby DPS: theirs into the player's spot (true) or the player's into theirs.

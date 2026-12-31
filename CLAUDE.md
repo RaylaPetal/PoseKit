@@ -71,9 +71,12 @@ button, the partner's `posekitloopsync`, or a paired play (`SyncLoopsAfterPlay`)
 IPC (`GrabbySlappy.*`, API version 2): DPS start/end/stop, pairs, speed and the heart buttons. PoseKit bends, links and syncs
 nothing itself; its own body code (the 3.5 testing builds, branch `body-rework`) was dropped because it broke with each of
 their updates, so don't rebuild it here. Most gates answer only on the framework thread: windows queue calls and read the
-last poll (`Tick`). The section shows only when the plugin is installed. "Start it with a play" (off by default) reads the
-spot from the play's names (`SlappyActs`), starts on the player's saved side and ends with the pose; the taking side waits
-a second longer and skips a link already running, so two PoseKits don't both start it. They have no gate for resting hands,
+last poll (`Tick`). The section shows only when the plugin is installed. Plays (`OnPlay`: library,
+presets, and typed poses while paired; `SlappyWithPlay`, Ask by default) start what was picked for that animation before
+(`SlappyPlays`, by `PlayContext.Key`). Otherwise Automatic starts when the names give the spot (`SlappyActs`) and the role
+label or differing sexes give the side, and anything less asks in `SlappyWindow`, as does a refused automatic start. The
+link ends with its pose or the next play; the taking side waits a second longer and skips a link already running, so two
+PoseKits don't both start it. They have no gate for resting hands,
 hug, kiss, slaps, undress or toys.
 
 **Lalafells** are left out of loop sync and Line up (`Lalafells.Is`: own or drawn race).

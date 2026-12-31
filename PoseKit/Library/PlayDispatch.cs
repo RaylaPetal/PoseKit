@@ -246,7 +246,7 @@ public static class PlayDispatch
         var pairing = plugin.PairingState;
         plugin.PlayVerifier.Queue(mod, option, () => ReapplyOption(plugin, mod, group, option));
         plugin.RecentPlays.Record(RecentPlays.KeyFor(pairing), $"{mod.ModDirectory}|{group.Name}|{option.Name}");
-        plugin.SlappyBridge.OnPlay(mod.ModName, group.Name, option.Name, TriggerText(trigger));
+        plugin.SlappyBridge.OnPlay(plugin.CurrentPlayContext!);
     }
 
     /// The slash command (without "/") or the pose's display name.
