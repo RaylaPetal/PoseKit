@@ -16,11 +16,11 @@ using PoseKit.Penumbra;
 namespace PoseKit.Windows;
 
 /// <summary>
-/// A picker over the discovered animations and saved presets, filtered to what the character can play where it is
-/// (see ILibraryContext): places to look on the left, what's there as one open list on the right. Plays exactly like
-/// the main window, through PlayDispatch.
+/// PoseKit's window: the discovered animations and saved presets, filtered to what the character can play where it is
+/// (see ILibraryContext), with places to look on the left and tiles of what's there beside them. Wide, the tools
+/// (pairing, offset, Together, Bone Align) sit in a rail on the right; narrow, they fold above the animations.
 /// </summary>
-public sealed class QuickLibraryWindow : Window, IDisposable
+public sealed partial class QuickLibraryWindow : Window, IDisposable
 {
     private static readonly LibraryTypeFilter[] TypeFilters =
         [LibraryTypeFilter.All, LibraryTypeFilter.Solo, LibraryTypeFilter.Couple, LibraryTypeFilter.FxF, LibraryTypeFilter.MxF, LibraryTypeFilter.Group];
@@ -31,17 +31,25 @@ public sealed class QuickLibraryWindow : Window, IDisposable
     private readonly LibraryView view = new();
     private string search = "";
 
-    public QuickLibraryWindow(Plugin plugin) : base("PoseKit Library###PoseKitQuickLibrary")
+    public QuickLibraryWindow(Plugin plugin) : base($"PoseKit v{Plugin.Version}###PoseKitQuickLibrary")
     {
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(320, 300),
-            MaximumSize = new Vector2(1400, 1400),
+            MaximumSize = new Vector2(1800, 1400),
         };
-        Size = new Vector2(680, 600);
+        Size = new Vector2(1040, 700);
         SizeCondition = ImGuiCond.FirstUseEver;
 
         this.plugin = plugin;
+
+        TitleBarButtons.Add(new TitleBarButton
+        {
+            Icon = FontAwesomeIcon.Cog,
+            Priority = 0,
+            ShowTooltip = () => ImGui.SetTooltip("PoseKit Settings"),
+            Click = _ => plugin.ToggleConfigUi(),
+        });
     }
 
     public void Dispose() { }
@@ -53,21 +61,34 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         PoseKitUi.PaintWindowBackground();
         using var theme = PoseKitUi.PushTheme();
 
-        DrawPairingStrip();
-
         var context = LibraryContextResolver.Resolve(plugin);
-        PoseKitUi.CardTitle("Library", context.Name);
-        PoseKitUi.CardTitleRule();
+        DrawHeader(context);
 
+        // Wide enough: the tools sit in a rail beside the animations, each scrolling by itself. Narrower, the window is
+        // the compact library: the pairing strip and folded tools above the animations.
+        if (ImGui.GetContentRegionAvail().X >= WideWidth)
+        {
+            var avail = ImGui.GetContentRegionAvail();
+            var visible = ImGui.BeginChild("##PoseKitLibraryMain", new Vector2(avail.X - RailWidth - ImGui.GetStyle().ItemSpacing.X, 0), false,
+                ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+            if (visible)
+            {
+                if (context is FurnitureContextBase seat) SeatPanel.Draw(plugin, seat);
+                DrawBrowser(context);
+            }
+            ImGui.EndChild();
+
+            ImGui.SameLine();
+            if (PoseKitUi.BeginCard("##PoseKitLibraryRail", new Vector2(RailWidth, 0)))
+                DrawRail();
+            PoseKitUi.EndCard();
+            return;
+        }
+
+        DrawPairingStrip();
         if (context is FurnitureContextBase furniture)
             SeatPanel.Draw(plugin, furniture);
 
-        // Above Adjust rather than inside it, so a collapsed Adjust group can't hide the way out.
-        if (plugin.PoseLock.IsLocked)
-            PresetButtonsPanel.DrawUnlockButton(plugin, "PoseKitLibraryUnlock");
-
-        // The main window's gizmo and Bone Align (with its quick turns), so a pose can be adjusted
-        // without opening it.
         if (PoseKitUi.TintedHeader("Adjust##PoseKitLibraryAdjust", PoseKitUi.HeaderAdjust, ImGuiTreeNodeFlags.DefaultOpen))
         {
             PresetButtonsPanel.DrawGizmoToggle(plugin);
@@ -81,11 +102,115 @@ public sealed class QuickLibraryWindow : Window, IDisposable
                 if (ImGui.GetCursorPosX() < x) ImGui.SetCursorPosX(x);
                 PairingPanel.DrawOverrideToggle(plugin, overrideLabel);
             }
-            BoneAlignPanel.Draw(plugin, compact: true);
+            if (plugin.BoneAlignOffered) BoneAlignPanel.Draw(plugin, compact: true);
+            else PresetButtonsPanel.DrawQuickTurns(plugin);
+            ImGui.Spacing();
+        }
+        // Folded, so the animations keep the room until one of these is wanted.
+        if (PoseKitUi.TintedHeader("Live offset##PoseKitLibraryOffset", PoseKitUi.HeaderAdjust))
+        {
+            // Its gizmo toggle is also in Adjust above.
+            ImGui.PushID("PoseKitLibraryOffset");
+            PresetButtonsPanel.DrawOffsets(plugin);
+            ImGui.PopID();
+            ImGui.Spacing();
+        }
+        if (plugin.SlappyBridge.Installed && PoseKitUi.TintedHeader($"{Slappy.SlappyBridge.Name}##PoseKitLibrarySlappy", PoseKitUi.HeaderAdjust))
+        {
+            SlappyPanel.Draw(plugin, separator: false);
+            ImGui.Spacing();
+        }
+        if (PoseKitUi.TintedHeader("Together##PoseKitLibraryTogether", PoseKitUi.HeaderAdjust))
+        {
+            TogetherPanel.Draw(plugin, withSlappy: false);
             ImGui.Spacing();
         }
 
         DrawBrowser(context);
+    }
+
+    private const float WideWidth = 900f;
+    private const float RailWidth = 300f;
+
+    /// What PoseKit depends on and where the character is (which decides what is listed), then the tools: Resync,
+    /// Unlock while locked, Freecam, Settings and the support links.
+    private void DrawHeader(ILibraryContext context)
+    {
+        ImGui.AlignTextToFramePadding();
+        PoseKitUi.DrawDependencyStatus(plugin);
+        ImGui.SameLine(0, 16);
+        ImGui.TextColored(PoseKitUi.Accent, context.Name.ToUpperInvariant());
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Where your character is. The library lists what can play from there.");
+
+        const string resyncLabel = "Resync##PoseKitHeaderResync";
+        const string settingsLabel = "Settings##PoseKitHeaderSettings";
+        var freecamLabel = plugin.FreeCam.Enabled ? "Freecam on##PoseKitHeaderFreecam" : "Freecam##PoseKitHeaderFreecam";
+        const string unlockLabel = "Unlock##PoseKitHeaderUnlock";
+        var locked = plugin.PoseLock.IsLocked;
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        const float donateGap = 14f;
+        var toolsWidth = PoseKitUi.ButtonWidth(resyncLabel) + PoseKitUi.ButtonWidth(freecamLabel) + PoseKitUi.ButtonWidth(settingsLabel) + spacing * 2
+                         + (locked ? PoseKitUi.ButtonWidth(unlockLabel) + spacing : 0)
+                         + donateGap + SupportLinks.Width;
+        var toolsX = ImGui.GetWindowContentRegionMax().X - toolsWidth;
+        PoseKitUi.SameLineIfFits(toolsWidth);
+        if (ImGui.GetCursorPosX() < toolsX)
+            ImGui.SetCursorPosX(toolsX);
+
+        if (ImGui.Button(resyncLabel))
+            plugin.EmoteSync.Sync();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Restart every nearby player's emote together, on your screen.\n" +
+                             "To match only your partner's to yours without restarting anything, use Sync with partner.");
+        ImGui.SameLine();
+        if (locked)
+        {
+            PresetButtonsPanel.DrawUnlockButton(plugin, "PoseKitHeaderUnlock");
+            ImGui.SameLine();
+        }
+        if (PoseKitUi.ToggleButton(freecamLabel, plugin.FreeCam.Enabled))
+            plugin.FreeCam.Toggle();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(plugin.FreeCam.Status);
+        ImGui.SameLine();
+        if (ImGui.Button(settingsLabel))
+            plugin.ToggleConfigUi();
+
+        ImGui.SameLine(0, donateGap);
+        SupportLinks.Draw();
+
+        if (plugin.FreeCam.Enabled)
+            ImGui.TextColored(PoseKitUi.Good, "Freecam: WASD move · E/Q up/down · right-drag look");
+        ImGui.Spacing();
+    }
+
+    private void DrawRail()
+    {
+        PoseKitUi.CardTitle("Pairing");
+        PoseKitUi.CardTitleRule();
+        PairingPanel.Draw(plugin);
+
+        ImGui.Spacing();
+        PoseKitUi.SectionHeader("Live Offset");
+        PresetButtonsPanel.DrawOffsets(plugin);
+
+        // Right under the offset: with it installed, lining bodies up is its job.
+        if (plugin.SlappyBridge.Installed)
+        {
+            ImGui.Spacing();
+            PoseKitUi.SectionHeader(Slappy.SlappyBridge.Name);
+            SlappyPanel.Draw(plugin, separator: false);
+        }
+
+        ImGui.Spacing();
+        PoseKitUi.SectionHeader("Together");
+        TogetherPanel.Draw(plugin, withSlappy: false);
+
+        if (!plugin.BoneAlignOffered) return;
+        ImGui.Spacing();
+        PoseKitUi.SectionHeader("Bone Align");
+        BoneAlignPanel.Draw(plugin);
     }
 
     private void DrawPairingStrip()
@@ -233,7 +358,9 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         }
 
         ImGui.BeginGroup();
-        DrawToolbar(place?.Count ?? 0);
+        // Presets bring their own search and filters.
+        if (placeId == PresetsPlace) PresetButtonsPanel.DrawToolbar(plugin);
+        else DrawToolbar(place?.Count ?? 0);
 
         var collectionId = plugin.PenumbraIpc.TryGetLocalPlayerCollectionId();
         var picked = SelectedRow(context);
@@ -246,7 +373,8 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             ResizeTilesOnCtrlWheel();
             if (!penumbra) PoseKitUi.TextWrappedDisabled("Penumbra not found — animation discovery unavailable.");
             if (place == null) DrawNothingHere(places.Count > 1);
-            else if (place.Id == PresetsPlace) presets.ForEach(DrawPresetRow);
+            else if (place.Id == PresetsPlace) PresetButtonsPanel.DrawPresets(plugin);
+            else if (place.Id == MixesPlace) DrawMixesPlace();
             else if (place.Id == RecentPlace) DrawGrid(recent, collectionId);
             else if (place.Id == FavoritesPlace && favorites.Count == 0 && !Searching)
                 PoseKitUi.TextWrappedDisabled("No favorites here yet. Hover an animation and click its star to keep it in this list.");
@@ -275,7 +403,8 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         }
         // Always there, so it is clear where a starred animation goes.
         places.Add(new Place(FavoritesPlace, "Favorites", favorites, PoseKitUi.HeaderFavorites, FontAwesomeIcon.Star));
-        if (presets > 0) places.Add(new Place(PresetsPlace, "Presets", presets, PoseKitUi.HeaderPresets, FontAwesomeIcon.Bookmark));
+        places.Add(new Place(PresetsPlace, "Presets", presets, PoseKitUi.HeaderPresets, FontAwesomeIcon.Bookmark));
+        places.Add(new Place(MixesPlace, "Mixes", plugin.Configuration.Mixes.Count, PoseKitUi.Info, FontAwesomeIcon.Random));
 
         var others = doesntFit.ToDictionary(mod => mod.Mod);
         places.AddRange(tree.Select(mod => (mod.Mod, Fits: (LibraryView.ModBlock?)mod, Other: others.GetValueOrDefault(mod.Mod)))
@@ -720,10 +849,12 @@ public sealed class QuickLibraryWindow : Window, IDisposable
     /// The option's figures at a still moment, moving under the mouse or when picked; an hourglass while they are made.
     private void DrawPreview(LibraryEntry entry, Vector2 at, float side, bool move)
     {
-        if (!plugin.Configuration.LibraryPreviews) return;
+        if (plugin.Configuration.LibraryPreviews) DrawWire(plugin.Previews.Get(entry), at, side, move);
+    }
 
+    private static void DrawWire(Wires.Wire? wire, Vector2 at, float side, bool move)
+    {
         var drawList = ImGui.GetWindowDrawList();
-        var wire = plugin.Previews.Get(entry);
         if (wire is not { Figures.Count: > 0 })
         {
             using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
@@ -1018,31 +1149,4 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             ImGui.SameLine(0, spacing);
     }
 
-    /// A preset as a chip in the preset color; a couple preset says so.
-    /// One preset per row: its play button, then what it is and where it lands in words, so a spot or partner anchor
-    /// is visible without hovering. The tooltip adds the animation and what the anchor does.
-    private void DrawPresetRow(Presets.NamedPose preset)
-    {
-        var pick = PoseKitUi.GetPickState(plugin, preset.Name);
-        using (pick == PoseKitUi.PickState.None ? PoseKitUi.PushPresetButtonStyle() : null)
-        using (PoseKitUi.PushPickButtonStyle(pick))
-        {
-            if (ImGui.SmallButton($"{preset.Name}##PoseKitLibraryPreset{preset.GetHashCode()}"))
-                PlayDispatch.ClickPreset(plugin, preset);
-        }
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"{Presets.PresetDescriptions.Summary(preset)}\n\n{Presets.PresetDescriptions.AnchorDetail(preset)}");
-        PoseKitUi.DrawPickBadge(pick);
-
-        // Short pieces, each moved to the next line when it doesn't fit, never wrapped mid-word at the window edge.
-        var type = Presets.PresetDescriptions.Type(preset);
-        var anchor = Presets.PresetDescriptions.Anchor(preset);
-        var anchored = preset.Anchor is { IsSet: true };
-        PoseKitUi.SameLineIfFits(ImGui.CalcTextSize(type).X + RowItemSpacing);
-        ImGui.TextColored(preset.PartnerHalf != null ? PoseKitUi.Info : PoseKitUi.Muted, type);
-        PoseKitUi.SameLineIfFits(ImGui.CalcTextSize(anchor).X + 6);
-        ImGui.TextColored(anchored ? PoseKitUi.Accent : PoseKitUi.Muted, anchor);
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(Presets.PresetDescriptions.AnchorDetail(preset));
-    }
 }

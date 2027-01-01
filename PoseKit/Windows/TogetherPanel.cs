@@ -8,14 +8,15 @@ namespace PoseKit.Windows;
 /// <summary>What brings the player and the partner together outside a play: matching the loops, lining up and nudging.</summary>
 public static class TogetherPanel
 {
-    public static void Draw(Plugin plugin)
+    /// <param name="withSlappy">False where the Slappy & Grabby section has a place of its own.</param>
+    public static void Draw(Plugin plugin, bool withSlappy = true)
     {
         // In a group: who the rest of this panel is with.
         PairingPanel.DrawMembers(plugin);
         DrawLoopSync(plugin);
         DrawLineUp(plugin);
         DrawNudges(plugin);
-        SlappyPanel.Draw(plugin);
+        if (withSlappy) SlappyPanel.Draw(plugin);
     }
 
     private static void DrawLineUp(Plugin plugin)

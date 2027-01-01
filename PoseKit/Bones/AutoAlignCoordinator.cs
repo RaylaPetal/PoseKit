@@ -111,7 +111,7 @@ public sealed class AutoAlignCoordinator : IDisposable
         if (done || handledEntry == null || plugin.AlignmentMemory.TryGet(context.Key) is not { } known) return;
 
         var configuration = plugin.Configuration;
-        if (!configuration.AutoAlignFromMemory || context.FromPartnerAnchoredPreset)
+        if (!configuration.AutoAlignFromMemory || !plugin.BoneAlignOffered || context.FromPartnerAnchoredPreset)
         {
             Finish("");
             return;

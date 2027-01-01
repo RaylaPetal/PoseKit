@@ -65,7 +65,7 @@ public sealed class SlappyWindow : Window
 
         ImGui.Checkbox("Remember for this animation##PoseKitSlappyAskRemember", ref remember);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Next time it starts by itself. Change it in the main window, under Together.");
+            ImGui.SetTooltip("Next time it starts by itself. Change it in the PoseKit window, under Slappy & Grabby.");
         if (ImGui.Button("Not now##PoseKitSlappyAskNo"))
             bridge.Dismiss(false);
         ImGui.SameLine();

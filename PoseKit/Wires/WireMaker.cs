@@ -34,8 +34,8 @@ public sealed class WireMaker(Plugin plugin, string folder)
     }
 
     private readonly Dictionary<string, Clip> clips = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<LibraryEntry, List<string>> files = [];
-    private readonly Dictionary<LibraryEntry, Wire> made = [];
+    private readonly Dictionary<object, List<string>> files = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Wire> made = new(ReferenceEqualityComparer.Instance);
     private readonly ConcurrentQueue<(Clip Clip, byte[] Pap)> waiting = new();
     private readonly Dictionary<ushort, (byte[]? Yours, byte[]? Games)> skeletons = [];
     private int reading;
@@ -44,7 +44,11 @@ public sealed class WireMaker(Plugin plugin, string folder)
     private bool lookedNow;
 
     /// The option's figures; null while they are being made.
-    public Wire? Get(LibraryEntry entry)
+    public Wire? Get(LibraryEntry entry) => Get(entry, race => WireFiles.For(entry.Option, entry.Mod.ModPath, race));
+
+    /// The figures of whatever <paramref name="key"/> stands for, from the files <paramref name="pick"/> names for a
+    /// body ("c0101"). Kept by the key's identity: something edited needs a new object to be looked at again.
+    public Wire? Get(object key, Func<string, List<string>> pick)
     {
         // A rescan makes new entries, and the files behind the old ones may have changed.
         if (madeFor != plugin.LibraryIndexVersion)
@@ -54,14 +58,14 @@ public sealed class WireMaker(Plugin plugin, string folder)
             skeletons.Clear();
             madeFor = plugin.LibraryIndexVersion;
         }
-        if (made.TryGetValue(entry, out var known)) return known;
+        if (made.TryGetValue(key, out var known)) return known;
 
-        if (!files.TryGetValue(entry, out var paths))
+        if (!files.TryGetValue(key, out var paths))
         {
             // One option a frame, however many tiles just came into view: each reads through its game paths.
             if (lookedNow) return null;
             lookedNow = true;
-            files[entry] = paths = WireFiles.For(entry.Option, entry.Mod.ModPath, body.Length > 0 ? body : "c0101");
+            files[key] = paths = pick(body.Length > 0 ? body : "c0101");
         }
 
         var figures = new List<WireClip>(paths.Count);
@@ -73,7 +77,7 @@ public sealed class WireMaker(Plugin plugin, string folder)
         }
         if (pending) return null;
 
-        return made[entry] = new Wire(figures, WireView.Fit(figures));
+        return made[key] = new Wire(figures, WireView.Fit(figures));
     }
 
     private void Forget()

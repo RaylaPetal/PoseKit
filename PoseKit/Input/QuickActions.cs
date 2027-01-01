@@ -21,8 +21,9 @@ public sealed class QuickActions(Plugin plugin)
     /// Settings draws this list, so a new action only needs a line here.
     public IReadOnlyList<QuickAction> All { get; } =
     [
-        new("MainWindow", "Main window", plugin.ToggleMainUi),
-        new("QuickLibrary", "Quick library", plugin.ToggleQuickLibrary),
+        // The library is the main window now. Both IDs stay, so a key saved for either still works.
+        new("MainWindow", "PoseKit window", plugin.ToggleMainUi),
+        new("QuickLibrary", "PoseKit window (second key)", plugin.ToggleQuickLibrary),
         new("Resync", "Resync", () => plugin.EmoteSync.Sync()),
         new("SyncPartner", "Sync with partner", plugin.LoopSync.Press),
         new("LineUp", "Line up", plugin.LineUp.Press),
@@ -48,6 +49,11 @@ public sealed class QuickActions(Plugin plugin)
     /// Bone Align says why it won't start only in its panel, which may be closed.
     private static void Align(Plugin plugin)
     {
+        if (!plugin.BoneAlignOffered)
+        {
+            Plugin.ChatGui.Print("[PoseKit] Bone Align is off while Slappy & Grabby is installed.");
+            return;
+        }
         var align = plugin.BoneAlign;
         if (align.IsAligning) return;
         align.Start(Bones.AlignRequest.FromConfiguration(plugin.Configuration));

@@ -48,7 +48,6 @@ public sealed class Plugin : IDalamudPlugin
 
     public readonly WindowSystem WindowSystem = new("PoseKit");
     private ConfigWindow ConfigWindow { get; init; }
-    private MainWindow MainWindow { get; init; }
     private WelcomeWindow WelcomeWindow { get; init; }
     private ChangelogWindow ChangelogWindow { get; init; }
     private ShareWindow ShareWindow { get; init; }
@@ -61,6 +60,10 @@ public sealed class Plugin : IDalamudPlugin
     /// Puts the player on the partner's spot without playing anything, and nudges the result.
     public LineUpService LineUp { get; init; }
     public Slappy.SlappyBridge SlappyBridge { get; init; }
+
+    /// Slappy & Grabby lines bodies up itself, so with it installed Bone Align is neither shown nor run by itself after a
+    /// play. Players without it keep Bone Align as it was; nothing of it is removed.
+    public bool BoneAlignOffered => !SlappyBridge.Installed;
     /// The optional keys, and the actions they can have.
     public Input.QuickActions QuickActions { get; init; }
     /// Hides everything PoseKit draws, for pictures ("/posekit clear").
@@ -245,7 +248,6 @@ public sealed class Plugin : IDalamudPlugin
         PairingState.SoloPlayChanged += () => PairingListener.SendSolo(PairingState.SoloPlayEnabled);
 
         ConfigWindow = new ConfigWindow(this);
-        MainWindow = new MainWindow(this);
         WelcomeWindow = new WelcomeWindow(this) { IsOpen = !Configuration.HasSeenWelcome };
         // Once per new changelog after an update; a fresh install gets the welcome instead.
         ChangelogWindow = new ChangelogWindow(Configuration);
@@ -262,7 +264,6 @@ public sealed class Plugin : IDalamudPlugin
         };
 
         WindowSystem.AddWindow(ConfigWindow);
-        WindowSystem.AddWindow(MainWindow);
         WindowSystem.AddWindow(WelcomeWindow);
         WindowSystem.AddWindow(ChangelogWindow);
         WindowSystem.AddWindow(QuickLibraryWindow);
@@ -334,7 +335,6 @@ public sealed class Plugin : IDalamudPlugin
         WindowSystem.RemoveAllWindows();
 
         ConfigWindow.Dispose();
-        MainWindow.Dispose();
         WelcomeWindow.Dispose();
         ChangelogWindow.Dispose();
         ShareWindow.Dispose();
@@ -970,7 +970,7 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     public void ToggleConfigUi() => ToggleWindow(ConfigWindow);
-    public void ToggleMainUi() => ToggleWindow(MainWindow);
+    public void ToggleMainUi() => ToggleWindow(QuickLibraryWindow);
     public void ToggleQuickLibrary() => ToggleWindow(QuickLibraryWindow);
 
     /// Asking for a window while the screen is cleared brings everything back with it open, rather than changing

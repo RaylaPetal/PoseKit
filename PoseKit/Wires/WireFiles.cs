@@ -13,7 +13,8 @@ public static class WireFiles
 
     /// <param name="raceCode">The player's body ("c0101"): an option often has one file per body.</param>
     /// <returns>Full paths, in the order of the option's triggers.</returns>
-    public static List<string> For(PoseModOption option, string modPath, string raceCode)
+    /// <param name="only">One trigger's file instead of one for each.</param>
+    public static List<string> For(PoseModOption option, string modPath, string raceCode, PoseTriggerHint? only = null)
     {
         var best = new Dictionary<PoseTriggerHint, (int Rank, string File)>();
         foreach (var (gamePath, files) in option.AnimationRedirects.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
@@ -29,7 +30,7 @@ public static class WireFiles
         }
 
         var picked = new List<string>();
-        foreach (var trigger in option.Triggers)
+        foreach (var trigger in only is { } one ? [one] : option.Triggers)
         {
             if (best.TryGetValue(trigger, out var found) && !picked.Contains(found.File, StringComparer.OrdinalIgnoreCase))
                 picked.Add(found.File);

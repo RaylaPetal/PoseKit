@@ -18,16 +18,20 @@ public static class SlappyPanel
         (SlappyBridge.HeartPushOut, 3, "Push out"),
     ];
 
-    public static void Draw(Plugin plugin)
+    /// <param name="separator">A rule above it, when it follows something else under one heading.</param>
+    public static void Draw(Plugin plugin, bool separator = true)
     {
         var bridge = plugin.SlappyBridge;
         bridge.Watch();
         // Players without it see nothing of this.
         if (!bridge.Installed) return;
 
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
+        if (separator)
+        {
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+        }
         PoseKitUi.StatusDot(bridge.Ready ? PoseKitUi.Good : PoseKitUi.Muted, Status(bridge));
         if (!bridge.Enabled) return;
         if (!bridge.DpsOn)

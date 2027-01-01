@@ -170,11 +170,17 @@ connected.
 **Bones** (`Bones/`): `BoneAlignService` samples bones and corrects the bone layer; `AlignmentMemory` persists
 results per animation in `alignments.json`; `AutoAlignCoordinator` re-aligns remembered animations and saves
 hand nudges. `AlignOrigin` (Manual/Memory/Nudge) decides what gets recorded and whether emotes resync.
+With Slappy & Grabby installed (`Plugin.BoneAlignOffered` false) Bone Align is hidden in the window, its quick key does nothing and
+auto-align from memory doesn't run; a hand nudge is still remembered. Without it everything works as before.
 
 **Quick library** (`Library/`, `Windows/QuickLibraryWindow.cs`): `LibraryIndex` flattens discovered options;
 `LibraryContextResolver` picks Standing, Seated or Bed context from `SeatReferenceService`; `SeatPlacement` moves
 groundsits/emotes played while seated onto the seat (stand-up retry, hip snap). `PlayDispatch` is the single
-click path shared with the main window. The main window must keep working as before; the library is the quick UI.
+click path. The library window is PoseKit's only main window (`/posekit`, the plugin installer's Open, the server info bar):
+the old `MainWindow` was removed. Its header has the tools (Resync, Unlock, Freecam, Settings, support links); from 900 px wide a
+right rail holds Pairing, Live Offset, Together and Bone Align (`DrawRail`), narrower they fold above the animations with the
+pairing strip. The Presets place is `PresetButtonsPanel` (save form, filters, management). `PenumbraPosePanel` is only kept for
+`TryPlayByHash`, `TryPlayByLabel` and `TryDrawQuickTriggerButtons`; its `Draw` is no longer shown anywhere.
 `LibraryIndex` holds only options that play an animation (`LibraryIndex.Plays`: a trigger and a `.pap`); a mod's other options
 (SFX and VFX add-ons, also ones that got a trigger from a "(/dote)" in their name) are listed separately
 as `LibraryView.SettingsOf` toggles under each mod and applied with `PlayDispatch.ApplyGroupChange`.
@@ -190,12 +196,18 @@ as `LibraryView.SettingsOf` toggles under each mod and applied with `PlayDispatc
 **Favorites** (`Library/Favorites.cs`): starred options (`modDirectory|group|option`, ones with triggers) in
 `Configuration`; both windows list them in a Favorites section above the mods (playable there).
 `Favorites.Adopt` (after each scan) moves a star whose mod folder is gone to the same option of its reinstalled copy ("Name (2)").
-There are no categories. The quick library is a list of places (all, recent, favorites, presets, then each mod) beside
+There are no categories. The library is a list of places (all, recent, favorites, presets, mixes, then each mod) beside
 a grid of tiles of what's there, filtered to the current context; under 480 px wide the places become one picker. A tile
 shows the option's stick figures, name, tag and triggers; clicking it picks it, and the picked option's row (scene, play
 buttons) stays under the grid (`DrawDetail`). Within a mod the tiles sit under their option group's name (`DrawAnimations`). `DrawGrid` skips tile rows out of view. A mod's settings
 open from a button on its place's title line. `LibraryBuckets.IsAside` (one-person idle and emote replacements, unless starred)
 keeps options out of All animations only (`LibraryView.AllTree`); they show in their mod's place and under the Solo filter.
+
+**Mixes** (`Library/Mix.cs`, `Windows/QuickLibraryWindow.Mixes.cs`, `Configuration.Mixes`): a scene the player puts together, an animation
+for each of two roles from any mods. `Mixes.Play` plays this side alone, or while paired offers the partner the other role through
+`CoupleRelayOutbox.StartRole` (the same `posekitrole` line as a scene, so older builds accept it) and plays on `Accepted`; the
+partner's side finds the animation among their own mods. A saved mix is replaced, never edited in place, since its preview is
+kept by object identity (`WireMaker.Get(key, pick)`).
 
 **Previews** (`Wires/`, adapted from Plappy, GPL-3.0): `WireFiles` picks one `.pap` per trigger (the player's body, the
 loop), `WireHavok` loads it with the game's own Havok and samples 22 joints without playing it on anyone, and `WireMaker`

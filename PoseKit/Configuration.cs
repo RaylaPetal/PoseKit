@@ -66,6 +66,9 @@ public class Configuration : IPluginConfiguration
     /// The width a library tile aims for, before the interface scale. Ctrl and the wheel change it.
     public float LibraryTileSize { get; set; } = 150f;
 
+    /// Scenes the player put together from two animations. See Library.Mix.
+    public System.Collections.Generic.List<PoseKit.Library.Mix> Mixes { get; set; } = [];
+
     /// A chat sound when a partner's invite, pick or offer arrives, since chat lines scroll away unnoticed.
     public bool PairingAlertSound { get; set; } = true;
 

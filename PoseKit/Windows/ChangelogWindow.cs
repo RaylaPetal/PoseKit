@@ -12,10 +12,22 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.5.0.32";
+    public const string ChangelogId = "3.5.0.34";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
+        ("New: one PoseKit window", [
+            "The library is now PoseKit's window. /posekit opens it, and the old main window is gone.",
+            "Its top row has Resync, Freecam, Settings and the support and Discord links.",
+            "Make the window wide and Pairing, Live Offset, Slappy & Grabby and Together sit in a column on the right. Narrow, they fold above the animations.",
+            "Presets has the save form and everything the old Presets page had.",
+            "With Slappy & Grabby installed, Bone Align is hidden and no longer aligns by itself after a play. Without it, Bone Align works as before.",
+        ]),
+        ("New: mixes", [
+            "Under Mixes, New mix puts a scene together from two animations: one for each of you, from any of your mods.",
+            "Name the two roles, pick a mod and an animation for each, and save. The tile shows both figures.",
+            "While paired, Play together asks your partner to play their role, then plays yours. They need the mod their animation is from.",
+        ]),
         ("New: the library shows the animations", [
             "The quick library is now a grid of tiles. Each tile draws the animation as stick figures, one colour a person, and they move when you hover.",
             "Click a tile for its play buttons under the grid. Double-click plays it when there is only one way to. Right-click to tag or share.",
