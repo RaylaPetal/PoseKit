@@ -7,7 +7,7 @@ using PoseKit.Presets;
 namespace PoseKit.Library;
 
 /// New values go last, since the setting is saved by number.
-public enum LibraryTypeFilter { All, Solo, Couple, FxF, MxF }
+public enum LibraryTypeFilter { All, Solo, Couple, FxF, MxF, Group }
 
 /// <summary>
 /// The quick library's filtered contents: the main window's mods and option groups, limited to what
@@ -27,7 +27,7 @@ public sealed class LibraryView
 
     public sealed record ModBlock(PoseModInfo Mod, List<Animation> Animations, List<ModSetting> Settings);
 
-    /// The mod's trigger-less settings. A single-select group mixing animations with trigger-less options is left
+    /// The mod's settings: its options that play no animation. A single-select group mixing animations with such options is left
     /// out: those options are its off states, reached by playing another option.
     public static List<ModSetting> SettingsOf(PoseModInfo mod)
     {
@@ -37,10 +37,10 @@ public sealed class LibraryView
             if (group.IsImplicit || group.Options.Count == 0) continue;
             if (group.MultiSelect)
             {
-                foreach (var option in group.Options.Where(option => option.Triggers.Count == 0))
+                foreach (var option in group.Options.Where(option => !LibraryIndex.Plays(option)))
                     settings.Add(new ModSetting(group, [option], false));
             }
-            else if (group.Options.All(option => option.Triggers.Count == 0))
+            else if (group.Options.All(option => !LibraryIndex.Plays(option)))
             {
                 settings.Add(new ModSetting(group, group.Options, true));
             }
@@ -52,11 +52,18 @@ public sealed class LibraryView
     private List<ModBlock> cachedTree = [];
     private List<ModBlock> cachedDoesntFit = [];
     private List<Row> cachedFavorites = [];
+    private List<ModBlock> cachedAllTree = [];
+    private List<ModBlock> cachedAllDoesntFit = [];
     private Dictionary<string, LibraryEntry> entriesById = new(StringComparer.Ordinal);
     private int entriesByIdVersion = -1;
 
     /// The starred rows of the last GetTree, for the Favorites section; they stay in the tree too.
     public List<Row> Favorites => cachedFavorites;
+
+    /// From the last GetTree: the tree and DoesntFit as "All animations" lists them, without what LibraryBuckets.IsAside
+    /// names. Those stay in their mod's own place, and come back here under the Solo filter or once starred.
+    public List<ModBlock> AllTree => cachedAllTree;
+    public List<ModBlock> AllDoesntFit => cachedAllDoesntFit;
 
     /// From the last GetTree: options whose declared pairing contradicts the filter.
     public List<ModBlock> DoesntFit => cachedDoesntFit;
@@ -72,7 +79,7 @@ public sealed class LibraryView
 
         var rows = index
             .Where(entry => text.Length == 0 || entry.SearchText.Contains(text, StringComparison.Ordinal))
-            .Select(entry => (Bucket: LibraryBuckets.Classify(filter, entry.Pairing, entry.PairingIsDefault, entry.IsCouple),
+            .Select(entry => (Bucket: LibraryBuckets.Classify(filter, entry.Pairing, entry.PairingIsDefault, entry.IsCouple, entry.ForThreeOrMore),
                 Row: new Row(entry, entry.Option.Triggers.Where(t => context.Sections.Any(s => s.Includes(t))).ToList(),
                     Library.Favorites.IsFavorite(configuration, entry.Mod, entry.Group, entry.Option))))
             .Where(item => item.Bucket != LibraryBucket.NotListed && item.Row.Triggers.Count > 0)
@@ -80,6 +87,16 @@ public sealed class LibraryView
 
         cachedTree = TreeOf(rows, LibraryBucket.Fits);
         cachedDoesntFit = TreeOf(rows, LibraryBucket.DoesntFit);
+        if (filter == LibraryTypeFilter.Solo)
+        {
+            (cachedAllTree, cachedAllDoesntFit) = (cachedTree, cachedDoesntFit);
+        }
+        else
+        {
+            var main = rows.Where(item => item.Row.Favorite || !LibraryBuckets.IsAside(item.Row.Entry)).ToList();
+            cachedAllTree = TreeOf(main, LibraryBucket.Fits);
+            cachedAllDoesntFit = TreeOf(main, LibraryBucket.DoesntFit);
+        }
         cachedFavorites = rows.Where(item => item.Bucket == LibraryBucket.Fits && item.Row.Favorite)
             .Select(item => item.Row).ToList();
         cachedKey = key;

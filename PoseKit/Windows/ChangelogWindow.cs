@@ -12,10 +12,20 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.5.0.31";
+    public const string ChangelogId = "3.5.0.32";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
+        ("New: the library shows the animations", [
+            "The quick library is now a grid of tiles. Each tile draws the animation as stick figures, one colour a person, and they move when you hover.",
+            "Click a tile for its play buttons under the grid. Double-click plays it when there is only one way to. Right-click to tag or share.",
+            "Ctrl and the mouse wheel resize the tiles. The previews can be turned off in Settings.",
+            "Inside a mod, the tiles sit under the mod's own group names, and its sound and effect options moved to a Settings button on its title.",
+            "A new 3+ filter lists animations for three or more people. Couple, FxF and MxF now list couples only.",
+            "With FxF or MxF picked, what is tagged as something else is folded under \"Doesn't fit\".",
+            "Options that only change a sound or an effect are no longer listed as animations.",
+            "The previews are adapted from Plappy, by Luci.",
+        ]),
         ("New: animations start the DPS", [
             "When an animation starts with your partner, a small window asks where the DPS goes. One click starts it, and it ends with the pose.",
             "It remembers your pick, so that animation starts it by itself next time. You can also tell it never to ask for an animation.",

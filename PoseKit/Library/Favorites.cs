@@ -33,7 +33,7 @@ public static class Favorites
         IEnumerable<PoseModInfo> mods) =>
         mods.OrderBy(m => m.ModName, System.StringComparer.OrdinalIgnoreCase)
             .SelectMany(m => m.Groups.SelectMany(g => g.Options
-                .Where(o => o.Triggers.Count > 0 && IsFavorite(configuration, m, g, o))
+                .Where(o => LibraryIndex.Plays(o) && IsFavorite(configuration, m, g, o))
                 .Select(o => (m, g, o))))
             .ToList();
 

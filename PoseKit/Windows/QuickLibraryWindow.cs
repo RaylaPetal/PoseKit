@@ -2,24 +2,30 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using PoseKit.Bones;
 using PoseKit.Library;
 using PoseKit.Pairing;
+using PoseKit.Penumbra;
 
 namespace PoseKit.Windows;
 
 /// <summary>
-/// A compact picker over the discovered animations and saved presets: the main window's mods and
-/// option groups, collapsed and filtered to what the character can play where it is (see
-/// ILibraryContext), favorites first. Plays exactly like the main window, through PlayDispatch.
+/// A picker over the discovered animations and saved presets, filtered to what the character can play where it is
+/// (see ILibraryContext): places to look on the left, what's there as one open list on the right. Plays exactly like
+/// the main window, through PlayDispatch.
 /// </summary>
 public sealed class QuickLibraryWindow : Window, IDisposable
 {
     private static readonly LibraryTypeFilter[] TypeFilters =
-        [LibraryTypeFilter.All, LibraryTypeFilter.Solo, LibraryTypeFilter.Couple, LibraryTypeFilter.FxF, LibraryTypeFilter.MxF];
+        [LibraryTypeFilter.All, LibraryTypeFilter.Solo, LibraryTypeFilter.Couple, LibraryTypeFilter.FxF, LibraryTypeFilter.MxF, LibraryTypeFilter.Group];
+
+    private static string FilterLabel(LibraryTypeFilter filter) => filter == LibraryTypeFilter.Group ? "3+" : filter.ToString();
 
     private readonly Plugin plugin;
     private readonly LibraryView view = new();
@@ -30,9 +36,9 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(320, 300),
-            MaximumSize = new Vector2(900, 1400),
+            MaximumSize = new Vector2(1400, 1400),
         };
-        Size = new Vector2(380, 560);
+        Size = new Vector2(680, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
 
         this.plugin = plugin;
@@ -41,11 +47,6 @@ public sealed class QuickLibraryWindow : Window, IDisposable
     public void Dispose() { }
 
     private bool Searching => search.Trim().Length > 0;
-
-    /// A new search opens what matches once; null otherwise. Filters alone never open anything: the
-    /// filter is saved, so opening on it would expand the whole library every session.
-    private string? ExpandReason(LibraryTypeFilter filter) =>
-        Searching ? $"{search.Trim()}|{filter}" : null;
 
     public override void Draw()
     {
@@ -84,11 +85,7 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             ImGui.Spacing();
         }
 
-        DrawSearchRow();
-
-        if (ImGui.BeginChild("##PoseKitLibraryScroll", Vector2.Zero, false, ImGuiWindowFlags.None))
-            DrawContents(context);
-        ImGui.EndChild();
+        DrawBrowser(context);
     }
 
     private void DrawPairingStrip()
@@ -155,56 +152,208 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         ImGui.Spacing();
     }
 
-    /// Search, the Solo/Couple filter and Rescan on one line.
-    private void DrawSearchRow()
-    {
-        const float filterWidth = 80f;
-        const string rescanLabel = "Rescan##PoseKitLibraryRescan";
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var rescanWidth = PoseKitUi.ButtonWidth(rescanLabel);
-        ImGui.SetNextItemWidth(MathF.Max(80f, ImGui.GetContentRegionAvail().X - filterWidth - rescanWidth - spacing * 2));
-        ImGui.InputTextWithHint("##PoseKitLibrarySearch", "Search animations and presets...", ref search, 128);
 
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(filterWidth);
+    /// The type filters, then Rescan and the search on the same line when they fit.
+    private void DrawToolbar(int count)
+    {
         var filter = plugin.Configuration.LibraryTypeFilter;
-        if (ImGui.BeginCombo("##PoseKitLibraryTypeFilter", filter.ToString()))
+        for (var i = 0; i < TypeFilters.Length; i++)
         {
-            foreach (var option in TypeFilters)
-            {
-                if (ImGui.Selectable(option.ToString(), option == filter) && option != filter)
-                {
-                    plugin.Configuration.LibraryTypeFilter = option;
-                    plugin.Configuration.Save();
-                }
-            }
-            ImGui.EndCombo();
+            var option = TypeFilters[i];
+            var label = FilterLabel(option);
+            if (i > 0) PoseKitUi.SameLineIfFits(ImGui.CalcTextSize(label).X + 28f);
+            var clicked = PoseKitUi.PillTab(label, option == filter);
+            if (option == LibraryTypeFilter.Group && ImGui.IsItemHovered()) ImGui.SetTooltip("Animations for three or more people. The couple filters leave these out.");
+            if (!clicked || option == filter) continue;
+            plugin.Configuration.LibraryTypeFilter = option;
+            plugin.Configuration.Save();
         }
 
-        ImGui.SameLine();
-        if (ImGui.Button(rescanLabel))
-            plugin.RefreshPenumbraPoses();
+        const float searchMin = 150f;
+        PoseKitUi.SameLineIfFits(ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X + searchMin);
+        bool rescan;
+        using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
+            rescan = ImGui.Button($"{FontAwesomeIcon.Sync.ToIconString()}##PoseKitLibraryRescan");
+        if (rescan) plugin.RefreshPenumbraPoses();
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Re-scan your selected Penumbra mods for poses and animations, e.g. after adding or updating a mod.");
 
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##PoseKitLibrarySearch", placeId == PresetsPlace ? "Search presets..." : $"Search {count} animations...", ref search, 128);
         ImGui.Spacing();
     }
 
-    private void DrawContents(ILibraryContext context)
+    /// One place to look: a list of its own, or a mod.
+    private sealed record Place(string Id, string Name, int Count, Vector4 Color, FontAwesomeIcon? Icon = null,
+        LibraryView.ModBlock? Fits = null, LibraryView.ModBlock? DoesntFit = null)
+    {
+        public bool IsMod => Fits != null || DoesntFit != null;
+    }
+
+    private const string AllPlace = "all", RecentPlace = "recent", FavoritesPlace = "favorites", PresetsPlace = "presets", ModPlace = "mod|";
+
+    private string placeId = AllPlace;
+
+    private void DrawBrowser(ILibraryContext context)
     {
         var filter = plugin.Configuration.LibraryTypeFilter;
-        var anyListed = DrawPresets(context, filter);
+        var presets = LibraryView.GetPresets(plugin.PresetManager.Presets, context, search, filter);
+        var penumbra = plugin.PenumbraIpc.IsAvailable;
+        var tree = penumbra
+            ? view.GetTree(plugin.LibraryIndex, plugin.LibraryIndexVersion, plugin.PairingTags.Version, plugin.Configuration, context, search, filter)
+            : [];
+        var doesntFit = penumbra ? view.DoesntFit : [];
+        var favorites = penumbra ? view.Favorites : [];
+        var allTree = penumbra ? view.AllTree : [];
+        var allDoesntFit = penumbra ? view.AllDoesntFit : [];
+        var recent = penumbra
+            ? view.GetRecent(plugin.LibraryIndex, plugin.LibraryIndexVersion, plugin.RecentPlays.Get(RecentPlays.KeyFor(plugin.PairingState)),
+                plugin.Configuration, context, search)
+            : [];
 
-        if (!plugin.PenumbraIpc.IsAvailable)
+        var places = PlacesOf(tree, doesntFit, allTree.Sum(CountOf) + allDoesntFit.Sum(CountOf), recent.Count, favorites.Count, presets.Count);
+        // The chosen place stays chosen while a search or the seat hides it, so it is back when they end.
+        var place = places.FirstOrDefault(p => p.Id == placeId);
+
+        // Too narrow for two columns: the places become one picker above the list.
+        var narrow = ImGui.GetContentRegionAvail().X < 480f;
+        if (narrow)
         {
-            PoseKitUi.TextWrappedDisabled("Penumbra not found — animation discovery unavailable.");
-            return;
+            DrawPlacePicker(places, place);
+        }
+        else
+        {
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6f, 6f));
+            var visible = ImGui.BeginChild("##PoseKitLibraryPlaces", new Vector2(MathF.Min(230f, ImGui.GetContentRegionAvail().X * 0.34f), 0), true);
+            ImGui.PopStyleVar();
+            if (visible) DrawPlaces(places, place);
+            ImGui.EndChild();
+            ImGui.SameLine();
         }
 
-        anyListed |= DrawTree(context, filter);
+        ImGui.BeginGroup();
+        DrawToolbar(place?.Count ?? 0);
 
-        if (anyListed) return;
-        if (Searching || filter != LibraryTypeFilter.All)
+        var collectionId = plugin.PenumbraIpc.TryGetLocalPlayerCollectionId();
+        var picked = SelectedRow(context);
+        // The picked animation's buttons stay under the tiles, at the height they had last frame.
+        var below = picked == null ? 0f : detailHeight + ImGui.GetStyle().ItemSpacing.Y;
+
+        // Its own scroll position per place.
+        if (ImGui.BeginChild($"##PoseKitLibraryList{placeId}", new Vector2(0, -below), false))
+        {
+            ResizeTilesOnCtrlWheel();
+            if (!penumbra) PoseKitUi.TextWrappedDisabled("Penumbra not found — animation discovery unavailable.");
+            if (place == null) DrawNothingHere(places.Count > 1);
+            else if (place.Id == PresetsPlace) presets.ForEach(DrawPresetRow);
+            else if (place.Id == RecentPlace) DrawGrid(recent, collectionId);
+            else if (place.Id == FavoritesPlace) DrawGrid(favorites, collectionId);
+            else if (place.IsMod) DrawModPlace(place, filter, collectionId);
+            else if (place.Count > 0) DrawAll(allTree, allDoesntFit, filter, collectionId);
+            else if (penumbra) DrawNothingHere(false);
+        }
+        ImGui.EndChild();
+
+        if (picked != null) DrawDetail(picked, collectionId);
+        ImGui.EndGroup();
+    }
+
+    private List<Place> PlacesOf(List<LibraryView.ModBlock> tree, List<LibraryView.ModBlock> doesntFit, int all, int recent, int favorites, int presets)
+    {
+        var places = new List<Place>
+        {
+            new(AllPlace, "All animations", all, PoseKitUi.Accent, FontAwesomeIcon.ListUl),
+        };
+        if (recent > 0)
+        {
+            var pairing = plugin.PairingState;
+            var title = RecentPlays.KeyFor(pairing) == null ? "Recent" : pairing.IsGroup ? "Recent with this group" : $"Recent with {pairing.Members[0].Name}";
+            places.Add(new Place(RecentPlace, title, recent, PoseKitUi.HeaderRecent, FontAwesomeIcon.History));
+        }
+        if (favorites > 0) places.Add(new Place(FavoritesPlace, "Favorites", favorites, PoseKitUi.HeaderFavorites, FontAwesomeIcon.Star));
+        if (presets > 0) places.Add(new Place(PresetsPlace, "Presets", presets, PoseKitUi.HeaderPresets, FontAwesomeIcon.Bookmark));
+
+        var others = doesntFit.ToDictionary(mod => mod.Mod);
+        places.AddRange(tree.Select(mod => (mod.Mod, Fits: (LibraryView.ModBlock?)mod, Other: others.GetValueOrDefault(mod.Mod)))
+            .Concat(doesntFit.Where(mod => tree.All(fits => fits.Mod != mod.Mod)).Select(mod => (mod.Mod, Fits: (LibraryView.ModBlock?)null, Other: (LibraryView.ModBlock?)mod)))
+            .OrderBy(mod => mod.Mod.ModName, StringComparer.OrdinalIgnoreCase)
+            .Select(mod => new Place(ModPlace + mod.Mod.ModDirectory, mod.Mod.ModName, CountOf(mod.Fits) + CountOf(mod.Other), PoseKitUi.Muted, null, mod.Fits, mod.Other)));
+        return places;
+    }
+
+    private static int CountOf(LibraryView.ModBlock? mod) => mod?.Animations.Sum(animation => animation.Rows.Count) ?? 0;
+
+    private static readonly Vector4 ModPlaceText = new(0.86f, 0.84f, 0.92f, 1f);
+    private static readonly Vector4 PlaceHovered = new(1f, 1f, 1f, 0.07f);
+
+    /// Each place as a pill: its icon, its name cut before the count (mod names are often longer than the
+    /// column), and how many animations it holds here.
+    private void DrawPlaces(List<Place> places, Place? current)
+    {
+        const float pad = 9f;
+        var height = ImGui.GetFrameHeight();
+        var drawList = ImGui.GetWindowDrawList();
+        var mods = false;
+        using var spacing = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(4f, 3f));
+        foreach (var place in places)
+        {
+            if (place.IsMod && !mods)
+            {
+                PoseKitUi.SectionHeader("Mods");
+                mods = true;
+            }
+
+            var start = ImGui.GetCursorScreenPos();
+            var width = ImGui.GetContentRegionAvail().X;
+            if (ImGui.InvisibleButton($"##{place.Id}", new Vector2(MathF.Max(1f, width), height))) placeId = place.Id;
+            var hovered = ImGui.IsItemHovered();
+            if (place.IsMod) ShareMenu.ContextMenu(plugin, (place.Fits ?? place.DoesntFit)!.Mod);
+
+            var end = start + new Vector2(width, height);
+            var isCurrent = place == current;
+            if (isCurrent) drawList.AddRectFilled(start, end, ImGui.GetColorU32(PoseKitUi.AccentMuted), height / 2);
+            else if (hovered) drawList.AddRectFilled(start, end, ImGui.GetColorU32(PlaceHovered), height / 2);
+
+            var text = new Vector2(start.X + pad, start.Y + (height - ImGui.GetTextLineHeight()) / 2);
+            var color = ImGui.GetColorU32(isCurrent ? Vector4.One : place.IsMod ? ModPlaceText : place.Color);
+            if (place.Icon is { } icon)
+            {
+                using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
+                    drawList.AddText(text, color, icon.ToIconString());
+                text.X += ImGui.GetFontSize() + 8f;
+            }
+
+            var count = place.Count.ToString();
+            var countX = end.X - pad - ImGui.CalcTextSize(count).X;
+            drawList.PushClipRect(text, new Vector2(countX - 6, end.Y), true);
+            drawList.AddText(text, color, place.Name);
+            drawList.PopClipRect();
+            drawList.AddText(new Vector2(countX, text.Y), ImGui.GetColorU32(isCurrent ? Vector4.One : PoseKitUi.Muted), count);
+            if (hovered && ImGui.CalcTextSize(place.Name).X > countX - 6 - text.X)
+                ImGui.SetTooltip(place.Name);
+        }
+    }
+
+    private void DrawPlacePicker(List<Place> places, Place? current)
+    {
+        ImGui.SetNextItemWidth(-1);
+        if (!ImGui.BeginCombo("##PoseKitLibraryPlace", current == null ? "Choose where to look" : $"{current.Name}  ({current.Count})")) return;
+        foreach (var place in places)
+        {
+            if (ImGui.Selectable($"{place.Name}  ({place.Count})##{place.Id}", place == current)) placeId = place.Id;
+        }
+        ImGui.EndCombo();
+    }
+
+    private void DrawNothingHere(bool elsewhere)
+    {
+        if (placeId != AllPlace)
+        {
+            PoseKitUi.TextWrappedDisabled(Searching ? "Nothing here matches your search." : "Nothing here right now.");
+            if (elsewhere && ImGui.Button("Look in all animations")) placeId = AllPlace;
+        }
+        else if (Searching || plugin.Configuration.LibraryTypeFilter != LibraryTypeFilter.All)
             PoseKitUi.TextWrappedDisabled("Nothing matches your search or filter.");
         else if (plugin.DiscoveredPoses.Count == 0)
             PoseKitUi.TextWrappedDisabled("No mods selected — pick some in PoseKit's Settings.");
@@ -212,115 +361,145 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             PoseKitUi.TextWrappedDisabled("Nothing here can play from where you are.");
     }
 
-    /// Saved presets in their own section and color, as wrapping chips, apart from the mods.
-    private bool DrawPresets(ILibraryContext context, LibraryTypeFilter filter)
+    private void DrawAll(List<LibraryView.ModBlock> tree, List<LibraryView.ModBlock> doesntFit, LibraryTypeFilter filter, Guid? collectionId)
     {
-        var presets = LibraryView.GetPresets(plugin.PresetManager.Presets, context, search, filter);
-        if (presets.Count == 0) return false;
-
-        PoseKitUi.OpenOnce("library|presets", ExpandReason(filter));
-        var title = context.PresetsTitle == "Presets" ? "Presets" : $"Presets · {context.PresetsTitle}";
-        if (PoseKitUi.TintedHeader($"{title}  ({presets.Count})##PoseKitLibraryPresets", PoseKitUi.HeaderPresets))
-        {
-            foreach (var preset in presets)
-                DrawPresetRow(preset);
-            ImGui.Spacing();
-        }
-        return true;
+        DrawBucketTitle(filter, fits: true, tree.Count);
+        foreach (var mod in tree) DrawMod(mod, collectionId);
+        if (!DoesntFitOpen(doesntFit.Sum(CountOf), tree.Count == 0)) return;
+        foreach (var mod in doesntFit) DrawMod(mod, collectionId);
     }
 
-    /// The Favorites section (every starred animation playable here), then the mods, each listing its
-    /// animations. Everything starts collapsed; a search opens what matches.
-    private bool DrawTree(ILibraryContext context, LibraryTypeFilter filter)
+    private void DrawMod(LibraryView.ModBlock mod, Guid? collectionId)
     {
-        var tree = view.GetTree(plugin.LibraryIndex, plugin.LibraryIndexVersion, plugin.PairingTags.Version, plugin.Configuration, context, search, filter);
-        var collectionId = plugin.PenumbraIpc.TryGetLocalPlayerCollectionId();
-        var expandReason = ExpandReason(filter);
-
-        var anyRecent = DrawRecent(context, collectionId, expandReason);
-
-        var favorites = view.Favorites;
-        if (favorites.Count > 0)
+        ImGui.Spacing();
+        using (ImRaii.PushColor(ImGuiCol.Text, PoseKitUi.Accent))
         {
-            PoseKitUi.OpenOnce("library|favorites", expandReason);
-            if (PoseKitUi.TintedHeader($"Favorites  ({favorites.Count})##PoseKitLibraryFavorites", PoseKitUi.HeaderFavorites))
+            if (ImGui.Selectable($"{mod.Mod.ModName}##PoseKitLibraryMod{mod.Mod.ModDirectory}")) placeId = ModPlace + mod.Mod.ModDirectory;
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Show only this mod.");
+        ShareMenu.ContextMenu(plugin, mod.Mod);
+        DrawAnimations(mod, collectionId);
+    }
+
+    private void DrawModPlace(Place place, LibraryTypeFilter filter, Guid? collectionId)
+    {
+        var mod = (place.Fits ?? place.DoesntFit)!;
+        PoseKitUi.CardTitle(mod.Mod.ModName);
+        ShareMenu.ContextMenu(plugin, mod.Mod);
+        // The mod's settings open from the title line, so the animations come first.
+        if (mod.Settings.Count > 0)
+        {
+            const string settingsLabel = "Settings##PoseKitLibraryModSettings";
+            ImGui.SameLine();
+            var x = ImGui.GetWindowContentRegionMax().X - ImGui.CalcTextSize("Settings").X - ImGui.GetStyle().FramePadding.X * 2;
+            if (ImGui.GetCursorPosX() < x) ImGui.SetCursorPosX(x);
+            if (ImGui.SmallButton(settingsLabel)) ImGui.OpenPopup("##PoseKitLibraryModSettingsPopup");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("This mod's options that play nothing, such as sounds.");
+            // A big pack has a hundred of these: a popup sized by its contents would cover the screen.
+            var scale = ImGuiHelpers.GlobalScale;
+            ImGui.SetNextWindowSizeConstraints(new Vector2(320f, 0f) * scale, new Vector2(520f, 440f) * scale);
+            if (ImGui.BeginPopup("##PoseKitLibraryModSettingsPopup", ImGuiWindowFlags.HorizontalScrollbar))
             {
-                ImGui.PushID("PoseKitFavorites");
-                foreach (var row in favorites)
+                if (mod.Settings.Count > 12)
                 {
-                    ImGui.PushID(row.Entry.Id);
-                    DrawRow(row, collectionId, Favorites.Context(row.Entry.Mod, row.Entry.Group));
-                    ImGui.PopID();
+                    ImGui.SetNextItemWidth(300f * scale);
+                    ImGui.InputTextWithHint("##PoseKitLibrarySettingsSearch", $"Search {mod.Settings.Count} settings...", ref settingsSearch, 64);
                 }
+                ImGui.PushID(mod.Mod.ModDirectory);
+                DrawModSettings(mod, collectionId);
                 ImGui.PopID();
+                ImGui.EndPopup();
             }
         }
+        PoseKitUi.CardTitleRule();
 
-        if (LibraryBuckets.SectionsActive(filter))
+        if (place.Fits is { } fits)
         {
-            DrawSection($"Fits {filter}", "Fits", PoseKitUi.HeaderFits, tree, collectionId, expandReason, ImGuiTreeNodeFlags.None);
-            DrawSection("Doesn't fit", "DoesntFit", PoseKitUi.HeaderDoesntFit, view.DoesntFit, collectionId, null, ImGuiTreeNodeFlags.None,
-                "Tagged as something else. They can still be played, and you can click a tag to correct it.");
-            return anyRecent || tree.Count + view.DoesntFit.Count > 0;
+            DrawBucketTitle(filter, fits: true, 1);
+            DrawAnimations(fits, collectionId);
         }
-
-        if (tree.Count > 0) PoseKitUi.SectionHeader("Animations");
-        DrawMods(tree, collectionId, expandReason, "Tree");
-        return anyRecent || tree.Count > 0;
-    }
-
-    /// One filter section, absent when empty, counting options rather than mods.
-    private void DrawSection(string title, string id, Vector4 color, List<LibraryView.ModBlock> mods, Guid? collectionId, string? expandReason,
-        ImGuiTreeNodeFlags flags, string? tooltip = null)
-    {
-        if (mods.Count == 0) return;
-
-        var count = mods.Sum(mod => mod.Animations.Sum(animation => animation.Rows.Count));
-        PoseKitUi.OpenOnce($"library|section|{id}", expandReason);
-        var open = PoseKitUi.TintedHeader($"{title}  ({count})###PoseKitLibrarySection{id}", color, flags);
-        if (tooltip != null && ImGui.IsItemHovered())
-            ImGui.SetTooltip(tooltip);
-        if (!open) return;
-
-        ImGui.PushID(id);
-        ImGui.Indent(4);
-        DrawMods(mods, collectionId, expandReason, id);
-        ImGui.Unindent(4);
-        ImGui.PopID();
-    }
-
-    private void DrawMods(List<LibraryView.ModBlock> mods, Guid? collectionId, string? expandReason, string section)
-    {
-        foreach (var mod in mods)
+        if (place.DoesntFit is { } other && DoesntFitOpen(CountOf(other), place.Fits == null))
         {
-            PoseKitUi.OpenOnce($"library|{section}|mod|{mod.Mod.ModDirectory}", expandReason);
-            var open = ImGui.CollapsingHeader($"{mod.Mod.ModName}  ({mod.Animations.Count})##PoseKitLibraryMod{mod.Mod.ModDirectory}");
-            ShareMenu.ContextMenu(plugin, mod.Mod);
-            if (!open) continue;
-
-            ImGui.PushID(mod.Mod.ModDirectory);
-            DrawModSettings(mod, collectionId, expandReason, section);
-            foreach (var animation in mod.Animations)
-                DrawAnimation(animation, mod.Mod, collectionId, expandReason, section);
-            ImGui.PopID();
+            DrawAnimations(other, collectionId);
         }
     }
+
+    /// Only the pairing filters sort into two parts; without one there's nothing to title.
+    private static void DrawBucketTitle(LibraryTypeFilter filter, bool fits, int count)
+    {
+        if (count == 0 || !LibraryBuckets.SectionsActive(filter)) return;
+        ImGui.Spacing();
+        ImGui.TextColored(fits ? PoseKitUi.HeaderFits : PoseKitUi.HeaderDoesntFit, fits ? $"FITS {filter}" : "DOESN'T FIT");
+        if (!fits && ImGui.IsItemHovered())
+            ImGui.SetTooltip("Tagged as something else. They can still be played, and you can click a tag to correct it.");
+        ImGui.Separator();
+    }
+
+    /// What is tagged as something else stays a click away, but closed: open, its tiles read as the filter's own.
+    /// It opens by itself when nothing fits, so the list is never just empty.
+    private static bool DoesntFitOpen(int count, bool nothingFits)
+    {
+        if (count == 0) return false;
+        ImGui.Spacing();
+        PoseKitUi.OpenOnce("PoseKitLibraryDoesntFit", nothingFits ? "nothing fits" : null);
+        var open = PoseKitUi.TintedHeader($"Doesn't fit ({count})###PoseKitLibraryDoesntFit", PoseKitUi.HeaderDoesntFit);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Tagged as something else. They can still be played, and you can right-click one to correct its tag.");
+        return open;
+    }
+
+    // The view keeps its blocks until the list changes, so these last as long.
+    private readonly ConditionalWeakTable<LibraryView.ModBlock, List<(string? Heading, List<LibraryView.Row> Rows)>> modRuns = [];
+    private readonly ConditionalWeakTable<LibraryView.Row, string> tileTriggers = [];
+
+    /// A mod's tiles under its option groups' names, which in most packs are the animations ("CuddleNSleep",
+    /// "Standing Plaps"). A group whose name would only repeat its single option's gets no heading, and such groups
+    /// in a row share one run of tiles instead of taking a line each.
+    private void DrawAnimations(LibraryView.ModBlock mod, Guid? collectionId)
+    {
+        foreach (var (heading, rows) in modRuns.GetValue(mod, RunsOf))
+        {
+            if (heading != null)
+            {
+                ImGui.Spacing();
+                ImGui.PushTextWrapPos(0);
+                ImGui.TextColored(PoseKitUi.Muted, heading);
+                ImGui.PopTextWrapPos();
+            }
+            DrawGrid(rows, collectionId, underHeading: heading != null);
+        }
+    }
+
+    private static List<(string? Heading, List<LibraryView.Row> Rows)> RunsOf(LibraryView.ModBlock mod)
+    {
+        var runs = new List<(string? Heading, List<LibraryView.Row> Rows)>();
+        foreach (var animation in mod.Animations)
+        {
+            var headed = !animation.Group.IsImplicit && (animation.Rows.Count > 1 || animation.Group.Name != animation.Rows[0].Entry.DisplayName);
+            if (headed) runs.Add((animation.Group.Name, animation.Rows));
+            else if (runs.Count > 0 && runs[^1].Heading == null) runs[^1].Rows.AddRange(animation.Rows);
+            else runs.Add((null, [.. animation.Rows]));
+        }
+        return runs;
+    }
+
+    private string settingsSearch = "";
 
     /// The mod's options that play nothing (sound add-ons and the like), so they can be switched without the main
     /// window. Local only: a temporary setting like any library change, never sent to the partner, and kept
     /// through plays since those only clear options claiming the same animations. Doesn't enable a disabled mod;
     /// playing one of its animations does.
-    private void DrawModSettings(LibraryView.ModBlock mod, Guid? collectionId, string? expandReason, string section)
+    private void DrawModSettings(LibraryView.ModBlock mod, Guid? collectionId)
     {
         if (mod.Settings.Count == 0) return;
 
-        PoseKitUi.OpenOnce($"library|{section}|settings|{mod.Mod.ModDirectory}", expandReason);
-        if (!ImGui.TreeNodeEx($"Settings  ({mod.Settings.Count})##PoseKitLibraryModSettings", ImGuiTreeNodeFlags.SpanAvailWidth))
-            return;
-
+        var filter = mod.Settings.Count > 12 ? settingsSearch.Trim() : "";
         foreach (var setting in mod.Settings)
         {
             var group = setting.Group;
+            if (filter.Length > 0 && !group.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
+                !setting.Options.Exists(option => option.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+                continue;
             ImGui.PushID(group.Name);
             if (setting.IsSingle)
             {
@@ -358,70 +537,267 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             }
             ImGui.PopID();
         }
-        ImGui.TreePop();
+        ImGui.Spacing();
     }
 
-    /// What was last played with this partner or this group, or alone when unpaired or playing solo.
-    private bool DrawRecent(ILibraryContext context, Guid? collectionId, string? expandReason)
-    {
-        var pairing = plugin.PairingState;
-        var listKey = RecentPlays.KeyFor(pairing);
-        var rows = view.GetRecent(plugin.LibraryIndex, plugin.LibraryIndexVersion, plugin.RecentPlays.Get(listKey), plugin.Configuration, context, search);
-        if (rows.Count == 0) return false;
+    private const float MinTile = 90f, MaxTile = 320f;
 
-        PoseKitUi.OpenOnce("library|recent", expandReason);
-        var title = listKey == null ? "Recent" : pairing.IsGroup ? "Recent with this group" : $"Recent with {pairing.Members[0].Name}";
-        if (PoseKitUi.TintedHeader($"{title}  ({rows.Count})###PoseKitLibraryRecent", PoseKitUi.HeaderRecent))
+    private void ResizeTilesOnCtrlWheel()
+    {
+        var io = ImGui.GetIO();
+        if (!io.KeyCtrl || io.MouseWheel == 0 || !ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows)) return;
+        plugin.Configuration.LibraryTileSize = Math.Clamp(plugin.Configuration.LibraryTileSize + io.MouseWheel * 15f, MinTile, MaxTile);
+        plugin.Configuration.Save();
+    }
+
+    /// Tiles as wide as the setting asks, stretched to fill the row. Rows out of view only hold their place, so
+    /// only the tiles on screen have their previews made.
+    private void DrawGrid(List<LibraryView.Row> rows, Guid? collectionId, bool underHeading = false)
+    {
+        if (rows.Count == 0) return;
+
+        var scale = ImGuiHelpers.GlobalScale;
+        var gap = MathF.Round(8f * scale);
+        var wanted = Math.Clamp(plugin.Configuration.LibraryTileSize, MinTile, MaxTile) * scale;
+        var width = ImGui.GetContentRegionAvail().X;
+        var columns = Math.Max(1, (int)((width + gap) / (wanted + gap)));
+        var side = MathF.Max(32f, MathF.Floor((width - gap * (columns - 1)) / columns));
+        var size = new Vector2(side, side + MathF.Round(ImGui.GetTextLineHeight() * 2 + 12f * scale));
+
+        using var spacing = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(gap, gap));
+        for (var first = 0; first < rows.Count; first += columns)
         {
-            ImGui.PushID("PoseKitRecent");
-            foreach (var row in rows)
+            if (!ImGui.IsRectVisible(new Vector2(MathF.Max(1f, width), size.Y)))
             {
-                ImGui.PushID(row.Entry.Id);
-                DrawRow(row, collectionId, Favorites.Context(row.Entry.Mod, row.Entry.Group));
-                ImGui.PopID();
+                ImGui.Dummy(new Vector2(1f, size.Y));
+                continue;
             }
-            ImGui.PopID();
+            for (var i = first; i < Math.Min(rows.Count, first + columns); i++)
+            {
+                if (i > first) ImGui.SameLine();
+                DrawTile(rows[i], size, side, collectionId, underHeading);
+            }
         }
-        return true;
     }
 
-    /// An option group with its options under it, collapsed by default so a long pack reads as a list
-    /// of animations rather than a wall of roles.
-    private void DrawAnimation(LibraryView.Animation animation, Penumbra.PoseModInfo mod, Guid? collectionId, string? expandReason, string section)
+    private static readonly Vector4 TileBack = new(0.13f, 0.11f, 0.17f, 1f);
+    private static readonly Vector4 TilePicture = new(0.24f, 0.18f, 0.27f, 1f);
+    private static readonly Vector4 TileBorder = new(0.43f, 0.32f, 0.58f, 0.30f);
+    private static readonly Vector4 TileBorderHovered = new(0.78f, 0.65f, 1f, 0.65f);
+    private const float TileRounding = 8f;
+
+    /// One colour a figure, in the option's trigger order.
+    private static readonly Vector4[] FigureColors =
+        [new(0.98f, 0.55f, 0.66f, 1f), new(0.48f, 0.74f, 0.99f, 1f), new(0.62f, 0.87f, 0.55f, 1f), new(0.98f, 0.80f, 0.45f, 1f)];
+
+    /// One option as a tile: its stick figures, its name, and what plays it. A click picks it, which puts its play
+    /// buttons under the tiles; an option with one way to play it also plays on a double click.
+    private void DrawTile(LibraryView.Row row, Vector2 size, float side, Guid? collectionId, bool underHeading)
     {
-        ImGui.PushID(animation.Group.Name);
-        PoseKitUi.OpenOnce($"library|{section}|animation|{mod.ModDirectory}|{animation.Group.Name}", expandReason);
+        var entry = row.Entry;
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.PushID(entry.Id);
+        var min = ImGui.GetCursorScreenPos();
+        var clicked = ImGui.InvisibleButton("##PoseKitLibraryTile", size);
+        var hovered = ImGui.IsItemHovered();
+        OpenTagMenuOnRightClick();
+        DrawTagMenu(entry);
 
-        // The node only carries the arrow and the click; the name is drawn beside it so it can wrap.
-        var flags = ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.AllowItemOverlap;
-        var open = ImGui.TreeNodeEx("##PoseKitLibraryAnimation", flags);
-        ImGui.SameLine();
-        ImGui.PushTextWrapPos(0);
-        ImGui.TextUnformatted(animation.Rows.Count > 1 ? $"{animation.Group.Name}  ({animation.Rows.Count})" : animation.Group.Name);
-        ImGui.PopTextWrapPos();
+        var max = min + size;
+        var isPicked = ReferenceEquals(selected, entry);
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(TileBack), TileRounding);
+        drawList.AddRectFilled(min, min + new Vector2(side), ImGui.GetColorU32(TilePicture), TileRounding, ImDrawFlags.RoundCornersTop);
+        DrawPreview(entry, min, side, hovered || isPicked);
 
-        if (open)
+        var line = ImGui.GetTextLineHeight();
+        var text = new Vector2(MathF.Round(min.X + 8f * scale), MathF.Round(max.Y - 2 * line - 6f * scale));
+        var wide = MathF.Max(1f, side - 16f * scale);
+        CutText(drawList, text, wide, underHeading ? entry.DisplayName : TileTitle(entry), row.Favorite ? PoseKitUi.Favorite : Vector4.One);
+        CutText(drawList, text + new Vector2(0, line), wide,
+            tileTriggers.GetValue(row, r => string.Join(" + ", r.Triggers.Select(PlayDispatch.TriggerButtonText))), PoseKitUi.Muted);
+
+        // A pick waiting in the queue outlines its tile in the pick's colour.
+        var border = TilePick(row) switch
         {
-            foreach (var row in animation.Rows)
+            PoseKitUi.PickState.Own => PoseKitUi.Accent,
+            PoseKitUi.PickState.Partner => PoseKitUi.Info,
+            PoseKitUi.PickState.Both => PoseKitUi.Good,
+            _ => isPicked ? PoseKitUi.Accent : hovered ? TileBorderHovered : TileBorder,
+        };
+        drawList.AddRect(min, max, ImGui.GetColorU32(border), TileRounding, ImDrawFlags.None, isPicked || border.W >= 1f ? 2f : 1f);
+
+        // The pairing tag, top left.
+        var tag = entry.Pairing.TagText();
+        var tagMin = min + new Vector2(6f * scale);
+        var tagSize = ImGui.CalcTextSize(tag) + new Vector2(10f, 2f) * scale;
+        drawList.AddRectFilled(tagMin, tagMin + tagSize, ImGui.GetColorU32(PoseKitUi.PairingColor(entry.Pairing) with { W = 0.85f }), tagSize.Y / 2);
+        drawList.AddText(tagMin + new Vector2(5f, 1f) * scale, ImGui.GetColorU32(Vector4.One), tag);
+
+        // The star answers clicks itself, so it doesn't also pick the tile.
+        var starSize = new Vector2(ImGui.GetFrameHeight());
+        var starMin = new Vector2(max.X - starSize.X - 4f * scale, min.Y + 4f * scale);
+        var overStar = hovered && ImGui.IsMouseHoveringRect(starMin, starMin + starSize);
+        if (hovered || row.Favorite)
+        {
+            using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
             {
-                ImGui.PushID(row.Entry.Id);
-                DrawRow(row, collectionId);
-                ImGui.PopID();
+                var star = FontAwesomeIcon.Star.ToIconString();
+                drawList.AddText(starMin + (starSize - ImGui.CalcTextSize(star)) / 2,
+                    ImGui.GetColorU32(row.Favorite ? PoseKitUi.Favorite : Vector4.One with { W = overStar ? 1f : 0.55f }), star);
             }
-            ImGui.TreePop();
+        }
+
+        if (clicked && overStar)
+        {
+            Favorites.Toggle(plugin.Configuration, entry.Mod, entry.Group, entry.Option);
+        }
+        else if (clicked)
+        {
+            if (!isPicked) detailHeight = ImGui.GetTextLineHeightWithSpacing() * 3;
+            selected = entry;
+            selectedVersion = plugin.LibraryIndexVersion;
+        }
+
+        if (hovered && !overStar)
+        {
+            if (row.Triggers.Count == 1 && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+                Play(entry, row.Triggers[0], collectionId);
+            DrawTileTooltip(row);
+        }
+        else if (overStar)
+        {
+            ImGui.SetTooltip(row.Favorite ? "Remove from favorites" : "Add to favorites");
         }
         ImGui.PopID();
+    }
+
+    /// Outside its group's heading, a short option name ("Dom", "Option 2") says little without the group.
+    private static string TileTitle(LibraryEntry entry) =>
+        entry.Group.IsImplicit || entry.DisplayName.Length >= 12 || entry.Group.Name == entry.DisplayName
+            ? entry.DisplayName
+            : $"{entry.Group.Name}: {entry.DisplayName}";
+
+    private void DrawTileTooltip(LibraryView.Row row)
+    {
+        var entry = row.Entry;
+        ImGui.BeginTooltip();
+        ImGui.PushTextWrapPos(ImGui.GetFontSize() * 26f);
+        ImGui.TextUnformatted(entry.DisplayName);
+        ImGui.TextColored(PoseKitUi.Muted, Favorites.Context(entry.Mod, entry.Group));
+        if (entry.Option.Description.Trim() is { Length: > 0 } description)
+            ImGui.TextUnformatted(description);
+        ImGui.TextColored(PoseKitUi.Muted, row.Triggers.Count == 1
+            ? "Click for its play button, or double-click to play. Right-click to tag or share."
+            : "Click for its play buttons. Right-click to tag or share.");
+        ImGui.PopTextWrapPos();
+        ImGui.EndTooltip();
+    }
+
+    /// The strongest pick among the tile's triggers. Only a pairing queues picks.
+    private PoseKitUi.PickState TilePick(LibraryView.Row row)
+    {
+        if (!plugin.PairingState.Active) return PoseKitUi.PickState.None;
+        var queue = plugin.CoupleQueueService;
+        if (queue.QueuedSelectionName == null && !queue.Picks.Any()) return PoseKitUi.PickState.None;
+
+        var best = PoseKitUi.PickState.None;
+        foreach (var trigger in row.Triggers)
+        {
+            var pick = PoseKitUi.GetPickState(plugin, PlayDispatch.DescribeTriggerLabel(row.Entry.Mod, row.Entry.Option, trigger));
+            if (pick > best) best = pick;
+        }
+        return best;
+    }
+
+    /// The option's figures at a still moment, moving under the mouse or when picked; an hourglass while they are made.
+    private void DrawPreview(LibraryEntry entry, Vector2 at, float side, bool move)
+    {
+        if (!plugin.Configuration.LibraryPreviews) return;
+
+        var drawList = ImGui.GetWindowDrawList();
+        var wire = plugin.Previews.Get(entry);
+        if (wire is not { Figures.Count: > 0 })
+        {
+            using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
+            {
+                var icon = (wire == null ? FontAwesomeIcon.HourglassHalf : FontAwesomeIcon.Question).ToIconString();
+                drawList.AddText(at + (new Vector2(side) - ImGui.CalcTextSize(icon)) / 2, ImGui.GetColorU32(PoseKitUi.Muted with { W = 0.5f }), icon);
+            }
+            return;
+        }
+
+        var longest = 0f;
+        foreach (var figure in wire.Figures) longest = MathF.Max(longest, figure.Duration);
+        var time = move ? (float)ImGui.GetTime() : longest * 0.35f;
+        var thick = MathF.Max(1.5f, side / 70f);
+        for (var i = 0; i < wire.Figures.Count; i++)
+        {
+            var figure = wire.Figures[i];
+            var color = ImGui.GetColorU32(FigureColors[i % FigureColors.Length]);
+            foreach (var (from, to) in Wires.WireClip.Lines)
+                drawList.AddLine(at + Wires.WireView.Point(figure, from, time, wire.Fit) * side, at + Wires.WireView.Point(figure, to, time, wire.Fit) * side, color, thick);
+            var head = Wires.WireView.Point(figure, Wires.WireClip.Head, time, wire.Fit) * side;
+            drawList.AddCircleFilled(at + head - new Vector2(0, 0.05f / wire.Fit.Side * side), 0.1f / wire.Fit.Side * side, color);
+        }
+    }
+
+    private static void CutText(ImDrawListPtr drawList, Vector2 at, float width, string text, Vector4 color)
+    {
+        drawList.PushClipRect(at, at + new Vector2(width, ImGui.GetTextLineHeight()), true);
+        drawList.AddText(at, ImGui.GetColorU32(color), text);
+        drawList.PopClipRect();
+    }
+
+    /// The picked tile's option. Kept by entry, so it survives the list being filtered and sorted.
+    private LibraryEntry? selected;
+    private int selectedVersion;
+    private float detailHeight;
+
+    /// The picked option with what can play it here; null when nothing is picked or nothing of it can play here.
+    private LibraryView.Row? SelectedRow(ILibraryContext context)
+    {
+        if (selected == null) return null;
+        if (selectedVersion != plugin.LibraryIndexVersion)
+        {
+            // A rescan made new entries: the same option, if it is still there.
+            var id = selected.Id;
+            selected = plugin.LibraryIndex.FirstOrDefault(entry => entry.Id == id);
+            selectedVersion = plugin.LibraryIndexVersion;
+            if (selected == null) return null;
+        }
+
+        var triggers = selected.Option.Triggers.Where(trigger => context.Sections.Any(section => section.Includes(trigger))).ToList();
+        return triggers.Count == 0
+            ? null
+            : new LibraryView.Row(selected, triggers, Favorites.IsFavorite(plugin.Configuration, selected.Mod, selected.Group, selected.Option));
     }
 
     private static readonly Vector4 RowPanel = new(1f, 1f, 1f, 0.035f);
     private static readonly Vector4 FavoritePanel = new(1f, 0.8f, 0.3f, 0.09f);
 
-    /// One option as a card: the star and its name as the mod has it, then its play buttons indented
-    /// under the name. The author's description is in the name's tooltip.
-    /// <param name="groupName">Shown above the name, for favorites listed outside their mod.</param>
-    private void DrawRow(LibraryView.Row row, Guid? collectionId, string? groupName = null) =>
-        PoseKitUi.Panel(row.Favorite ? FavoritePanel : RowPanel, () => DrawRowBody(row, collectionId, groupName));
+    /// The picked option under the tiles: where it's from, its tag, its scene and its play buttons.
+    private void DrawDetail(LibraryView.Row row, Guid? collectionId)
+    {
+        var top = ImGui.GetCursorPosY();
+        ImGui.PushID("PoseKitLibraryDetail");
+        ImGui.PushID(row.Entry.Id);
+        PoseKitUi.Panel(row.Favorite ? FavoritePanel : RowPanel, () => DrawRowBody(row, collectionId, Favorites.Context(row.Entry.Mod, row.Entry.Group)));
+        ImGui.PopID();
+        ImGui.PopID();
+        detailHeight = ImGui.GetCursorPosY() - top - ImGui.GetStyle().ItemSpacing.Y;
+    }
 
+    private void Play(LibraryEntry entry, PoseTriggerHint trigger, Guid? collectionId)
+    {
+        // Selection is read at click time, since a play may have just changed it.
+        var beforePlay = PlayDispatch.SelectOptionBeforePlay(plugin, entry.Mod, entry.Group, entry.Option, collectionId);
+        PlayDispatch.ClickTrigger(plugin, entry.Mod, entry.Group, entry.Option, trigger, collectionId, beforePlay);
+    }
+
+    /// The star and the option's name as the mod has it, then its play buttons indented under the name. The
+    /// author's description is in the name's tooltip.
+    /// <param name="groupName">Shown above the name: the mod and group it is from.</param>
     private void DrawRowBody(LibraryView.Row row, Guid? collectionId, string? groupName)
     {
         var entry = row.Entry;
@@ -464,13 +840,16 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             using (PoseKitUi.PushPickButtonStyle(pick))
             {
                 if (ImGui.SmallButton($"{text}##PoseKitLibraryPlay{t}"))
-                {
-                    // Selection is read at click time, since a play may have just changed it.
-                    var beforePlay = PlayDispatch.SelectOptionBeforePlay(plugin, entry.Mod, entry.Group, entry.Option, collectionId);
-                    PlayDispatch.ClickTrigger(plugin, entry.Mod, entry.Group, entry.Option, trigger, collectionId, beforePlay);
-                }
+                    Play(entry, trigger, collectionId);
             }
             PoseKitUi.DrawPickBadge(pick);
+        }
+
+        const string close = "Close";
+        SameLineIfFits(ImGui.CalcTextSize(close).X + ImGui.GetStyle().FramePadding.X * 2, rowRight, 12);
+        using (ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero).Push(ImGuiCol.Text, PoseKitUi.Muted))
+        {
+            if (ImGui.SmallButton($"{close}##PoseKitLibraryCloseDetail")) selected = null;
         }
         ImGui.Unindent(indent);
     }

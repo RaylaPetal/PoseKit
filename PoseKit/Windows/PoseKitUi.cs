@@ -283,16 +283,18 @@ internal static class PoseKitUi
     private static readonly Vector4 ChipEither = new(0.56f, 0.40f, 0.86f, 1f);
     private static readonly Vector4 ChipNeutral = new(0.40f, 0.38f, 0.46f, 1f);
 
+    public static Vector4 PairingColor(Library.CouplePairing pairing) => pairing switch
+    {
+        Library.CouplePairing.FxF => ChipFxF,
+        Library.CouplePairing.MxF => ChipMxF,
+        Library.CouplePairing.Either => ChipEither,
+        _ => ChipNeutral,
+    };
+
     /// A filled pill for a pairing.
     public static bool PairingChip(string id, Library.CouplePairing pairing)
     {
-        var color = pairing switch
-        {
-            Library.CouplePairing.FxF => ChipFxF,
-            Library.CouplePairing.MxF => ChipMxF,
-            Library.CouplePairing.Either => ChipEither,
-            _ => ChipNeutral,
-        };
+        var color = PairingColor(pairing);
         var hovered = Vector4.Lerp(color, Vector4.One, 0.15f);
 
         using (ImRaii.PushColor(ImGuiCol.Button, color)

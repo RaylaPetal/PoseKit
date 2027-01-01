@@ -19,6 +19,9 @@ public sealed class LibraryEntry
     /// The names declare two or more roles. A display/filter hint only; never affects play.
     public required bool IsCouple { get; init; }
 
+    /// Its names say it takes three or more people. A display/filter hint only; never affects play.
+    public required bool ForThreeOrMore { get; init; }
+
     /// What this option's own description declares; null when it declares nothing.
     public required CouplePairing? DeclaredState { get; init; }
 
@@ -88,14 +91,18 @@ public static class LibraryIndex
     public static bool IsIdle(PoseTriggerHint trigger) => trigger.PoseIdentifier?.EmoteModeId == StandingIdleMode;
     public static bool IsEmote(PoseTriggerHint trigger) => trigger.SlashCommand != null;
 
-    /// Every option with at least one trigger, in scan order.
+    /// Whether the option is an animation to play. One with a trigger but no animation file got the trigger from a
+    /// "(/dote)" in its name and only changes effects or sound for it: a setting, not something to list and play.
+    public static bool Plays(PoseModOption option) => option.Triggers.Count > 0 && option.AnimationFiles.Count > 0;
+
+    /// Every option that plays an animation (see Plays), in scan order.
     public static List<LibraryEntry> Build(IEnumerable<PoseModInfo> mods)
     {
         var entries = new List<LibraryEntry>();
         foreach (var mod in mods)
         foreach (var group in mod.Groups)
         {
-            var options = group.Options.Where(option => option.Triggers.Count > 0).ToList();
+            var options = group.Options.Where(Plays).ToList();
             var couples = options.Select(option =>
                 CoupleNames.IsCouple(group.Name, option.Name, group.IsImplicit ? mod.ModName : "")).ToList();
             // A mod with only default files is named "Default"; everything is in the mod's name.
@@ -112,6 +119,7 @@ public static class LibraryIndex
                     Option = option,
                     SearchText = $"{option.Name}\n{group.Name}\n{mod.ModName}".ToLowerInvariant(),
                     IsCouple = couples[i],
+                    ForThreeOrMore = CoupleNames.IsForThreeOrMore(group.Name, option.Name, group.IsImplicit ? mod.ModName : ""),
                     DeclaredState = DeclaredTags.FromDescription(option.Description),
                     LiteralState = DeclaredTags.FromName(group.IsImplicit ? mod.ModName : option.Name),
                     OwnWords = words[i],

@@ -175,25 +175,37 @@ hand nudges. `AlignOrigin` (Manual/Memory/Nudge) decides what gets recorded and 
 `LibraryContextResolver` picks Standing, Seated or Bed context from `SeatReferenceService`; `SeatPlacement` moves
 groundsits/emotes played while seated onto the seat (stand-up retry, hip snap). `PlayDispatch` is the single
 click path shared with the main window. The main window must keep working as before; the library is the quick UI.
-`LibraryIndex` holds only options with triggers; a mod's trigger-less options (SFX add-ons) are listed separately
+`LibraryIndex` holds only options that play an animation (`LibraryIndex.Plays`: a trigger and a `.pap`); a mod's other options
+(SFX and VFX add-ons, also ones that got a trigger from a "(/dote)" in their name) are listed separately
 as `LibraryView.SettingsOf` toggles under each mod and applied with `PlayDispatch.ApplyGroupChange`.
+
+**Three or more**: the `3+` type filter (`LibraryTypeFilter.Group`) lists options whose names say so (`CoupleNames.IsForThreeOrMore`; three bracketed role parts alone don't count, those are often variants of a couple's side); the Solo, Couple, FxF and MxF filters leave those out (`LibraryBuckets.Classify`).
 
 **Pairing tags** (`Library/DeclaredTags.cs`, `PairingTagService.cs`): each option's `FxF`, `MxF` or `M/F x F` state comes only from evidence, strongest first: the player's right-click tag, parts recorded by Bone Align (`ContactEvidence`), words naming the act (`NameGuess`, Strong), the author's role code or solo mark, any installed mod's byte-identical animation, a literal label, and other words in its names. The rule: a couple scene is `MxF` unless named acts show no penis is needed (those are `M/F x F`), explicit no-penis acts are `FxF`, and male-only scenes are `MxF`. Author codes are often wrong, which is why act words outrank them. Identical files share their best word reading, and a non-list group's options share a tag. Don't infer from bone tracks: penis tracks appear in F/F animations. `AnimationHasher` identifies animations by `.pap` content in the background, so tags and alignments carry across renumbering and packs. `LibraryBuckets` sorts rows into Fits and Doesn't fit; only a stated solo removes one. `ContactObserver` measures closest parts during paired plays, and its results stay suggestions in the row's menu.
 
 **Scenes** (`Library/SceneRoles.cs`): a name like `(Dom-Confirm/Sub-Sweep)` or `[Sub-Gsit1, Dom-Gsit2]` whose two triggers exist on the option is a scene; anything less clear keeps the queue flow. Play together offers the partner their role through `posekitrole` and plays this side only on `Accepted`; a partner's Swap declines and sends the reversed offer.
 
-**Recents** (`Library/RecentPlays.cs`): `PlayDispatch.PlayOptionTrigger` records every mod play per partner or solo, and the quick library lists them above the mods, ignoring type filters.
+**Recents** (`Library/RecentPlays.cs`): `PlayDispatch.PlayOptionTrigger` records every mod play per partner or solo, and the quick library lists them as a place of their own, ignoring type filters.
 
 **Favorites** (`Library/Favorites.cs`): starred options (`modDirectory|group|option`, ones with triggers) in
 `Configuration`; both windows list them in a Favorites section above the mods (playable there).
-There are no categories: the library is the main window's mod → group → option tree, collapsed and filtered to
-the current context.
+There are no categories. The quick library is a list of places (all, recent, favorites, presets, then each mod) beside
+a grid of tiles of what's there, filtered to the current context; under 480 px wide the places become one picker. A tile
+shows the option's stick figures, name, tag and triggers; clicking it picks it, and the picked option's row (scene, play
+buttons) stays under the grid (`DrawDetail`). Within a mod the tiles sit under their option group's name (`DrawAnimations`). `DrawGrid` skips tile rows out of view. A mod's settings
+open from a button on its place's title line. `LibraryBuckets.IsAside` (one-person idle and emote replacements, unless starred)
+keeps options out of All animations only (`LibraryView.AllTree`); they show in their mod's place and under the Solo filter.
+
+**Previews** (`Wires/`, adapted from Plappy, GPL-3.0): `WireFiles` picks one `.pap` per trigger (the player's body, the
+loop), `WireHavok` loads it with the game's own Havok and samples 22 joints without playing it on anyone, and `WireMaker`
+does one file per tick for tiles on screen only, kept in `wireframes/` by path, size and time. Every figure stands on one
+spot facing one way, as a joint play puts them. Setting `LibraryPreviews` turns it off.
 
 **Persistence**: settings in `Configuration` (including saved mod download links and the sharing toggles); the plugin config dir also holds `alignments.json`,
 `seat-snap.json`, `pairing-tags.json` (player tags and the file hash cache), `recents.json` and
 `contact-observations.json`. These files save via a temp file, and an unreadable
 one is renamed to `.bad` on the next save rather than overwritten. `shares/` holds packages in transit only and is
-emptied on load and unload.
+emptied on load and unload. `wireframes/` is a cache and can be deleted.
 
 **Freecam** (`Camera/`): see `PoseKit/Camera/README.md`.
 

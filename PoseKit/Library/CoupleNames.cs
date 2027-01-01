@@ -25,4 +25,15 @@ public static class CoupleNames
     public static bool IsCouple(string groupName, string optionName, string modName = "") =>
         Markers.Any(marker => marker.IsMatch(optionName) || marker.IsMatch(groupName) ||
                               (modName.Length > 0 && marker.IsMatch(modName)));
+
+    // "Threesome", "3Sum", "Spitroast", "Seated Double BJ", the role counts "[Dom-2&Sub]" and "[Dom&Sub-3]", and a label of
+    // three or more such as "FXFXF". Three parts in brackets don't say it: "(Dom-Sdance/SubF-Bdance/SubM-Hdance)" is a
+    // couple with two versions of one side.
+    private static readonly Regex ThreeOrMore = new(
+        @"threesome|foursome|(?<![0-9a-z])[3-9] ?s[uo]me?\b|gang ?bang|\borgy\b|spit ?roast|\btrio\b|\b(double|triple) (bj|blowjob)|\bdom&sub-[3-9]|\bdom-[2-9]&sub|(?<![a-z0-9])[fm](?:x[fm]){2,}(?![a-z0-9])",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// The names say the animation takes three or more people. Same names as IsCouple reads.
+    public static bool IsForThreeOrMore(string groupName, string optionName, string modName = "") =>
+        ThreeOrMore.IsMatch(optionName) || ThreeOrMore.IsMatch(groupName) || (modName.Length > 0 && ThreeOrMore.IsMatch(modName));
 }

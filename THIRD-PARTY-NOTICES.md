@@ -1,6 +1,6 @@
 # Third-party notices
 
-PoseKit includes code adapted from the project below.
+PoseKit includes code adapted from the projects below.
 
 ## Entwine
 
@@ -29,3 +29,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Plappy
+
+The stick figure previews of the quick library (`PoseKit/Wires/WireClip.cs`, `WireHavok.cs`, `WireMaker.cs`) are adapted
+from [Plappy](https://github.com/link-0402/Plappy) by Luci, under the GNU General Public License v3.0. Its Havok
+loading and sampling is in turn adapted from [VFXEditor](https://github.com/0ceal0t/Dalamud-VFXEditor) (GPL-3.0), by way
+of Universal Mod Converter and Instant Edit. GPL-3.0 code may be combined with PoseKit's AGPL-3.0 code (section 13 of
+both licenses); those files stay under the GPL-3.0, whose text is at <https://www.gnu.org/licenses/gpl-3.0.txt>.

@@ -96,6 +96,9 @@ public sealed class Plugin : IDalamudPlugin
     public List<LibraryEntry> LibraryIndex { get; private set; } = new();
     public int LibraryIndexVersion { get; private set; }
 
+    /// The stick figure previews of the quick library.
+    public Wires.WireMaker Previews { get; init; }
+
     public SeatReferenceService SeatReferences { get; } = new();
     public SeatPlacement SeatPlacement { get; init; }
     public SeatSnapMemory SeatSnapMemory { get; init; }
@@ -215,6 +218,7 @@ public sealed class Plugin : IDalamudPlugin
         PlayVerifier = new PlayVerifier(PenumbraIpc);
         ContactObservations = new ContactObservations(PluginInterface.GetPluginConfigDirectory());
         ContactObserver = new Bones.ContactObserver(this);
+        Previews = new Wires.WireMaker(this, System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "wireframes"));
 
         // Reply with this side's own pose state; send nothing when not in a pose.
         PairingListener.PartnerCaptureRequested += (sender, requestId, hint) =>
@@ -414,6 +418,7 @@ public sealed class Plugin : IDalamudPlugin
         SlappyBridge.Tick();
         ContactObserver.Tick();
         PlayVerifier.Tick();
+        Previews.Tick();
 #if DEBUG
         PaceSpike.Tick();
 #endif

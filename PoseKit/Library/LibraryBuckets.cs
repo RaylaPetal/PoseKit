@@ -13,8 +13,15 @@ public static class LibraryBuckets
     /// The filter sorts the library into sections rather than just narrowing its tree.
     public static bool SectionsActive(LibraryTypeFilter filter) => filter is LibraryTypeFilter.FxF or LibraryTypeFilter.MxF;
 
-    public static LibraryBucket Classify(LibraryTypeFilter filter, CouplePairing pairing, bool isDefault, bool namedAsCouple)
+    /// <param name="forThreeOrMore">Its names say it takes three or more people (LibraryEntry.ForThreeOrMore).</param>
+    public static LibraryBucket Classify(LibraryTypeFilter filter, CouplePairing pairing, bool isDefault, bool namedAsCouple, bool forThreeOrMore = false)
     {
+        // Scenes for three or more have a filter of their own, so the couple filters list couples only. A one-person
+        // version inside such a group ("[Solo-Sub]") is still a solo.
+        var group = forThreeOrMore && pairing != CouplePairing.Solo;
+        if (filter == LibraryTypeFilter.Group) return group ? LibraryBucket.Fits : LibraryBucket.NotListed;
+        if (group && filter != LibraryTypeFilter.All) return LibraryBucket.NotListed;
+
         if (filter is LibraryTypeFilter.Solo or LibraryTypeFilter.Couple)
             return IsCouple(pairing, namedAsCouple) == (filter == LibraryTypeFilter.Couple) ? LibraryBucket.Fits : LibraryBucket.NotListed;
         if (!SectionsActive(filter)) return LibraryBucket.Fits;
@@ -24,8 +31,14 @@ public static class LibraryBuckets
         return fits ? LibraryBucket.Fits : LibraryBucket.DoesntFit;
     }
 
+    /// A one-person replacement of a standing idle or an emote (a walk tweak, a /dote): not something to pose with,
+    /// so it is listed apart. Sits, groundsits and dozes are poses whoever they are for, and anything for two stays.
+    public static bool IsAside(LibraryEntry entry) =>
+        !IsCouple(entry.Pairing, entry.IsCouple) &&
+        entry.Option.Triggers.TrueForAll(trigger => LibraryIndex.IsIdle(trigger) || LibraryIndex.IsEmote(trigger));
+
     /// Declared states decide; names are only consulted when nothing is declared.
-    private static bool IsCouple(CouplePairing pairing, bool namedAsCouple) => pairing switch
+    public static bool IsCouple(CouplePairing pairing, bool namedAsCouple) => pairing switch
     {
         CouplePairing.Solo => false,
         CouplePairing.Unknown => namedAsCouple,

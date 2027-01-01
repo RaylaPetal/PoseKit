@@ -306,6 +306,14 @@ public class ConfigWindow : Window, IDisposable
             }
             PoseKitUi.TextWrappedDisabled("Opens the library each time you sit or lie down. Closing it keeps it " +
                                            "closed until you sit or lie down again.");
+            var previews = configuration.LibraryPreviews;
+            if (ImGui.Checkbox("Stick figure previews in the library", ref previews))
+            {
+                configuration.LibraryPreviews = previews;
+                configuration.Save();
+            }
+            PoseKitUi.TextWrappedDisabled("Draws each animation's pose on its tile, read from the mod's files. " +
+                                           "Hover a tile to see it move. Ctrl and the mouse wheel resize the tiles.");
             var lockMovement = configuration.LockMovementWhilePosing;
             if (ImGui.Checkbox("Lock movement while posing", ref lockMovement))
             {

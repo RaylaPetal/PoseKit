@@ -60,6 +60,12 @@ public class Configuration : IPluginConfiguration
     /// Opens the quick library each time the character sits or lies down.
     public bool OpenLibraryWhenSeated { get; set; } = true;
 
+    /// Stick figure previews on the quick library's tiles, sampled from the animation files.
+    public bool LibraryPreviews { get; set; } = true;
+
+    /// The width a library tile aims for, before the interface scale. Ctrl and the wheel change it.
+    public float LibraryTileSize { get; set; } = 150f;
+
     /// A chat sound when a partner's invite, pick or offer arrives, since chat lines scroll away unnoticed.
     public bool PairingAlertSound { get; set; } = true;
 
