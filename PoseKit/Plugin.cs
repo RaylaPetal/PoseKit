@@ -542,6 +542,7 @@ public sealed class Plugin : IDalamudPlugin
         PenumbraIpc.ResetAllTemporarySettings();
         DiscoveredPoses = PenumbraPoseScanner.Scan();
         ExternalPoseClaims = PenumbraPoseScanner.ScanExternalConflicts();
+        Favorites.Adopt(Configuration, DiscoveredPoses);
         LibraryIndex = Library.LibraryIndex.Build(DiscoveredPoses);
         LibraryIndexVersion++;
         PairingTags.Rebuild(LibraryIndex);

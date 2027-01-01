@@ -24,6 +24,7 @@ public sealed class ChangelogWindow : Window, IDisposable
             "A new 3+ filter lists animations for three or more people. Couple, FxF and MxF now list couples only.",
             "With FxF or MxF picked, what is tagged as something else is folded under \"Doesn't fit\".",
             "Options that only change a sound or an effect are no longer listed as animations.",
+            "Favorites is always in the list, and your stars follow a mod you installed again as \"Name (2)\".",
             "The previews are adapted from Plappy, by Luci.",
         ]),
         ("New: animations start the DPS", [

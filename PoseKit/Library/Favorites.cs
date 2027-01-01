@@ -28,6 +28,39 @@ public static class Favorites
         Version++;
     }
 
+    private static readonly System.Text.RegularExpressions.Regex CopySuffix = new(@"\s\(\d+\)$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// Penumbra installs a mod again as "Name (2)", and a star saved for "Name" would be lost with the old folder.
+    /// A star whose mod isn't among the scanned ones moves to the same group and option of the scanned mod with the
+    /// same folder name apart from that number.
+    public static void Adopt(Configuration configuration, IReadOnlyList<PoseModInfo> mods)
+    {
+        if (configuration.FavoriteOptions.Count == 0) return;
+
+        var scanned = mods.Select(mod => mod.ModDirectory).ToHashSet(System.StringComparer.Ordinal);
+        var byBaseName = new Dictionary<string, string>(System.StringComparer.Ordinal);
+        foreach (var mod in mods)
+        foreach (var group in mod.Groups)
+        foreach (var option in group.Options.Where(LibraryIndex.Plays))
+            byBaseName.TryAdd($"{CopySuffix.Replace(mod.ModDirectory, "")}|{group.Name}|{option.Name}", Key(mod, group, option));
+
+        var changed = false;
+        foreach (var key in configuration.FavoriteOptions.ToList())
+        {
+            // A folder name can't hold a "|", so the first one ends it.
+            var bar = key.IndexOf('|');
+            if (bar < 0 || scanned.Contains(key[..bar])) continue;
+            if (!byBaseName.TryGetValue(CopySuffix.Replace(key[..bar], "") + key[bar..], out var now)) continue;
+
+            configuration.FavoriteOptions.Remove(key);
+            if (!configuration.FavoriteOptions.Contains(now)) configuration.FavoriteOptions.Add(now);
+            changed = true;
+        }
+        if (!changed) return;
+        configuration.Save();
+        Version++;
+    }
+
     /// Every starred option that can play, by mod name, then in each mod's order.
     public static List<(PoseModInfo Mod, PoseModGroup Group, PoseModOption Option)> All(Configuration configuration,
         IEnumerable<PoseModInfo> mods) =>

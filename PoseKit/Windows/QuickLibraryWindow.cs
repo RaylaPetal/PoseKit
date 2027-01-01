@@ -248,6 +248,8 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             if (place == null) DrawNothingHere(places.Count > 1);
             else if (place.Id == PresetsPlace) presets.ForEach(DrawPresetRow);
             else if (place.Id == RecentPlace) DrawGrid(recent, collectionId);
+            else if (place.Id == FavoritesPlace && favorites.Count == 0 && !Searching)
+                PoseKitUi.TextWrappedDisabled("No favorites here yet. Hover an animation and click its star to keep it in this list.");
             else if (place.Id == FavoritesPlace) DrawGrid(favorites, collectionId);
             else if (place.IsMod) DrawModPlace(place, filter, collectionId);
             else if (place.Count > 0) DrawAll(allTree, allDoesntFit, filter, collectionId);
@@ -271,7 +273,8 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             var title = RecentPlays.KeyFor(pairing) == null ? "Recent" : pairing.IsGroup ? "Recent with this group" : $"Recent with {pairing.Members[0].Name}";
             places.Add(new Place(RecentPlace, title, recent, PoseKitUi.HeaderRecent, FontAwesomeIcon.History));
         }
-        if (favorites > 0) places.Add(new Place(FavoritesPlace, "Favorites", favorites, PoseKitUi.HeaderFavorites, FontAwesomeIcon.Star));
+        // Always there, so it is clear where a starred animation goes.
+        places.Add(new Place(FavoritesPlace, "Favorites", favorites, PoseKitUi.HeaderFavorites, FontAwesomeIcon.Star));
         if (presets > 0) places.Add(new Place(PresetsPlace, "Presets", presets, PoseKitUi.HeaderPresets, FontAwesomeIcon.Bookmark));
 
         var others = doesntFit.ToDictionary(mod => mod.Mod);
@@ -541,6 +544,7 @@ public sealed class QuickLibraryWindow : Window, IDisposable
     }
 
     private const float MinTile = 90f, MaxTile = 320f;
+    private const float PictureHeight = 0.78f;
 
     private void ResizeTilesOnCtrlWheel()
     {
@@ -562,7 +566,9 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         var width = ImGui.GetContentRegionAvail().X;
         var columns = Math.Max(1, (int)((width + gap) / (wanted + gap)));
         var side = MathF.Max(32f, MathF.Floor((width - gap * (columns - 1)) / columns));
-        var size = new Vector2(side, side + MathF.Round(ImGui.GetTextLineHeight() * 2 + 12f * scale));
+        // The picture is a little lower than it is wide, so more rows fit.
+        var picture = MathF.Round(side * PictureHeight);
+        var size = new Vector2(side, picture + MathF.Round(ImGui.GetTextLineHeight() * 2 + 12f * scale));
 
         using var spacing = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(gap, gap));
         for (var first = 0; first < rows.Count; first += columns)
@@ -575,7 +581,7 @@ public sealed class QuickLibraryWindow : Window, IDisposable
             for (var i = first; i < Math.Min(rows.Count, first + columns); i++)
             {
                 if (i > first) ImGui.SameLine();
-                DrawTile(rows[i], size, side, collectionId, underHeading);
+                DrawTile(rows[i], size, picture, collectionId, underHeading);
             }
         }
     }
@@ -592,7 +598,7 @@ public sealed class QuickLibraryWindow : Window, IDisposable
 
     /// One option as a tile: its stick figures, its name, and what plays it. A click picks it, which puts its play
     /// buttons under the tiles; an option with one way to play it also plays on a double click.
-    private void DrawTile(LibraryView.Row row, Vector2 size, float side, Guid? collectionId, bool underHeading)
+    private void DrawTile(LibraryView.Row row, Vector2 size, float picture, Guid? collectionId, bool underHeading)
     {
         var entry = row.Entry;
         var scale = ImGuiHelpers.GlobalScale;
@@ -607,8 +613,9 @@ public sealed class QuickLibraryWindow : Window, IDisposable
         var isPicked = ReferenceEquals(selected, entry);
         var drawList = ImGui.GetWindowDrawList();
         drawList.AddRectFilled(min, max, ImGui.GetColorU32(TileBack), TileRounding);
-        drawList.AddRectFilled(min, min + new Vector2(side), ImGui.GetColorU32(TilePicture), TileRounding, ImDrawFlags.RoundCornersTop);
-        DrawPreview(entry, min, side, hovered || isPicked);
+        var side = size.X;
+        drawList.AddRectFilled(min, min + new Vector2(side, picture), ImGui.GetColorU32(TilePicture), TileRounding, ImDrawFlags.RoundCornersTop);
+        DrawPreview(entry, min + new Vector2((side - picture) / 2, 0), picture, hovered || isPicked);
 
         var line = ImGui.GetTextLineHeight();
         var text = new Vector2(MathF.Round(min.X + 8f * scale), MathF.Round(max.Y - 2 * line - 6f * scale));

@@ -189,6 +189,7 @@ as `LibraryView.SettingsOf` toggles under each mod and applied with `PlayDispatc
 
 **Favorites** (`Library/Favorites.cs`): starred options (`modDirectory|group|option`, ones with triggers) in
 `Configuration`; both windows list them in a Favorites section above the mods (playable there).
+`Favorites.Adopt` (after each scan) moves a star whose mod folder is gone to the same option of its reinstalled copy ("Name (2)").
 There are no categories. The quick library is a list of places (all, recent, favorites, presets, then each mod) beside
 a grid of tiles of what's there, filtered to the current context; under 480 px wide the places become one picker. A tile
 shows the option's stick figures, name, tag and triggers; clicking it picks it, and the picked option's row (scene, play
