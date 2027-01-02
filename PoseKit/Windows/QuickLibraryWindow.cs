@@ -358,6 +358,7 @@ public sealed partial class QuickLibraryWindow : Window, IDisposable
         }
 
         ImGui.BeginGroup();
+        DrawPlaylistBar();
         // Presets bring their own search and filters.
         if (placeId == PresetsPlace) PresetButtonsPanel.DrawToolbar(plugin);
         else DrawToolbar(place?.Count ?? 0);
@@ -375,6 +376,7 @@ public sealed partial class QuickLibraryWindow : Window, IDisposable
             if (place == null) DrawNothingHere(places.Count > 1);
             else if (place.Id == PresetsPlace) PresetButtonsPanel.DrawPresets(plugin);
             else if (place.Id == MixesPlace) DrawMixesPlace();
+            else if (place.Id == PlaylistsPlace) DrawPlaylistsPlace();
             else if (place.Id == RecentPlace) DrawGrid(recent, collectionId);
             else if (place.Id == FavoritesPlace && favorites.Count == 0 && !Searching)
                 PoseKitUi.TextWrappedDisabled("No favorites here yet. Hover an animation and click its star to keep it in this list.");
@@ -405,6 +407,7 @@ public sealed partial class QuickLibraryWindow : Window, IDisposable
         places.Add(new Place(FavoritesPlace, "Favorites", favorites, PoseKitUi.HeaderFavorites, FontAwesomeIcon.Star));
         places.Add(new Place(PresetsPlace, "Presets", presets, PoseKitUi.HeaderPresets, FontAwesomeIcon.Bookmark));
         places.Add(new Place(MixesPlace, "Mixes", plugin.Configuration.Mixes.Count, PoseKitUi.Info, FontAwesomeIcon.Random));
+        places.Add(new Place(PlaylistsPlace, "Playlists", plugin.Configuration.Playlists.Count, PoseKitUi.Good, FontAwesomeIcon.ListOl));
 
         var others = doesntFit.ToDictionary(mod => mod.Mod);
         places.AddRange(tree.Select(mod => (mod.Mod, Fits: (LibraryView.ModBlock?)mod, Other: others.GetValueOrDefault(mod.Mod)))
@@ -715,15 +718,29 @@ public sealed partial class QuickLibraryWindow : Window, IDisposable
         }
     }
 
-    private static readonly Vector4 TileBack = new(0.13f, 0.11f, 0.17f, 1f);
-    private static readonly Vector4 TilePicture = new(0.24f, 0.18f, 0.27f, 1f);
+    private static readonly Vector4 TileBack = new(0.105f, 0.090f, 0.140f, 1f);
+    private static readonly Vector4 StageTop = new(0.060f, 0.052f, 0.082f, 1f);
+    private static readonly Vector4 StageBottom = new(0.165f, 0.130f, 0.225f, 1f);
+    private static readonly Vector4 StageFloor = new(1f, 1f, 1f, 0.055f);
     private static readonly Vector4 TileBorder = new(0.43f, 0.32f, 0.58f, 0.30f);
     private static readonly Vector4 TileBorderHovered = new(0.78f, 0.65f, 1f, 0.65f);
-    private const float TileRounding = 8f;
+    private const float TileRounding = 4f;
 
-    /// One colour a figure, in the option's trigger order.
+    /// One colour a figure, in the option's trigger order: PoseKit's own accents.
     private static readonly Vector4[] FigureColors =
-        [new(0.98f, 0.55f, 0.66f, 1f), new(0.48f, 0.74f, 0.99f, 1f), new(0.62f, 0.87f, 0.55f, 1f), new(0.98f, 0.80f, 0.45f, 1f)];
+        [new(0.80f, 0.68f, 1f, 1f), new(0.38f, 0.84f, 0.76f, 1f), new(0.99f, 0.63f, 0.50f, 1f), new(0.45f, 0.70f, 0.98f, 1f)];
+
+    /// A tile's back: the card, and on it a stage lit from below with a line in <paramref name="line"/>'s colour under it.
+    private static void DrawTileBack(ImDrawListPtr drawList, Vector2 min, Vector2 max, float picture, Vector4 line)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(TileBack), TileRounding * scale);
+        var inset = new Vector2(MathF.Round(2f * scale));
+        var (top, bottom) = (ImGui.GetColorU32(StageTop), ImGui.GetColorU32(StageBottom));
+        var stageMax = new Vector2(max.X - inset.X, min.Y + picture);
+        drawList.AddRectFilledMultiColor(min + inset, stageMax, top, top, bottom, bottom);
+        drawList.AddRectFilled(new Vector2(min.X + inset.X, stageMax.Y), stageMax + new Vector2(0, MathF.Round(2f * scale)), ImGui.GetColorU32(line));
+    }
 
     /// One option as a tile: its stick figures, its name, and what plays it. A click picks it, which puts its play
     /// buttons under the tiles; an option with one way to play it also plays on a double click.
@@ -741,16 +758,20 @@ public sealed partial class QuickLibraryWindow : Window, IDisposable
         var max = min + size;
         var isPicked = ReferenceEquals(selected, entry);
         var drawList = ImGui.GetWindowDrawList();
-        drawList.AddRectFilled(min, max, ImGui.GetColorU32(TileBack), TileRounding);
         var side = size.X;
-        drawList.AddRectFilled(min, min + new Vector2(side, picture), ImGui.GetColorU32(TilePicture), TileRounding, ImDrawFlags.RoundCornersTop);
+        var pairingColor = PoseKitUi.PairingColor(entry.Pairing);
+        DrawTileBack(drawList, min, max, picture, pairingColor with { W = 0.85f });
         DrawPreview(entry, min + new Vector2((side - picture) / 2, 0), picture, hovered || isPicked);
 
         var line = ImGui.GetTextLineHeight();
         var text = new Vector2(MathF.Round(min.X + 8f * scale), MathF.Round(max.Y - 2 * line - 6f * scale));
         var wide = MathF.Max(1f, side - 16f * scale);
         CutText(drawList, text, wide, underHeading ? entry.DisplayName : TileTitle(entry), row.Favorite ? PoseKitUi.Favorite : Vector4.One);
-        CutText(drawList, text + new Vector2(0, line), wide,
+        // The pairing tag, in words at the end of the second line.
+        var tag = entry.Pairing.TagText();
+        var tagWide = ImGui.CalcTextSize(tag).X;
+        drawList.AddText(text + new Vector2(wide - tagWide, line), ImGui.GetColorU32(Vector4.Lerp(pairingColor, Vector4.One, 0.35f)), tag);
+        CutText(drawList, text + new Vector2(0, line), MathF.Max(1f, wide - tagWide - 8f * scale),
             tileTriggers.GetValue(row, r => string.Join(" + ", r.Triggers.Select(PlayDispatch.TriggerButtonText))), PoseKitUi.Muted);
 
         // A pick waiting in the queue outlines its tile in the pick's colour.
@@ -761,14 +782,7 @@ public sealed partial class QuickLibraryWindow : Window, IDisposable
             PoseKitUi.PickState.Both => PoseKitUi.Good,
             _ => isPicked ? PoseKitUi.Accent : hovered ? TileBorderHovered : TileBorder,
         };
-        drawList.AddRect(min, max, ImGui.GetColorU32(border), TileRounding, ImDrawFlags.None, isPicked || border.W >= 1f ? 2f : 1f);
-
-        // The pairing tag, top left.
-        var tag = entry.Pairing.TagText();
-        var tagMin = min + new Vector2(6f * scale);
-        var tagSize = ImGui.CalcTextSize(tag) + new Vector2(10f, 2f) * scale;
-        drawList.AddRectFilled(tagMin, tagMin + tagSize, ImGui.GetColorU32(PoseKitUi.PairingColor(entry.Pairing) with { W = 0.85f }), tagSize.Y / 2);
-        drawList.AddText(tagMin + new Vector2(5f, 1f) * scale, ImGui.GetColorU32(Vector4.One), tag);
+        drawList.AddRect(min, max, ImGui.GetColorU32(border), TileRounding * scale, ImDrawFlags.None, isPicked || border.W >= 1f ? 2f : 1f);
 
         // The star answers clicks itself, so it doesn't also pick the tile.
         var starSize = new Vector2(ImGui.GetFrameHeight());
@@ -868,15 +882,35 @@ public sealed partial class QuickLibraryWindow : Window, IDisposable
         var longest = 0f;
         foreach (var figure in wire.Figures) longest = MathF.Max(longest, figure.Duration);
         var time = move ? (float)ImGui.GetTime() : longest * 0.35f;
-        var thick = MathF.Max(1.5f, side / 70f);
+        // The floor they stand on.
+        var metre = side / wire.Fit.Side;
+        var floor = at + Wires.WireView.Floor(wire.Fit) * side;
+        for (var step = 0; step < 28; step++)
+        {
+            var angle = step * MathF.Tau / 28;
+            drawList.PathLineTo(floor + new Vector2(MathF.Cos(angle) * 0.75f, MathF.Sin(angle) * 0.2f) * metre);
+        }
+        drawList.PathFillConvex(ImGui.GetColorU32(StageFloor));
+
+        var thick = MathF.Max(1.5f, side / 80f);
+        var inside = ImGui.GetColorU32(StageTop);
         for (var i = 0; i < wire.Figures.Count; i++)
         {
             var figure = wire.Figures[i];
             var color = ImGui.GetColorU32(FigureColors[i % FigureColors.Length]);
-            foreach (var (from, to) in Wires.WireClip.Lines)
-                drawList.AddLine(at + Wires.WireView.Point(figure, from, time, wire.Fit) * side, at + Wires.WireView.Point(figure, to, time, wire.Fit) * side, color, thick);
-            var head = Wires.WireView.Point(figure, Wires.WireClip.Head, time, wire.Fit) * side;
-            drawList.AddCircleFilled(at + head - new Vector2(0, 0.05f / wire.Fit.Side * side), 0.1f / wire.Fit.Side * side, color);
+            for (var l = 0; l < Wires.WireClip.Lines.Length; l++)
+            {
+                var (from, to) = Wires.WireClip.Lines[l];
+                var (a, b) = (at + Wires.WireView.Point(figure, from, time, wire.Fit) * side, at + Wires.WireView.Point(figure, to, time, wire.Fit) * side);
+                // The spine is the thick line, and a dot rounds each joint.
+                var width = l < Wires.WireClip.SpineLines ? thick * 1.8f : thick;
+                drawList.AddLine(a, b, color, width);
+                drawList.AddCircleFilled(b, width * 0.75f, color);
+            }
+            // The head is a ring, so a figure behind another still reads.
+            var head = at + Wires.WireView.Point(figure, Wires.WireClip.Head, time, wire.Fit) * side - new Vector2(0, 0.05f * metre);
+            drawList.AddCircleFilled(head, 0.1f * metre, inside);
+            drawList.AddCircle(head, 0.1f * metre, color, 0, thick * 1.3f);
         }
     }
 

@@ -209,10 +209,16 @@ for each of two roles from any mods. `Mixes.Play` plays this side alone, or whil
 partner's side finds the animation among their own mods. A saved mix is replaced, never edited in place, since its preview is
 kept by object identity (`WireMaker.Get(key, pick)`).
 
+**Playlists** (`Library/Playlist.cs`, `Windows/QuickLibraryWindow.Playlists.cs`, `Configuration.Playlists`): an ordered list of
+steps, each a `Mix` of its own (two roles), made with the mix role editor. `PlaylistRunner` (session only) holds the playing
+list, the step and the player's role; it moves only on the player's Previous, Again and Next, and each step is `Mixes.Play`, so a
+partner is asked for every step. Its bar (`DrawPlaylistBar`) stays above the library in every place. Stop ends the list, not the pose.
+
 **Previews** (`Wires/`, adapted from Plappy, GPL-3.0): `WireFiles` picks one `.pap` per trigger (the player's body, the
 loop), `WireHavok` loads it with the game's own Havok and samples 22 joints without playing it on anyone, and `WireMaker`
 does one file per tick for tiles on screen only, kept in `wireframes/` by path, size and time. Every figure stands on one
-spot facing one way, as a joint play puts them. Setting `LibraryPreviews` turns it off.
+spot facing one way, as a joint play puts them. An option has more triggers than people, so `WireSides` keeps one figure
+for a solo option, two for a couple and up to four for 3+: different motions, loops of one length first. Setting `LibraryPreviews` turns it off.
 
 **Persistence**: settings in `Configuration` (including saved mod download links and the sharing toggles); the plugin config dir also holds `alignments.json`,
 `seat-snap.json`, `pairing-tags.json` (player tags and the file hash cache), `recents.json` and

@@ -69,6 +69,9 @@ public class Configuration : IPluginConfiguration
     /// Scenes the player put together from two animations. See Library.Mix.
     public System.Collections.Generic.List<PoseKit.Library.Mix> Mixes { get; set; } = [];
 
+    /// Animations to play one after the other. See Library.Playlist.
+    public System.Collections.Generic.List<PoseKit.Library.Playlist> Playlists { get; set; } = [];
+
     /// A chat sound when a partner's invite, pick or offer arrives, since chat lines scroll away unnoticed.
     public bool PairingAlertSound { get; set; } = true;
 

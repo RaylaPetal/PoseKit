@@ -31,6 +31,9 @@ public sealed class WireClip
 
     public const int Head = 5;
 
+    /// The first of <see cref="Lines"/> are the spine, hips to head.
+    public const int SpineLines = 5;
+
     public required float Duration { get; init; }
 
     /// Per frame, per joint: metres from the character's spot, Y up, Z forward.
@@ -127,12 +130,12 @@ public sealed class WireClip
 }
 
 /// <summary>
-/// The figures of one animation seen from a little right of the front and a little above, fitted into a square.
+/// The figures of one animation seen from a little left of the front and from above, fitted into a square.
 /// They all stand on one spot facing one way, as a paired play puts them.
 /// </summary>
 public static class WireView
 {
-    private const float Yaw = -.7f, Pitch = .22f, Margin = .08f;
+    private const float Yaw = .55f, Pitch = .34f, Margin = .08f;
     private static readonly Quaternion Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, Yaw);
 
     /// The picture's bounds over the whole round, so the figures don't grow and shrink as they move.
@@ -159,6 +162,13 @@ public static class WireView
     public static Vector2 Point(WireClip figure, int joint, float time, (Vector2 Centre, float Side) fit)
     {
         var at = (Flat(figure.At(joint, time)) - fit.Centre) / fit.Side;
+        return new Vector2(.5f + at.X, .5f - at.Y);
+    }
+
+    /// The spot they stand on, in the same square.
+    public static Vector2 Floor((Vector2 Centre, float Side) fit)
+    {
+        var at = -fit.Centre / fit.Side;
         return new Vector2(.5f + at.X, .5f - at.Y);
     }
 

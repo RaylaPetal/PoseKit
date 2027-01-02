@@ -12,10 +12,19 @@ namespace PoseKit.Windows;
 public sealed class ChangelogWindow : Window, IDisposable
 {
     /// Bump with each changelog worth showing. The window opens whenever the player's last seen ID differs.
-    public const string ChangelogId = "3.5.0.34";
+    public const string ChangelogId = "3.5.0.35";
 
     private static readonly (string Heading, string[] Items)[] Sections =
     [
+        ("New: playlists", [
+            "Under Playlists, New playlist puts animations in an order: each step has an animation for each of you, picked like a mix.",
+            "Play starts with the first one. Previous, Again, Next and Stop then stay above the library while it plays.",
+            "While paired, your partner is asked to play their role for each animation. Stop ends the playlist, not the pose you are in.",
+        ]),
+        ("Changed: the tiles", [
+            "The tiles and their stick figures have a new look, and the tag now sits beside the emotes under the picture.",
+            "A tile no longer draws every variant of an animation on top of each other: one figure for a solo animation, two for a couple.",
+        ]),
         ("New: one PoseKit window", [
             "The library is now PoseKit's window. /posekit opens it, and the old main window is gone.",
             "Its top row has Resync, Freecam, Settings and the support and Discord links.",

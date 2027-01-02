@@ -81,8 +81,7 @@ public sealed partial class QuickLibraryWindow
         var isPicked = pickedMixId == mix.Id;
 
         var drawList = ImGui.GetWindowDrawList();
-        drawList.AddRectFilled(min, max, ImGui.GetColorU32(TileBack), TileRounding);
-        drawList.AddRectFilled(min, min + new Vector2(side, picture), ImGui.GetColorU32(TilePicture), TileRounding, ImDrawFlags.RoundCornersTop);
+        DrawTileBack(drawList, min, max, picture, PoseKitUi.AccentMuted);
         if (plugin.Configuration.LibraryPreviews)
             DrawWire(plugin.Previews.Get(mix, race => MixFiles(mix, race)), min + new Vector2((side - picture) / 2, 0), picture, hovered || isPicked);
 
@@ -91,7 +90,7 @@ public sealed partial class QuickLibraryWindow
         var wide = MathF.Max(1f, side - 16f * scale);
         CutText(drawList, text, wide, mix.Name, Vector4.One);
         CutText(drawList, text + new Vector2(0, line), wide, string.Join(" + ", mix.Roles.Select(role => $"{role.Label}: {role.Trigger}")), PoseKitUi.Muted);
-        drawList.AddRect(min, max, ImGui.GetColorU32(isPicked ? PoseKitUi.Accent : hovered ? TileBorderHovered : TileBorder), TileRounding,
+        drawList.AddRect(min, max, ImGui.GetColorU32(isPicked ? PoseKitUi.Accent : hovered ? TileBorderHovered : TileBorder), TileRounding * scale,
             ImDrawFlags.None, isPicked ? 2f : 1f);
 
         if (clicked)

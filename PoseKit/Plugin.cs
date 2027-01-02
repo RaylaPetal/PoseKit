@@ -101,6 +101,7 @@ public sealed class Plugin : IDalamudPlugin
 
     /// The stick figure previews of the quick library.
     public Wires.WireMaker Previews { get; init; }
+    public Library.PlaylistRunner PlaylistRunner { get; init; }
 
     public SeatReferenceService SeatReferences { get; } = new();
     public SeatPlacement SeatPlacement { get; init; }
@@ -222,6 +223,7 @@ public sealed class Plugin : IDalamudPlugin
         ContactObservations = new ContactObservations(PluginInterface.GetPluginConfigDirectory());
         ContactObserver = new Bones.ContactObserver(this);
         Previews = new Wires.WireMaker(this, System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "wireframes"));
+        PlaylistRunner = new Library.PlaylistRunner(this);
 
         // Reply with this side's own pose state; send nothing when not in a pose.
         PairingListener.PartnerCaptureRequested += (sender, requestId, hint) =>

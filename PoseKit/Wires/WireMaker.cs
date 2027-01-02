@@ -44,11 +44,21 @@ public sealed class WireMaker(Plugin plugin, string folder)
     private bool lookedNow;
 
     /// The option's figures; null while they are being made.
-    public Wire? Get(LibraryEntry entry) => Get(entry, race => WireFiles.For(entry.Option, entry.Mod.ModPath, race));
+    public Wire? Get(LibraryEntry entry) => Get(entry, race =>
+    {
+        var all = WireFiles.For(entry.Option, entry.Mod.ModPath, race);
+        // A one-person option's triggers are variants of it, not sides: drawn together they are one heap.
+        return People(entry) > 1 || all.Count <= 1 ? all : all.GetRange(0, 1);
+    }, People(entry));
+
+    private static int People(LibraryEntry entry) =>
+        entry.ForThreeOrMore ? WireFiles.MaxFigures : LibraryBuckets.IsCouple(entry.Pairing, entry.IsCouple) ? 2 : 1;
 
     /// The figures of whatever <paramref name="key"/> stands for, from the files <paramref name="pick"/> names for a
     /// body ("c0101"). Kept by the key's identity: something edited needs a new object to be looked at again.
-    public Wire? Get(object key, Func<string, List<string>> pick)
+    /// <param name="people">How many the animation is for, when its files may also hold variants of a side; 0 when
+    /// every file is known to be someone's.</param>
+    public Wire? Get(object key, Func<string, List<string>> pick, int people = 0)
     {
         // A rescan makes new entries, and the files behind the old ones may have changed.
         if (madeFor != plugin.LibraryIndexVersion)
@@ -77,6 +87,7 @@ public sealed class WireMaker(Plugin plugin, string folder)
         }
         if (pending) return null;
 
+        if (people > 0) figures = WireSides.Pick(figures, people);
         return made[key] = new Wire(figures, WireView.Fit(figures));
     }
 
